@@ -11,6 +11,7 @@ import torch.nn.functional as F
 from torch.optim.lr_scheduler import CosineAnnealingLR
 import os # Import os
 from pathlib import Path # Import Path
+import json # Import json
 
 from common.config import get_device
 from common.metrics import classification_topk
@@ -79,6 +80,13 @@ def train(cfg: Dict) -> None:
     best_val_top1 = 0.0
     start_epoch = 0
 
+    # For logging intermediate data
+    log_dir = Path(cfg["output_dir"]) / "logs"
+    log_dir.mkdir(parents=True, exist_ok=True)
+    log_path = log_dir / f"training_data_{cfg['seed_list'][0]}.json"
+    log_data = []
+    log_interval_steps = cfg["train"].get("log_interval_steps", 10)
+
     # Load checkpoint if exists
     latest_checkpoint_path = checkpoint_dir / "latest.pth"
     if latest_checkpoint_path.exists():
@@ -90,6 +98,8 @@ def train(cfg: Dict) -> None:
         start_epoch = checkpoint["epoch"] + 1
         best_val_top1 = checkpoint["best_val_top1"]
         print(f"Loaded checkpoint from epoch {checkpoint['epoch']}, best_val_top1: {best_val_top1:.2f}%")
+
+    steps_per_epoch = len(dl_train) # Add steps_per_epoch for global_step calculation
 
     for epoch in range(start_epoch, cfg["train"]["epochs"]):
         model.train()
@@ -103,12 +113,31 @@ def train(cfg: Dict) -> None:
             scaler.update()
             opt.zero_grad(set_to_none=True)
 
+            # Log intermediate data
+            global_step = epoch * steps_per_epoch + it + 1
+            if global_step % log_interval_steps == 0:
+                log_entry = {
+                    "epoch": epoch,
+                    "global_step": global_step,
+                    "loss": loss.item(),
+                    "val_top1": -1.0, # Placeholder, updated at epoch end
+                    "metrics": {},
+                }
+                log_data.append(log_entry)
+
         if sched is not None:
             sched.step()
 
         # Validation
         top1 = _validate_model(model, dl_val, device)
         print(f"epoch={epoch+1} val_top1={top1*100:.2f}%")
+
+        # Update val_top1 for all log entries of this epoch
+        for entry in log_data:
+            if entry["epoch"] == epoch:
+                entry["val_top1"] = top1
+        with open(log_path, "w", encoding="utf-8") as f:
+            json.dump(log_data, f, indent=4)
 
         # Checkpoint logic
         checkpoint_interval = cfg["train"].get("checkpoint_interval_epochs", 1) # Default to 1 if not specified
