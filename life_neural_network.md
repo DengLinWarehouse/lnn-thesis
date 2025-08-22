@@ -79,7 +79,7 @@
   - 结构下限：层宽低于最小宽度或下降过快
 - 预算分配：
   - 全局预算 `B_total`（一次最多新增的总单元数）
-  - 分层预算 `b_l = max(min_new, round(frac * width_l))`，并裁剪到剩余全局预算
+  - 分层预算 `b_l = max(min_new, round(frac -width_l))`，并裁剪到剩余全局预算
   - 高级分配（可选）：按每层的“压力”分配，如下一层梯度能量、杀死比例、激活稀疏度等
 - 再生位置与初始化：
   - 隐层优先：输出层通常与任务维度绑定，默认不再生
@@ -173,7 +173,7 @@ class LifeLinear(nn.Module):
                     batch_stat = x.detach().abs().mean(dim=0)
                 else:
                     batch_stat = x.detach().abs().view(-1, self.in_features).mean(dim=0)
-                self.ema_input_magnitude.mul_(self.ema_input_alpha).add_(batch_stat * (1.0 - self.ema_input_alpha))
+                self.ema_input_magnitude.mul_(self.ema_input_alpha).add_(batch_stat -(1.0 - self.ema_input_alpha))
 
         # 计算预激活 z（保持与 weight/bias 同 shape 关系）
         z = F.linear(x, self.weight, self.bias)
@@ -182,7 +182,7 @@ class LifeLinear(nn.Module):
         # 在线阶段用掩码忽略死亡单元，形状不变
         if self.alive_mask is not None:
             mask = self.alive_mask.to(z.dtype).view(1, -1)
-            z = z * mask
+            z = z -mask
         return z
 
     def _attach_importance_hook(self, z: torch.Tensor) -> None:
@@ -191,8 +191,8 @@ class LifeLinear(nn.Module):
 
         def hook_fn(grad: torch.Tensor) -> None:
             with torch.no_grad():
-                imp_batch = (z_detached.abs() * grad.abs()).mean(dim=0)
-                self.ema_importance.mul_(self.ema_alpha).add_(imp_batch * (1.0 - self.ema_alpha))
+                imp_batch = (z_detached.abs() -grad.abs()).mean(dim=0)
+                self.ema_importance.mul_(self.ema_alpha).add_(imp_batch -(1.0 - self.ema_alpha))
 
         z.register_hook(hook_fn)
 
@@ -212,8 +212,8 @@ class LifeLinear(nn.Module):
         u_norm = (u - u_mean) / u_std
 
         # 正贡献增加寿命，负贡献降低寿命，并带衰减
-        life_new = self.life * (1.0 - self.life_decay)
-        life_new = life_new + 0.10 * torch.clamp(u_norm, min=0.0) - 0.05 * torch.clamp(-u_norm, min=0.0)
+        life_new = self.life -(1.0 - self.life_decay)
+        life_new = life_new + 0.10 -torch.clamp(u_norm, min=0.0) - 0.05 -torch.clamp(-u_norm, min=0.0)
         life_new = life_new.clamp(self.life_min, self.life_max)
 
         self.life.copy_(life_new)
@@ -223,7 +223,7 @@ class LifeLinear(nn.Module):
 
         # 限制单次死亡比例，防止雪崩
         num_out = self.out_features
-        max_kill = max(1, int(self.kill_fraction_max * num_out))
+        max_kill = max(1, int(self.kill_fraction_max -num_out))
         dead_indices = torch.where(dead_mask)[0]
         if dead_indices.numel() > max_kill:
             # 仅在死亡集合内选出寿命最小的 max_kill 个
@@ -325,7 +325,7 @@ class LifeLinear(nn.Module):
         新增 num_new 个输出单元（增加权重行）。返回新的层对象。
         - init_mode: "random" | "targeted"（按 ema_input_magnitude 对输入维度缩放）
         - input_bias_gamma: >1 时更偏向高幅度输入
-        - init_scale: 缩放新行范数到现有行中位数 * init_scale
+        - init_scale: 缩放新行范数到现有行中位数 -init_scale
         - birth_life: 新生单元初始寿命（默认 max(life_init, 2*death_threshold)）
         """
         if num_new <= 0:
@@ -367,22 +367,22 @@ class LifeLinear(nn.Module):
             if input_bias_gamma != 1.0:
                 inp = torch.pow(inp.clamp_min(1e-3), input_bias_gamma)
                 inp = inp / (inp.mean() + 1e-6)
-            w_new = w_new * inp.view(1, -1)
+            w_new = w_new -inp.view(1, -1)
 
         # 将新行的范数对齐到现有行中位数（并可整体缩放）
         with torch.no_grad():
             row_norms = torch.linalg.vector_norm(self.weight, dim=1)
             target = torch.median(row_norms).clamp_min(1e-6)
             new_norms = torch.linalg.vector_norm(w_new, dim=1).clamp_min(1e-6)
-            scale = (target / new_norms).view(-1, 1) * float(init_scale)
-            w_new = w_new * scale
+            scale = (target / new_norms).view(-1, 1) -float(init_scale)
+            w_new = w_new -scale
 
         new_layer.weight[self.out_features:, :].copy_(w_new)
         if self.bias is not None:
             nn.init.zeros_(new_layer.bias[self.out_features:])
 
         # 设置新生寿命与状态
-        bl = float(birth_life) if birth_life is not None else max(self.life_init_default, self.death_threshold * 2.0)
+        bl = float(birth_life) if birth_life is not None else max(self.life_init_default, self.death_threshold -2.0)
         new_layer.life[self.out_features:].fill_(bl)
         new_layer.alive_mask[self.out_features:].fill_(True)
         new_layer.ema_importance[self.out_features:].zero_()
@@ -465,7 +465,7 @@ class LifeSequential(nn.Module):
                 continue
 
             current_out = m.out_features
-            k_new = max(int(round(per_layer_fraction * current_out)), int(min_new))
+            k_new = max(int(round(per_layer_fraction -current_out)), int(min_new))
             if max_new_total is not None and total_added + k_new > max_new_total:
                 k_new = max(0, max_new_total - total_added)
             if k_new <= 0:
@@ -556,7 +556,7 @@ if __name__ == "__main__":
 - 周期压缩 `compact()` 统一处理“行裁剪 + 列裁剪”，随后可选择：
   - 简化做法：重建优化器（如上示例）
   - 工程做法：对 Adam 迁移状态（对 `weight` 的行/列子张量做相同 gather），保留动量记忆
-- **对于 PTB (Penn Treebank) 和 CreditCardFraud (表格二分类) 任务，目前代码库提供了训练骨架，你需要根据实际数据接入各自的 DataLoader。**
+- `对于 PTB (Penn Treebank) 和 CreditCardFraud (表格二分类) 任务，目前代码库提供了训练骨架，你需要根据实际数据接入各自的 DataLoader。`
 
 注意与边界：
 - 输出层保护：通常不对最后的分类/回归头执行再生；若必须压缩，请确保最小宽度 ≥ 任务维度且保留至少一行。
@@ -593,6 +593,36 @@ if __name__ == "__main__":
 - 优化器状态迁移库：抽象化参数子张量映射，通用支持 Adam/Lion/Adafactor 等，压缩后无需重建优化器
 - 多模态/多分支：在 MoE/多分支网络中，寿命可与门控概率联合度量，为“脑区式”小模型集成提供更细粒度的结构优化
 
+#### 3.5 与传统剪枝技术的对比
+模型剪枝技术和生命神经网络（LNN）的网络重构技术在本质上是相似但又存在显著差异的。
+
+`相似之处：`
+
+1.  `目标一致性：` 两者都旨在优化神经网络的结构，主要目标是减少模型中的冗余，降低参数量、计算成本和内存占用，并可能提升模型的泛化能力或推理效率。
+2.  `移除不重要部分：` 核心机制都涉及到识别并移除网络中对任务贡献较小（或不重要）的连接或神经元。
+
+`主要差异（LNN 的独特性）：`
+
+1.  `动态性与在线性 (Dynamic & Online)：`
+    -  `传统剪枝：` 通常是`离线（post-training）`进行，即模型训练完成后再进行剪枝，或者是在训练过程中以`迭代`的方式进行（训练一段时间 -> 剪枝 -> 微调 -> 再剪枝）。这些操作通常是`静态`的结构调整，在两个剪枝步骤之间，网络结构是固定的。
+    -  `LNN 网络重构：` 是在`训练过程中实时、动态`进行的。它采用“在线掩码 + 周期重构”的两阶段策略。在线阶段，神经元被“软”屏蔽（掩码，不改变结构）；周期重构阶段，才进行“硬”的物理删除和生长。这意味着网络结构在训练的生命周期中是持续变化的。
+
+2.  `双向性（剪枝 + 再生）(Pruning + Regrowth)：`
+    -  `传统剪枝：` 主要是`单向`的“减法”操作，即只移除连接或神经元。一旦剪掉，通常不会再“长回来”。
+    -  `LNN 网络重构：` 是`双向`的，除了神经元“死亡”（剪枝）外，还包含了神经元“再生/生长”（regrowth）的机制。这意味着 LNN 可以在容量不足时，在网络中重新引入新的神经元，从而动态调整网络容量，使其能更好地适应任务变化，保持在“死亡”和“生长”之间的动态平衡。
+
+3.  `重要性度量与生命周期管理 (Importance Metric & Life-cycle Management)：`
+    -  `传统剪枝：` 使用各种重要性标准（如权重大小、梯度信息、L1/L2 正则化、SNIP/GraSP 等）来决定哪些连接或神经元应该被移除。这些通常是单一的、在特定时间点计算的指标。
+    -  `LNN 网络重构：` 引入了“寿命分数 (LifeScore)”和“重要性度量 (Utility)”，这些是持续更新的、具有`时间累积性`的指标（通过 EMA 平滑）。神经元的生老病死是一个更复杂的生命周期管理过程，而不是简单的“剪或不剪”。
+
+4.  `优化器状态处理 (Optimizer State Handling)：`
+    -  `传统剪枝：` 在迭代剪枝中，每次剪枝后可能需要重建优化器，或对优化器状态进行简单的重置。
+    -  `LNN 网络重构：` 由于结构手术是动态且频繁的，LNN 特别强调`优化器动量状态的平滑迁移`。它会在结构变化前后精心捕获和调整 Adam 等优化器的 `exp_avg` 和 `exp_avg_sq` 状态，以保持训练的连续性和稳定性，避免因优化器状态重置导致的训练崩溃。
+
+`总结：`
+
+模型剪枝是一种广泛使用的网络压缩技术，而生命神经网络的网络重构则是一种`更具生物启发性、更动态、更全面的结构自优化策略`。LNN 不仅仅是剪枝，它通过结合在线掩码、周期性物理结构调整、神经元再生以及精细的优化器状态迁移，试图在训练过程中实现网络的`持续自适应和容量管理`。可以说，LNN 的网络重构是模型剪枝理念的一种高级、动态且包含“生长”能力的应用和发展。
+
 ### 4. 再生/增长的深度细化与工程化实现
 
 #### 4.1 再生的目标函数视角与调度
@@ -612,7 +642,7 @@ if __name__ == "__main__":
   dead = {i | life_i < τ}
   kill = dead 中按 life 升序取前 K_max
   物理删除 kill
-  grow_budget = min(ρ * |kill|, B_global_left)
+  grow_budget = min(ρ -|kill|, B_global_left)
   k_new = 分层分配(grow_budget)
   对于每层：grow_out(k_new，定向初始化)，下一层 expand_input(k_new)
 ```
@@ -827,7 +857,7 @@ def surgery_step(
   - 需在所有 rank 同步 alive_idx 与 k_new，并以相同顺序执行手术；结构手术前后通过 `torch.distributed.barrier()` 保证一致性。
   - 建议仅在 `rank 0` 计算决策并 `broadcast` 到其他 rank。
   - 频率应降低，避免频繁重构张量导致通信负担。
-  - **在使用 PyTorch 2.0 的 `torch.compile` 或其他图优化/编译模式时，建议适当降低结构手术的频率，或者在每次结构手术后触发一次编译缓存更新，以避免频繁重编译带来的开销。**
+  - `在使用 PyTorch 2.0 的 `torch.compile` 或其他图优化/编译模式时，建议适当降低结构手术的频率，或者在每次结构手术后触发一次编译缓存更新，以避免频繁重编译带来的开销。`
 
 ---
 
