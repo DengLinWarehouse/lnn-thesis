@@ -24,6 +24,7 @@ from common.profiler import step_timer
 from life_NN.data.cifar import make_cifar100_loaders
 from life_NN.models.backbones import CnnSmall
 from life_NN.models.life_layers import LifeSequential, LifeLinear
+from life_NN.utils.surgery_utils import surgery_step # Import surgery_step
 
 
 def build_model(num_classes: int = 100) -> nn.Module:
@@ -112,20 +113,23 @@ def train(cfg: Dict) -> None:
             global_step = epoch * steps_per_epoch + it + 1
             if global_step % interval == 0:
                 if isinstance(model[1], LifeSequential):
-                    # Perform compact and regrow on the LifeSequential instance
-                    model[1].compact()
-                    if cfg["lnn"].get("regrow", {}).get("enabled", True):
-                        model[1].regrow(
-                            per_layer_fraction=float(cfg["lnn"]["regrow"]["per_layer_fraction"]),
-                            min_new=int(cfg["lnn"]["regrow"]["min_new"]),
-                            max_new_total=int(cfg["lnn"]["regrow"]["max_new_total"]),
-                            strategy=str(cfg["lnn"]["regrow"]["strategy"]),
-                            input_bias_gamma=float(cfg["lnn"]["regrow"]["input_bias_gamma"]),
-                            init_scale=float(cfg["lnn"]["regrow"]["init_scale"]),
-                            birth_life=None if str(cfg["lnn"]["regrow"]["birth_life"]).lower() == "auto" else float(cfg["lnn"]["regrow"]["birth_life"]),
-                        )
-                # Rebuild optimizer after structural surgery
-                opt = torch.optim.AdamW(model.parameters(), lr=cfg["train"]["optimizer"]["lr"], weight_decay=cfg["train"]["optimizer"]["weight_decay"])
+                    # Perform surgery step, which includes compact, regrow, and optimizer state migration
+                    # Replace the separate compact, regrow, and optimizer rebuild with a single surgery_step call
+                    new_opt = surgery_step(
+                        net=model[1], 
+                        old_opt=opt,
+                        per_layer_fraction=float(cfg["lnn"]["regrow"]["per_layer_fraction"]),
+                        min_new=int(cfg["lnn"]["regrow"]["min_new"]),
+                        max_new_total=int(cfg["lnn"]["regrow"]["max_new_total"]),
+                        strategy=str(cfg["lnn"]["regrow"]["strategy"]),
+                        input_bias_gamma=float(cfg["lnn"]["regrow"]["input_bias_gamma"]),
+                        init_scale=float(cfg["lnn"]["regrow"]["init_scale"]),
+                        birth_life=None if str(cfg["lnn"]["regrow"]["birth_life"]).lower() == "auto" else float(cfg["lnn"]["regrow"]["birth_life"]),
+                        migrate_adam_state=True # Crucial for stability
+                    )
+                    if new_opt is not None: # surgery_step returns None if old_opt is None and migrate_adam_state is False
+                        opt = new_opt
+                # The old optimizer rebuild is removed as surgery_step handles it
 
             # Log intermediate data
             if global_step % log_interval_steps == 0:
@@ -173,17 +177,19 @@ def train(cfg: Dict) -> None:
             json.dump(log_data, f, indent=4)
 
         # Checkpoint logic
-        checkpoint_path = checkpoint_dir / f"epoch_{epoch+1:03d}.pth"
-        torch.save({
-            "epoch": epoch,
-            "model_state_dict": model.state_dict(),
-            "optimizer_state_dict": opt.state_dict(),
-            "scheduler_state_dict": sched.state_dict() if sched else None,
-            "val_top1": top1,
-            "best_val_top1": best_val_top1,
-        }, checkpoint_path)
-        (checkpoint_dir / "latest.pth").unlink(missing_ok=True)
-        os.link(checkpoint_path, checkpoint_dir / "latest.pth")
+        checkpoint_interval = cfg["train"].get("checkpoint_interval_epochs", 1) # Default to 1 if not specified
+        if (epoch + 1) % checkpoint_interval == 0:
+            checkpoint_path = checkpoint_dir / f"epoch_{epoch+1:03d}.pth"
+            torch.save({
+                "epoch": epoch,
+                "model_state_dict": model.state_dict(),
+                "optimizer_state_dict": opt.state_dict(),
+                "scheduler_state_dict": sched.state_dict() if sched else None,
+                "val_top1": top1,
+                "best_val_top1": best_val_top1,
+            }, checkpoint_path)
+            (checkpoint_dir / "latest.pth").unlink(missing_ok=True)
+            os.link(checkpoint_path, checkpoint_dir / "latest.pth")
 
         if top1 > best_val_top1:
             best_val_top1 = top1

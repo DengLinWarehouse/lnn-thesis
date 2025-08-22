@@ -9,6 +9,8 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 from torch.optim.lr_scheduler import CosineAnnealingLR
+import os # Import os
+from pathlib import Path # Import Path
 
 from common.config import get_device
 from common.metrics import classification_topk
@@ -72,7 +74,24 @@ def train(cfg: Dict) -> None:
 
     scaler = torch.cuda.amp.GradScaler(enabled=bool(cfg["train"].get("amp", True)))
 
-    for epoch in range(cfg["train"]["epochs"]):
+    checkpoint_dir = Path(cfg["output_dir"]) / "checkpoints"
+    checkpoint_dir.mkdir(parents=True, exist_ok=True)
+    best_val_top1 = 0.0
+    start_epoch = 0
+
+    # Load checkpoint if exists
+    latest_checkpoint_path = checkpoint_dir / "latest.pth"
+    if latest_checkpoint_path.exists():
+        checkpoint = torch.load(latest_checkpoint_path, map_location=device)
+        model.load_state_dict(checkpoint["model_state_dict"])
+        opt.load_state_dict(checkpoint["optimizer_state_dict"])
+        if sched:
+            sched.load_state_dict(checkpoint["scheduler_state_dict"])
+        start_epoch = checkpoint["epoch"] + 1
+        best_val_top1 = checkpoint["best_val_top1"]
+        print(f"Loaded checkpoint from epoch {checkpoint['epoch']}, best_val_top1: {best_val_top1:.2f}%")
+
+    for epoch in range(start_epoch, cfg["train"]["epochs"]):
         model.train()
         for it, (x, y) in enumerate(dl_train):
             x, y = x.to(device), y.to(device)
@@ -90,5 +109,26 @@ def train(cfg: Dict) -> None:
         # Validation
         top1 = _validate_model(model, dl_val, device)
         print(f"epoch={epoch+1} val_top1={top1*100:.2f}%")
+
+        # Checkpoint logic
+        checkpoint_interval = cfg["train"].get("checkpoint_interval_epochs", 1) # Default to 1 if not specified
+        if (epoch + 1) % checkpoint_interval == 0:
+            checkpoint_path = checkpoint_dir / f"epoch_{epoch+1:03d}.pth"
+            torch.save({
+                "epoch": epoch,
+                "model_state_dict": model.state_dict(),
+                "optimizer_state_dict": opt.state_dict(),
+                "scheduler_state_dict": sched.state_dict() if sched else None,
+                "val_top1": top1,
+                "best_val_top1": best_val_top1,
+            }, checkpoint_path)
+            (checkpoint_dir / "latest.pth").unlink(missing_ok=True)
+            os.link(checkpoint_path, checkpoint_dir / "latest.pth")
+
+        if top1 > best_val_top1:
+            best_val_top1 = top1
+            best_model_path = checkpoint_dir / "best_model.pth"
+            torch.save(model.state_dict(), best_model_path)
+            print(f"New best model saved with val_top1: {best_val_top1*100:.2f}%")
 
 

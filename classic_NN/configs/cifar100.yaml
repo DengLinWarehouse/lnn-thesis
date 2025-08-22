@@ -19,6 +19,7 @@ train:
   scheduler: {name: cosine, warmup_epochs: 5}
   amp: true
   compile: false
+  checkpoint_interval_epochs: 10
 
 model:
   backbone: cnn_small

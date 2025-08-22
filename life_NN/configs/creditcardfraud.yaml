@@ -17,6 +17,7 @@ train:
   scheduler: {name: cosine, warmup_epochs: 2}
   amp: true
   compile: false
+  checkpoint_interval_epochs: 10
 
 model:
   backbone: tab_mlp  # 数值特征 MLP
