@@ -10,6 +10,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 from classic_NN.models.backbones import LstmSmall
+from common.config import get_device # Import get_device
 
 
 class LMHead(nn.Module):
@@ -28,7 +29,7 @@ def build_model(vocab_size: int) -> nn.Module:
 
 
 def train(cfg: Dict) -> None:
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    device = get_device() # Use the centralized device selection
     vocab_size = int(cfg["dataset"]["vocab_size"])  # Provided by data pipeline
     model = build_model(vocab_size).to(device)
     opt = torch.optim.AdamW(model.parameters(), lr=cfg["train"]["optimizer"]["lr"], weight_decay=cfg["train"]["optimizer"].get("weight_decay", 0.0))

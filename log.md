@@ -85,3 +85,16 @@ Baseline 侧：
 - `classic_NN/models/backbones.py`: 为 `CnnSmall` 类及其 `__init__` 和 `forward` 方法添加了详细的文档字符串和行内注释，明确了每个操作的输入输出张量形状。
 - `classic_NN/trainers/cifar100.py`: 提取了验证逻辑到独立的 `_validate_model` 辅助函数中，提高了 `train` 函数的模块化和可读性。同时，为 `build_model` 和 `train` 函数添加了详细的文档字符串和注释。
 - `classic_NN/models/heads.py`: 为 `MLP` 类添加了更全面和清晰的文档字符串，详细解释了其作用和 `layers` 参数的含义。
+
+## 新增内容4 时间：配置GPU加速训练
+-编辑人 DengLinWarehouse
+
+概述： 为生命神经网络（LNN）和经典神经网络（Baseline）项目配置了GPU加速训练支持，优化了代码，使其能够自动检测并利用可用的GPU。同时，成功解决了PyTorch在虚拟环境中的GPU安装问题。
+
+具体更新：
+- `common/config.py`: 新增了 `get_device()` 函数，用于集中式地判断和返回可用的计算设备（CUDA GPU 或 CPU），实现了设备选择的通用化。
+- `life_NN/trainers/cifar100.py`, `life_NN/trainers/credit.py`, `life_NN/trainers/ptb.py`: 修改了这些训练器，使其在模型实例化和数据加载时，将模型和数据自动移动到 `get_device()` 返回的设备上进行计算，从而启用GPU加速训练。
+- `classic_NN/trainers/cifar100.py`, `classic_NN/trainers/credit.py`, `classic_NN/trainers/ptb.py`: 类似地，修改了这些经典神经网络的训练器，使其也能自动适应并利用GPU进行训练。
+- `life_neural_network.md`: 更新了文档中的 `demo_training_loop()` 示例，以反映在训练循环中使用 `get_device()` 进行GPU配置的实践。
+- `环境配置`: 成功指导用户在 `life_nn` 虚拟环境中安装了与系统CUDA 12.3兼容的PyTorch (通过pip安装torch-2.5.1+cu121)，确保了GPU功能的正常启用。
+- `运行方式`: 命令行运行方式保持不变，但训练脚本现在会自动检测并利用GPU进行加速。

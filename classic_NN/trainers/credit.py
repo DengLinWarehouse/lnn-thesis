@@ -11,6 +11,7 @@ import torch.nn.functional as F
 
 from classic_NN.models.backbones import TabMLPBackbone
 from classic_NN.models.heads import MLP
+from common.config import get_device # Import get_device
 
 
 def build_model(in_features: int) -> nn.Module:
@@ -20,7 +21,7 @@ def build_model(in_features: int) -> nn.Module:
 
 
 def train(cfg: Dict, feature_dim: int) -> None:
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    device = get_device() # Use the centralized device selection
     model = build_model(feature_dim).to(device)
     opt = torch.optim.AdamW(model.parameters(), lr=cfg["train"]["optimizer"]["lr"], weight_decay=cfg["train"]["optimizer"]["weight_decay"])
     scaler = torch.cuda.amp.GradScaler(enabled=bool(cfg["train"].get("amp", True)))

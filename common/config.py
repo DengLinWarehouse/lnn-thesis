@@ -46,6 +46,12 @@ def set_global_seed(seed: int) -> None:
         pass
 
 
+def get_device() -> torch.device:
+    """Return the appropriate device (CUDA if available, else CPU)."""
+    import torch # Local import
+    return torch.device("cuda" if torch.cuda.is_available() else "cpu")
+
+
 def ensure_dir(path: str) -> None:
     """Create a directory if it does not exist."""
     os.makedirs(path, exist_ok=True)

@@ -492,7 +492,8 @@ class LifeSequential(nn.Module):
 
 
 def demo_training_loop() -> None:
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    from common.config import get_device # Import get_device
+    device = get_device()
 
     # 构造一个简单网络：784 -> 256 -> 128 -> 10
     net = LifeSequential([
@@ -554,6 +555,7 @@ if __name__ == "__main__":
 - 周期压缩 `compact()` 统一处理“行裁剪 + 列裁剪”，随后可选择：
   - 简化做法：重建优化器（如上示例）
   - 工程做法：对 Adam 迁移状态（对 `weight` 的行/列子张量做相同 gather），保留动量记忆
+- **对于 PTB (Penn Treebank) 和 CreditCardFraud (表格二分类) 任务，目前代码库提供了训练骨架，你需要根据实际数据接入各自的 DataLoader。**
 
 注意与边界：
 - 输出层保护：通常不对最后的分类/回归头执行再生；若必须压缩，请确保最小宽度 ≥ 任务维度且保留至少一行。
@@ -619,6 +621,10 @@ if __name__ == "__main__":
 - 再生比例 per_layer_fraction ∈ [0.02, 0.10]；max_new_total 设为单次压缩释放参数量的 25%~100%
 - birth_life = max(life_init, 2·death_threshold)；input_bias_gamma ∈ [1.2, 2.0]
 - 手术周期 N：小模型 20~50 步，大模型/编译模式 100~500 步（减少频繁重编译/通信）
+- 对于不同任务的建议起点:
+  - CIFAR-100: `surgery_interval_steps=200`，再生 `per_layer_fraction=0.05`，`max_new_total=256`
+  - PTB (Penn Treebank): `surgery_interval_steps=400`，再生 `per_layer_fraction=0.03`，`max_new_total=128`
+  - CreditCardFraud (表格二分类): `surgery_interval_steps=300`，再生 `per_layer_fraction=0.04`，`max_new_total=64`
 
 #### 4.3 冷却与保护机制
 - 新生冷却：k 冷却步内不参与死亡打分（可用较高 `birth_life` 近似）
@@ -820,6 +826,7 @@ def surgery_step(
   - 需在所有 rank 同步 alive_idx 与 k_new，并以相同顺序执行手术；结构手术前后通过 `torch.distributed.barrier()` 保证一致性。
   - 建议仅在 `rank 0` 计算决策并 `broadcast` 到其他 rank。
   - 频率应降低，避免频繁重构张量导致通信负担。
+  - **在使用 PyTorch 2.0 的 `torch.compile` 或其他图优化/编译模式时，建议适当降低结构手术的频率，或者在每次结构手术后触发一次编译缓存更新，以避免频繁重编译带来的开销。**
 
 ---
 
@@ -829,6 +836,8 @@ def surgery_step(
 - 压缩曲线：参数量/显存 vs 步数；吞吐与延迟随训练阶段的变化
 - 精度/损失：与定宽基线对比；不同压缩-增长节律下的收敛稳定性
 - 再生贡献：新生单元的留存率、重要性提升曲线、何时成为“主力单元”
+- 训练指标: loss、top1/top5 (分类任务) 或 ppl (语言模型) / AUC / F1 (二分类任务)、步均时间、吞吐、峰值显存、参数量、神经元数量、FLOPs (评估期采样)、手术日志 (kill/regrow 数)
+- 推理指标: 延迟、吞吐、峰值显存、参数量、FLOPs
 
 #### 5.2 消融实验
 - 无再生 vs 有再生；定向初始化 vs 随机初始化；不同 ρ、death_threshold、per_layer_fraction 的敏感性

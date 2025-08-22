@@ -11,6 +11,7 @@ import torch.nn.functional as F
 
 from life_NN.models.backbones import LstmSmall
 from life_NN.models.life_layers import LifeLinear
+from common.config import get_device # Import get_device
 
 
 class LMHead(nn.Module):
@@ -32,7 +33,7 @@ def build_model(vocab_size: int) -> nn.Module:
 
 def train(cfg: Dict) -> None:
     # 简化：此处只给出训练骨架，数据加载与 BPTT 迭代留给真实 runner 实现
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    device = get_device() # Use the centralized device selection
     vocab_size = int(cfg["dataset"]["vocab_size"])  # 需由实际数据管线提供
     model = build_model(vocab_size).to(device)
     opt = torch.optim.AdamW(model.parameters(), lr=cfg["train"]["optimizer"]["lr"], weight_decay=cfg["train"]["optimizer"].get("weight_decay", 0.0))

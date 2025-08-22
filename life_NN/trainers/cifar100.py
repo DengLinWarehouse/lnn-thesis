@@ -15,6 +15,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 from torch.optim.lr_scheduler import CosineAnnealingLR
 
+from common.config import get_device # Import get_device
 from common.metrics import classification_topk
 from common.profiler import step_timer
 from life_NN.data.cifar import make_cifar100_loaders
@@ -36,7 +37,7 @@ def build_model(num_classes: int = 100) -> nn.Module:
 
 
 def train(cfg: Dict) -> None:
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    device = get_device() # Use the centralized device selection
     _prev_x_shape = None # Initialize variable to store previous shape
     dl_train, dl_val, dl_test = make_cifar100_loaders(
         cfg["dataset"]["path"], cfg["train"]["batch_size"], download=True

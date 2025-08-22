@@ -249,10 +249,12 @@ class LifeSequential(nn.Module):
         return x
 
     @torch.no_grad()
-    def step_life(self) -> None:
+    def step_life(self) -> List[Tuple[torch.Tensor, torch.Tensor]]:
+        results = []
         for m in self.layers:
             if isinstance(m, LifeLinear):
-                m.step_life()
+                results.append(m.step_life())
+        return results
 
     @torch.no_grad()
     def compact(self) -> None:
@@ -276,8 +278,9 @@ class LifeSequential(nn.Module):
         input_bias_gamma: float = 1.2,
         init_scale: float = 1.0,
         birth_life: Optional[float] = None,
-    ) -> None:
+    ) -> List[Tuple[int, int]]:
         total_added = 0
+        results: List[Tuple[int, int]] = []
         for i, m in enumerate(self.layers):
             if not isinstance(m, LifeLinear):
                 continue
@@ -306,7 +309,9 @@ class LifeSequential(nn.Module):
             next_lin: LifeLinear = self.layers[next_linear_idx]  # type: ignore
             next_lin.expand_input_inplace(k_new, init_scale=0.1)
             total_added += k_new
+            results.append((i, k_new))
             if max_new_total is not None and total_added >= max_new_total:
                 break
+        return results
 
 

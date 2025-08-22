@@ -10,6 +10,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 from torch.optim.lr_scheduler import CosineAnnealingLR
 
+from common.config import get_device
 from common.metrics import classification_topk
 from common.profiler import step_timer
 from classic_NN.data.cifar import make_cifar100_loaders
@@ -62,7 +63,7 @@ def train(cfg: Dict) -> None:
     Args:
         cfg: Configuration dictionary containing training and dataset parameters.
     """
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    device = get_device()
     dl_train, dl_val, dl_test = make_cifar100_loaders(cfg["dataset"]["path"], cfg["train"]["batch_size"])
 
     model = build_model(cfg["dataset"]["num_classes"]).to(device)
