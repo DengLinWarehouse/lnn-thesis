@@ -1,16 +1,7 @@
-# 忽略 "__pycache__/" 文件夹下的所有文件（包括子文件夹）
-common/__pycache__/
+# 忽略 Python 自动生成的 __pycache__ 目录及其内容
+__pycache__/
 
-life_NN/__pycache__/
-life_NN/data/__pycache__/
-life_NN/models/__pycache__/
-life_NN/trainers/__pycache__/
+# 忽略实验结果和数据集目录
 life_NN/experiments/
-
-classic_NN/__pycache__/
-classic_NN/data/__pycache__/
-classic_NN/models/__pycache__/
-classic_NN/trainers/__pycache__/
 classic_NN/experiments/
-
 dataset/
