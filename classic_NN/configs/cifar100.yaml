@@ -1,0 +1,44 @@
+experiment: cifar100_baseline
+output_dir: classic_NN/experiments/cifar100
+seed_list: [0, 1, 2, 3, 4]
+
+dataset:
+  name: CIFAR100
+  path: dataset/CIFAR-100
+  num_classes: 100
+  input_size: [3, 32, 32]
+  normalization: imagenet
+  augmentation:
+    random_crop: {size: 32, padding: 4}
+    random_horizontal_flip: {p: 0.5}
+
+train:
+  epochs: 150
+  batch_size: 128
+  optimizer: {name: AdamW, lr: 3.0e-4, weight_decay: 1.0e-4}
+  scheduler: {name: cosine, warmup_epochs: 5}
+  amp: true
+  compile: false
+
+model:
+  backbone: cnn_small
+  head:
+    type: MLP
+    layers: [512, 256, 100]
+
+metrics:
+  - top1
+  - top5
+  - loss
+  - step_time
+  - throughput
+  - max_cuda_mem
+  - params
+  - neurons
+  - flops_eval
+
+fairness:
+  align: [fixed_steps, fixed_time]
+  fixed_steps: {epochs: 150}
+  fixed_time: {minutes: 120}
+

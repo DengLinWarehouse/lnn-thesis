@@ -1,0 +1,62 @@
+experiment: cifar100_lnn
+output_dir: life_NN/experiments/cifar100
+seed_list: [0, 1, 2, 3, 4]
+
+dataset:
+  name: CIFAR100
+  path: dataset/CIFAR-100
+  num_classes: 100
+  input_size: [3, 32, 32]
+  normalization: imagenet
+  augmentation:
+    random_crop: {size: 32, padding: 4}
+    random_horizontal_flip: {p: 0.5}
+
+train:
+  epochs: 150
+  batch_size: 128
+  optimizer: {name: AdamW, lr: 3.0e-4, weight_decay: 1.0e-4}
+  scheduler: {name: cosine, warmup_epochs: 5}
+  amp: true
+  compile: false
+
+model:
+  backbone: cnn_small  # 示例：3x3 conv 堆叠 + GAP, 输出特征维 ~512
+  head:
+    type: LifeMLP
+    layers: [512, 256, 100]  # 最后一层为分类头，不再生不压缩
+    lnn_last_layer_disabled: true
+
+lnn:
+  life_decay: 1.0e-3
+  death_threshold: 0.1
+  kill_fraction_max: 0.10
+  ema_alpha: 0.9
+  ema_input_alpha: 0.95
+  surgery_interval_steps: 200
+  regrow:
+    enabled: true
+    per_layer_fraction: 0.05
+    min_new: 1
+    max_new_total: 256
+    strategy: targeted
+    input_bias_gamma: 1.5
+    init_scale: 1.0
+    birth_life: auto
+
+metrics:
+  - top1
+  - top5
+  - loss
+  - step_time
+  - throughput
+  - max_cuda_mem
+  - params
+  - neurons
+  - flops_eval
+
+fairness:
+  align: [fixed_steps, fixed_time]
+  fixed_steps: {epochs: 150}
+  fixed_time: {minutes: 120}
+

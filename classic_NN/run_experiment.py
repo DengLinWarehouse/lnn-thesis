@@ -1,0 +1,49 @@
+"""
+Entry point to run Baseline experiments from YAML configs.
+"""
+from __future__ import annotations
+
+import argparse
+from typing import Dict
+
+import os
+import sys
+
+# Ensure project root is on sys.path
+_HERE = os.path.dirname(os.path.abspath(__file__))
+_ROOT = os.path.dirname(_HERE)
+if _ROOT not in sys.path:
+    sys.path.insert(0, _ROOT)
+
+from common.config import load_config, set_global_seed, ensure_dir
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--config", type=str, required=True)
+    args = ap.parse_args()
+    cfg = load_config(args.config)
+    ensure_dir(cfg["output_dir"])
+    for seed in cfg.get("seed_list", [0]):
+        set_global_seed(int(seed))
+        task = cfg["dataset"]["name"].lower()
+        if task == "cifar100":
+            from classic_NN.trainers.cifar100 import train as train_cifar
+
+            train_cifar(cfg)
+        elif task == "ptb":
+            from classic_NN.trainers.ptb import train as train_ptb
+
+            train_ptb(cfg)
+        elif task == "creditcardfraud":
+            from classic_NN.trainers.credit import train as train_credit
+
+            train_credit(cfg, feature_dim=30)
+        else:
+            raise ValueError(f"Unknown dataset: {task}")
+
+
+if __name__ == "__main__":
+    main()
+
+

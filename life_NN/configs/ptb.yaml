@@ -1,0 +1,57 @@
+experiment: ptb_lnn
+output_dir: life_NN/experiments/ptb
+seed_list: [0, 1, 2, 3, 4]
+
+dataset:
+  name: PTB
+  path: dataset/PTB
+  vocab_size: 10000
+  tokenize: spacy
+  bptt: 70
+
+train:
+  epochs: 80
+  batch_size: 64
+  optimizer: {name: AdamW, lr: 3.0e-4, weight_decay: 0.0}
+  scheduler: {name: cosine, warmup_epochs: 3}
+  amp: true
+  compile: false
+
+model:
+  backbone: lstm_small  # emb-256, hidden-650, num_layers-2（示例）
+  head:
+    type: LifeLinear # 词表投影层可保留为普通线性；此处示例仅对中间层用 LifeLinear
+  notes: "对 RNN 中的中间全连接映射使用 LifeLinear；embedding/projection 默认不压缩。"
+
+lnn:
+  life_decay: 1.0e-3
+  death_threshold: 0.08
+  kill_fraction_max: 0.10
+  ema_alpha: 0.9
+  ema_input_alpha: 0.95
+  surgery_interval_steps: 400
+  regrow:
+    enabled: true
+    per_layer_fraction: 0.03
+    min_new: 1
+    max_new_total: 128
+    strategy: targeted
+    input_bias_gamma: 1.4
+    init_scale: 1.0
+    birth_life: auto
+
+metrics:
+  - ppl
+  - loss
+  - step_time
+  - throughput
+  - max_cuda_mem
+  - params
+  - neurons
+  - flops_eval
+
+fairness:
+  align: [fixed_steps, fixed_time]
+  fixed_steps: {epochs: 80}
+  fixed_time: {minutes: 90}
+

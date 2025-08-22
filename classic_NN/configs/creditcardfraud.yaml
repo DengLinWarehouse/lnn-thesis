@@ -1,0 +1,45 @@
+experiment: credit_baseline
+output_dir: classic_NN/experiments/credit
+seed_list: [0, 1, 2, 3, 4]
+
+dataset:
+  name: CreditCardFraud
+  path: dataset/creditcardfraud
+  target: Class
+  features: auto
+  split: {train: 0.8, val: 0.1, test: 0.1, stratify: true}
+
+train:
+  epochs: 50
+  batch_size: 1024
+  class_weighting: true
+  optimizer: {name: AdamW, lr: 1.5e-3, weight_decay: 1.0e-5}
+  scheduler: {name: cosine, warmup_epochs: 2}
+  amp: true
+  compile: false
+
+model:
+  backbone: tab_mlp
+  head:
+    type: MLP
+    layers: [128, 64, 1]
+
+metrics:
+  - auc
+  - pr_auc
+  - f1
+  - recall
+  - precision
+  - loss
+  - step_time
+  - throughput
+  - max_cuda_mem
+  - params
+  - neurons
+  - flops_eval
+
+fairness:
+  align: [fixed_steps, fixed_time]
+  fixed_steps: {epochs: 50}
+  fixed_time: {minutes: 45}
+

@@ -202,7 +202,8 @@ class LifeLinear(nn.Module):
         """
         u = self.ema_importance
         if u.numel() == 0:
-            return torch.arange(0), torch.arange(0)
+            device = self.life.device
+            return torch.arange(0, device=device), torch.arange(0, device=device)
 
         # 归一化，避免层间/批间尺度漂移
         u_mean = u.mean()
@@ -224,12 +225,17 @@ class LifeLinear(nn.Module):
         max_kill = max(1, int(self.kill_fraction_max * num_out))
         dead_indices = torch.where(dead_mask)[0]
         if dead_indices.numel() > max_kill:
-            _, order = torch.sort(self.life)
-            dead_indices = order[:max_kill]
+            # 仅在死亡集合内选出寿命最小的 max_kill 个
+            order_within_dead = torch.argsort(self.life[dead_mask])
+            dead_indices = dead_indices[order_within_dead[:max_kill]]
 
         # 更新 alive_mask（在线阶段只做掩码，不改形状）
         if dead_indices.numel() > 0:
             self.alive_mask[dead_indices] = False
+            # 保底：确保至少一个单元仍存活，避免在压缩前将整层完全屏蔽
+            if not torch.any(self.alive_mask):
+                best_idx = torch.argmax(self.life)
+                self.alive_mask[best_idx] = True
 
         alive_indices = torch.where(self.alive_mask)[0]
         return alive_indices, dead_indices
@@ -240,6 +246,10 @@ class LifeLinear(nn.Module):
         对本层执行“物理删除”（仅裁剪输出维度=行），返回 (new_layer, alive_indices)
         """
         alive_idx = torch.where(self.alive_mask)[0]
+        # 保底：若全部被标记为死亡，至少保留寿命最高的一个单元，避免层退化为 0 宽
+        if alive_idx.numel() == 0 and self.out_features > 0:
+            _, best_idx = torch.max(self.life, dim=0)
+            alive_idx = best_idx.view(1)
         if alive_idx.numel() == self.out_features:
             return self, alive_idx  # 无需压缩
 
@@ -258,6 +268,8 @@ class LifeLinear(nn.Module):
             kill_fraction_max=self.kill_fraction_max,
             name=self.name + "[compact]",
         )
+        # 迁移到与旧参数相同的设备与 dtype
+        new_layer.to(device=self.weight.device, dtype=self.weight.dtype)
 
         # 拷贝存活行参数与 buffer
         new_layer.weight.copy_(self.weight[alive_idx, :])
@@ -276,9 +288,11 @@ class LifeLinear(nn.Module):
         在本层就地裁剪输入列（用于上一层压缩后同步本层的 in_features）
         """
         keep_input_indices = keep_input_indices.to(self.weight.device)
-        self.weight.copy_(self.weight[:, keep_input_indices])
+        new_weight = self.weight[:, keep_input_indices].contiguous()
+        self.weight.set_(new_weight)
         self.in_features = int(keep_input_indices.numel())
-        self.ema_input_magnitude.copy_(self.ema_input_magnitude[keep_input_indices])
+        new_ema = self.ema_input_magnitude[keep_input_indices].contiguous()
+        self.ema_input_magnitude.set_(new_ema)
 
     @torch.no_grad()
     def expand_input_inplace(self, num_new: int, init_scale: float = 0.1) -> None:
@@ -331,6 +345,8 @@ class LifeLinear(nn.Module):
             kill_fraction_max=self.kill_fraction_max,
             name=self.name + "[regrow]",
         )
+        # 迁移到与旧参数相同的设备与 dtype
+        new_layer.to(device=self.weight.device, dtype=self.weight.dtype)
 
         # 复制已有参数与统计
         new_layer.weight[:self.out_features, :].copy_(self.weight)
@@ -415,6 +431,7 @@ class LifeSequential(nn.Module):
                 new_m, alive_idx = m.compact_out()
                 self.layers[i] = new_m
                 prev_alive_idx = alive_idx
+            # 若遇到非线性层则继续传播 alive_idx，不需中断（下一线性层仍需裁剪输入）
 
     @torch.no_grad()
     def regrow(
@@ -537,6 +554,12 @@ if __name__ == "__main__":
 - 周期压缩 `compact()` 统一处理“行裁剪 + 列裁剪”，随后可选择：
   - 简化做法：重建优化器（如上示例）
   - 工程做法：对 Adam 迁移状态（对 `weight` 的行/列子张量做相同 gather），保留动量记忆
+
+注意与边界：
+- 输出层保护：通常不对最后的分类/回归头执行再生；若必须压缩，请确保最小宽度 ≥ 任务维度且保留至少一行。
+- 全死保底：本实现中在在线掩码与压缩阶段均有“至少保留寿命最高单元”的保护，避免层宽退化为 0。
+- 设备/类型一致性：压缩/再生后新层显式迁移到旧层的 device/dtype，避免 CUDA/CPU 混合导致的运行时错误。
+- 原位参数替换：在裁剪输入列时使用 `set_` 与 `contiguous()`，避免潜在的非连续内存导致的后续算子异常。
 
 ---
 
@@ -820,4 +843,39 @@ def surgery_step(
 
 以上方案与实现，能够在保持训练稳定性的同时，实现“像人脑细胞一样可以死亡”的结构自优化：网络在训练中逐步压缩，真实减少神经元与参数量，实现更低的显存与更快的推理/训练速度。
 
+
+### 附：设计审计与修正（基于文档与实现的深度复核）
+
+1) 在线阶段“全死”风险与层退化为 0 宽：
+- 问题：若某层所有单元都被判死，在线掩码会令输出恒为 0，紧随其后层的梯度传播与数值稳定性受损。
+- 修复：
+  - 在 `step_life()` 中若将全部置死，强制保留寿命最高单元为存活。
+  - 在 `compact_out()` 中若 `alive_idx` 为空，保留寿命最高单元，保证压缩后层宽 ≥ 1。
+
+2) 设备/类型不一致：
+- 问题：压缩/再生新建层默认在 CPU/float32，若原模型在 CUDA 或混精，可能导致 forward 时报错或隐性拷贝。
+- 修复：压缩与再生新层后显式 `.to(device=self.weight.device, dtype=self.weight.dtype)`。
+
+3) 输入列裁剪的内存布局：
+- 问题：对 `weight[:, keep_input_indices]` 直接 `copy_` 可能得到非连续张量，后续算子偶发异常或性能下降。
+- 修复：使用 `contiguous()` 并通过 `set_` 原位替换参数存储，配套更新 EMA 统计。
+
+4) 死亡排序逻辑：
+- 问题：当死亡集合过多时，原逻辑可能从全体单元按寿命排序而非仅在死亡集合内排序，产生误删。
+- 修复：在死亡集合内用 `argsort(self.life[dead_mask])` 选择最差的前 `max_kill`。
+
+5) 形状传播的健壮性：
+- 说明：在 `LifeSequential.compact()` 中显式允许 `alive_idx` 跨越若干非线性层传播给下一线性层同步裁剪输入列，确保形状一致。
+
+6) 输出头保护与最小宽度：
+- 建议：默认不对最后的 `LifeLinear` 执行 `regrow()`；压缩时应保证宽度不小于任务维度，并至少留存一行。
+
+7) 优化器状态与一致性：
+- 简化策略：结构手术后重建优化器，确保稳定性。
+- 工程策略：提供 `surgery_step` 与动量状态迁移示例，保证压缩/再生后动量平滑延续（需在手术前捕获旧状态）。
+
+8) 分布式一致性：
+- 建议：在 DDP/FSDP 中以 rank0 计算决策并广播，手术前后加 barrier 保证形状一致；降低手术频率。
+
+以上修正已在文档代码中就位，并在“使用要点/注意与边界”处标注关键约束，确保生命神经网络在实际训练中的稳定与可复现。
 

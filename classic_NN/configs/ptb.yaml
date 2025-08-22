@@ -1,0 +1,40 @@
+experiment: ptb_baseline
+output_dir: classic_NN/experiments/ptb
+seed_list: [0, 1, 2, 3, 4]
+
+dataset:
+  name: PTB
+  path: dataset/PTB
+  vocab_size: 10000
+  tokenize: spacy
+  bptt: 70
+
+train:
+  epochs: 80
+  batch_size: 64
+  optimizer: {name: AdamW, lr: 3.0e-4, weight_decay: 0.0}
+  scheduler: {name: cosine, warmup_epochs: 3}
+  amp: true
+  compile: false
+
+model:
+  backbone: lstm_small
+  head:
+    type: Linear
+  notes: "Baseline 使用定宽 LSTM，不做结构手术。"
+
+metrics:
+  - ppl
+  - loss
+  - step_time
+  - throughput
+  - max_cuda_mem
+  - params
+  - neurons
+  - flops_eval
+
+fairness:
+  align: [fixed_steps, fixed_time]
+  fixed_steps: {epochs: 80}
+  fixed_time: {minutes: 90}
+

@@ -1,0 +1,63 @@
+experiment: credit_lnn
+output_dir: life_NN/experiments/credit
+seed_list: [0, 1, 2, 3, 4]
+
+dataset:
+  name: CreditCardFraud
+  path: dataset/creditcardfraud
+  target: Class
+  features: auto  # 自动识别数值列、标准化
+  split: {train: 0.8, val: 0.1, test: 0.1, stratify: true}
+
+train:
+  epochs: 50
+  batch_size: 1024
+  class_weighting: true
+  optimizer: {name: AdamW, lr: 1.5e-3, weight_decay: 1.0e-5}
+  scheduler: {name: cosine, warmup_epochs: 2}
+  amp: true
+  compile: false
+
+model:
+  backbone: tab_mlp  # 数值特征 MLP
+  head:
+    type: LifeMLP
+    layers: [128, 64, 1]
+    lnn_last_layer_disabled: true
+
+lnn:
+  life_decay: 8.0e-4
+  death_threshold: 0.06
+  kill_fraction_max: 0.15
+  ema_alpha: 0.9
+  ema_input_alpha: 0.95
+  surgery_interval_steps: 300
+  regrow:
+    enabled: true
+    per_layer_fraction: 0.04
+    min_new: 1
+    max_new_total: 64
+    strategy: targeted
+    input_bias_gamma: 1.4
+    init_scale: 1.0
+    birth_life: auto
+
+metrics:
+  - auc
+  - pr_auc
+  - f1
+  - recall
+  - precision
+  - loss
+  - step_time
+  - throughput
+  - max_cuda_mem
+  - params
+  - neurons
+  - flops_eval
+
+fairness:
+  align: [fixed_steps, fixed_time]
+  fixed_steps: {epochs: 50}
+  fixed_time: {minutes: 45}
+
