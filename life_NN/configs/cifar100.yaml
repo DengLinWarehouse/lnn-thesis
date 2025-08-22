@@ -24,16 +24,16 @@ model:
   backbone: cnn_small  # 示例：3x3 conv 堆叠 + GAP, 输出特征维 ~512
   head:
     type: LifeMLP
-    layers: [512, 256, 100]  # 最后一层为分类头，不再生不压缩
+    layers: [512, 512, 256, 128, 100]  # 进一步增加LifeMLP深度
     lnn_last_layer_disabled: true
 
 lnn:
   life_decay: 1.0e-3
   death_threshold: 0.1
-  kill_fraction_max: 0.10
+  kill_fraction_max: 0.05  # 降低最大剪枝比例
   ema_alpha: 0.9
   ema_input_alpha: 0.95
-  surgery_interval_steps: 200
+  surgery_interval_steps: 400 # 增加结构手术间隔
   regrow:
     enabled: true
     per_layer_fraction: 0.05

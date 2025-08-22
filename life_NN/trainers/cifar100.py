@@ -14,6 +14,9 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 from torch.optim.lr_scheduler import CosineAnnealingLR
+import os
+from pathlib import Path
+import json # Import json
 
 from common.config import get_device # Import get_device
 from common.metrics import classification_topk
@@ -28,9 +31,13 @@ def build_model(num_classes: int = 100) -> nn.Module:
     # Directly build the dynamic part of the model using LifeSequential
     # The last LifeLinear maps to num_classes and has kill_fraction_max=0.0 to protect its output dimension.
     dynamic_body = LifeSequential([
-        LifeLinear(512, 256), # Input from CnnSmall, output 256
+        LifeLinear(512, 512),
         nn.ReLU(),
-        LifeLinear(256, num_classes, kill_fraction_max=0.0) # Final layer, maps to num_classes
+        LifeLinear(512, 256),
+        nn.ReLU(),
+        LifeLinear(256, 128),
+        nn.ReLU(),
+        LifeLinear(128, num_classes, kill_fraction_max=0.0)
     ])
     model = nn.Sequential(backbone, dynamic_body)
     return model
@@ -39,6 +46,30 @@ def build_model(num_classes: int = 100) -> nn.Module:
 def train(cfg: Dict) -> None:
     device = get_device() # Use the centralized device selection
     _prev_x_shape = None # Initialize variable to store previous shape
+    checkpoint_dir = Path(cfg["output_dir"]) / "checkpoints"
+    checkpoint_dir.mkdir(parents=True, exist_ok=True)
+    best_val_top1 = 0.0
+    start_epoch = 0
+
+    # For logging intermediate data
+    log_dir = Path(cfg["output_dir"]) / "logs"
+    log_dir.mkdir(parents=True, exist_ok=True)
+    log_path = log_dir / f"training_data_{cfg['seed_list'][0]}.json"
+    log_data = []
+    log_interval_steps = cfg["train"].get("log_interval_steps", 10)
+
+    # Load checkpoint if exists
+    latest_checkpoint_path = checkpoint_dir / "latest.pth"
+    if latest_checkpoint_path.exists():
+        checkpoint = torch.load(latest_checkpoint_path, map_location=device)
+        model.load_state_dict(checkpoint["model_state_dict"])
+        opt.load_state_dict(checkpoint["optimizer_state_dict"])
+        if sched:
+            sched.load_state_dict(checkpoint["scheduler_state_dict"])
+        start_epoch = checkpoint["epoch"] + 1
+        best_val_top1 = checkpoint["best_val_top1"]
+        print(f"Loaded checkpoint from epoch {checkpoint['epoch']}, best_val_top1: {best_val_top1:.2f}%")
+
     dl_train, dl_val, dl_test = make_cifar100_loaders(
         cfg["dataset"]["path"], cfg["train"]["batch_size"], download=True
     )
@@ -96,6 +127,27 @@ def train(cfg: Dict) -> None:
                 # Rebuild optimizer after structural surgery
                 opt = torch.optim.AdamW(model.parameters(), lr=cfg["train"]["optimizer"]["lr"], weight_decay=cfg["train"]["optimizer"]["weight_decay"])
 
+            # Log intermediate data
+            if global_step % log_interval_steps == 0:
+                log_entry = {
+                    "epoch": epoch,
+                    "global_step": global_step,
+                    "loss": loss.item(),
+                    "val_top1": -1.0, # Placeholder, updated at epoch end
+                    "metrics": {},
+                    "lnn_stats": {},
+                }
+                # Collect LNN specific stats
+                if isinstance(model[1], LifeSequential):
+                    lnn_stats = {}
+                    for idx, layer in enumerate(model[1].layers):
+                        if isinstance(layer, LifeLinear):
+                            lnn_stats[f"fc{idx//2 + 1}_out_features"] = layer.out_features
+                            lnn_stats[f"fc{idx//2 + 1}_life_mean"] = layer.life.mean().item()
+                            lnn_stats[f"fc{idx//2 + 1}_life_std"] = layer.life.std().item()
+                    log_entry["lnn_stats"] = lnn_stats
+                log_data.append(log_entry)
+
         if sched is not None:
             sched.step()
 
@@ -112,5 +164,31 @@ def train(cfg: Dict) -> None:
                 total += x.size(0)
         top1 = correct1 / max(1, total)
         print(f"epoch={epoch+1} val_top1={top1*100:.2f}%")
+
+        # Update val_top1 for all log entries of this epoch
+        for entry in log_data:
+            if entry["epoch"] == epoch:
+                entry["val_top1"] = top1
+        with open(log_path, "w", encoding="utf-8") as f:
+            json.dump(log_data, f, indent=4)
+
+        # Checkpoint logic
+        checkpoint_path = checkpoint_dir / f"epoch_{epoch+1:03d}.pth"
+        torch.save({
+            "epoch": epoch,
+            "model_state_dict": model.state_dict(),
+            "optimizer_state_dict": opt.state_dict(),
+            "scheduler_state_dict": sched.state_dict() if sched else None,
+            "val_top1": top1,
+            "best_val_top1": best_val_top1,
+        }, checkpoint_path)
+        (checkpoint_dir / "latest.pth").unlink(missing_ok=True)
+        os.link(checkpoint_path, checkpoint_dir / "latest.pth")
+
+        if top1 > best_val_top1:
+            best_val_top1 = top1
+            best_model_path = checkpoint_dir / "best_model.pth"
+            torch.save(model.state_dict(), best_model_path)
+            print(f"New best model saved with val_top1: {best_val_top1*100:.2f}%")
 
 

@@ -24,7 +24,7 @@ model:
   backbone: cnn_small
   head:
     type: MLP
-    layers: [512, 256, 100]
+    layers: [512, 512, 256, 128, 100] # 调整为与LifeNN相同的深度以便对比
 
 metrics:
   - top1
