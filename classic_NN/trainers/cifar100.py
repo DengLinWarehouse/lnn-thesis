@@ -87,17 +87,46 @@ def train(cfg: Dict) -> None:
     log_data = []
     log_interval_steps = cfg["train"].get("log_interval_steps", 10)
 
-    # Load checkpoint if exists
+    # Load checkpoint based on training mode
+    training_mode = cfg.get("training_mode", "resume_training")
     latest_checkpoint_path = checkpoint_dir / "latest.pth"
-    if latest_checkpoint_path.exists():
-        checkpoint = torch.load(latest_checkpoint_path, map_location=device)
-        model.load_state_dict(checkpoint["model_state_dict"])
-        opt.load_state_dict(checkpoint["optimizer_state_dict"])
-        if sched:
-            sched.load_state_dict(checkpoint["scheduler_state_dict"])
-        start_epoch = checkpoint["epoch"] + 1
-        best_val_top1 = checkpoint["best_val_top1"]
-        print(f"Loaded checkpoint from epoch {checkpoint['epoch']}, best_val_top1: {best_val_top1:.2f}%")
+    
+    if training_mode == "train_from_scratch":
+        print("=== TRAINING FROM SCRATCH MODE ===")
+        print("Ignoring any existing checkpoints and starting fresh training.")
+        # Optionally backup existing checkpoints
+        if latest_checkpoint_path.exists():
+            backup_dir = checkpoint_dir / f"backup_{int(torch.randn(1).item() * 1000000)}"
+            backup_dir.mkdir(exist_ok=True)
+            import shutil
+            for ckpt_file in checkpoint_dir.glob("*.pth"):
+                if ckpt_file.name != "backup":
+                    shutil.move(str(ckpt_file), str(backup_dir / ckpt_file.name))
+            print(f"Existing checkpoints backed up to: {backup_dir}")
+        start_epoch = 0
+        best_val_top1 = 0.0
+        
+    elif training_mode == "resume_training":
+        print("=== RESUME TRAINING MODE ===")
+        if latest_checkpoint_path.exists():
+            try:
+                checkpoint = torch.load(latest_checkpoint_path, map_location=device, weights_only=False)
+                model.load_state_dict(checkpoint["model_state_dict"])
+                opt.load_state_dict(checkpoint["optimizer_state_dict"])
+                if sched and checkpoint.get("scheduler_state_dict"):
+                    sched.load_state_dict(checkpoint["scheduler_state_dict"])
+                start_epoch = checkpoint["epoch"] + 1
+                best_val_top1 = checkpoint.get("best_val_top1", 0.0)
+                print(f"Successfully resumed from epoch {checkpoint['epoch']}, best_val_top1: {best_val_top1:.2f}%")
+            except Exception as e:
+                print(f"Error loading checkpoint: {e}")
+                print("Starting training from scratch...")
+                start_epoch = 0
+                best_val_top1 = 0.0
+        else:
+            print("No checkpoint found. Starting training from scratch...")
+            start_epoch = 0
+            best_val_top1 = 0.0
 
     steps_per_epoch = len(dl_train) # Add steps_per_epoch for global_step calculation
 

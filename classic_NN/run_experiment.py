@@ -19,10 +19,13 @@ from common.config import load_config, set_global_seed, ensure_dir
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--config", type=str, required=True)
+    ap = argparse.ArgumentParser(description="Classic Neural Network Experiment Runner")
+    ap.add_argument("--config", type=str, required=True, help="Path to YAML configuration file")
+    ap.add_argument("--mode", type=str, choices=["train_from_scratch", "resume_training"], 
+                    default="resume_training", help="Training mode: train_from_scratch or resume_training")
     args = ap.parse_args()
     cfg = load_config(args.config)
+    cfg["training_mode"] = args.mode  # Add training mode to config
     ensure_dir(cfg["output_dir"])
     for seed in cfg.get("seed_list", [0]):
         set_global_seed(int(seed))

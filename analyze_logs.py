@@ -1,8 +1,13 @@
 
 import json
 import matplotlib.pyplot as plt
-import numpy as np # Import numpy
-from pathlib import Path # Import Path
+import numpy as np
+# import pandas as pd  # 注释掉，暂时不需要用于写入CSV
+import csv
+import yaml
+from pathlib import Path
+from datetime import datetime
+import os
 
 def load_log_data(filepath):
     """
@@ -21,17 +26,333 @@ def load_log_data(filepath):
         print(f"错误：无法解析 JSON 文件 - {filepath}")
         return None
 
-def analyze_and_plot(lnn_log_path, classic_log_path=None):
+def load_config_from_path(log_path):
     """
-    分析并绘制 LNN 模型和经典神经网络模型的训练日志。
+    根据日志路径推断并加载对应的配置文件
     """
+    log_path = Path(log_path)
+    
+    # 推断实验类型和任务
+    if "life_NN" in str(log_path):
+        model_type = "life_NN"
+        config_base_dir = Path("life_NN/configs")
+    elif "classic_NN" in str(log_path):
+        model_type = "classic_NN"
+        config_base_dir = Path("classic_NN/configs")
+    else:
+        print(f"无法从路径推断模型类型: {log_path}")
+        return None, None
+    
+    # 推断任务类型
+    if "cifar100" in str(log_path):
+        task = "cifar100"
+    elif "ptb" in str(log_path):
+        task = "ptb"
+    elif "credit" in str(log_path):
+        task = "creditcardfraud"
+    else:
+        print(f"无法从路径推断任务类型: {log_path}")
+        return None, None
+    
+    # 尝试加载配置文件
+    config_file = config_base_dir / f"{task}.yaml"
+    try:
+        with open(config_file, 'r', encoding='utf-8') as f:
+            config = yaml.safe_load(f)
+        print(f"成功加载配置文件: {config_file}")
+        return config, model_type
+    except FileNotFoundError:
+        print(f"配置文件未找到: {config_file}")
+        return None, model_type
+
+def ensure_historical_data_dirs():
+    """
+    确保历史数据分析目录存在
+    """
+    base_dir = Path("historical_data_analysis")
+    life_nn_dir = base_dir / "life_NN_experiments"
+    classic_nn_dir = base_dir / "classic_NN_experiments"
+    
+    life_nn_dir.mkdir(parents=True, exist_ok=True)
+    classic_nn_dir.mkdir(parents=True, exist_ok=True)
+    
+    return life_nn_dir, classic_nn_dir
+
+def extract_experiment_metadata(log_path, config, model_type):
+    """
+    提取实验元数据信息
+    """
+    log_path = Path(log_path)
+    
+    # 基础信息
+    metadata = {
+        'timestamp': datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
+        'experiment_name': config.get('experiment', 'unknown') if config else 'unknown',
+        'model_type': model_type,
+        'log_path': str(log_path),
+    }
+    
+    # 从日志路径推断任务类型
+    if "cifar100" in str(log_path):
+        metadata['task'] = 'cifar100'
+    elif "ptb" in str(log_path):
+        metadata['task'] = 'ptb'
+    elif "credit" in str(log_path):
+        metadata['task'] = 'creditcardfraud'
+    else:
+        metadata['task'] = 'unknown'
+    
+    if config:
+        # 训练配置
+        train_config = config.get('train', {})
+        metadata.update({
+            'epochs': train_config.get('epochs', 0),
+            'batch_size': train_config.get('batch_size', 0),
+            'learning_rate': train_config.get('optimizer', {}).get('lr', 0),
+            'weight_decay': train_config.get('optimizer', {}).get('weight_decay', 0),
+            'optimizer': train_config.get('optimizer', {}).get('name', 'unknown'),
+            'scheduler': train_config.get('scheduler', {}).get('name', 'none'),
+            'amp_enabled': train_config.get('amp', False),
+        })
+        
+        # 模型配置
+        model_config = config.get('model', {})
+        metadata.update({
+            'backbone': model_config.get('backbone', 'unknown'),
+            'head_type': model_config.get('head', {}).get('type', 'unknown'),
+            'model_layers': str(model_config.get('head', {}).get('layers', [])),
+        })
+        
+        # LNN特有配置
+        if model_type == "life_NN":
+            lnn_config = config.get('lnn', {})
+            metadata.update({
+                'life_decay': lnn_config.get('life_decay', 0),
+                'death_threshold': lnn_config.get('death_threshold', 0),
+                'kill_fraction_max': lnn_config.get('kill_fraction_max', 0),
+                'surgery_interval_steps': lnn_config.get('surgery_interval_steps', 0),
+                'regrow_enabled': lnn_config.get('regrow', {}).get('enabled', False),
+                'per_layer_fraction': lnn_config.get('regrow', {}).get('per_layer_fraction', 0),
+                'max_new_total': lnn_config.get('regrow', {}).get('max_new_total', 0),
+            })
+        
+        # 数据集配置
+        dataset_config = config.get('dataset', {})
+        metadata.update({
+            'dataset_name': dataset_config.get('name', 'unknown'),
+            'num_classes': dataset_config.get('num_classes', 0),
+        })
+    
+    return metadata
+
+def analyze_training_results(log_data, metadata, model_type):
+    """
+    分析训练结果，提取关键统计信息
+    """
+    if not log_data:
+        return {}
+    
+    # 基本性能指标
+    epochs_with_val = [entry['epoch'] + 1 for entry in log_data if 'val_top1' in entry and entry['val_top1'] != -1.0]
+    val_accuracies = [entry['val_top1'] * 100 for entry in log_data if 'val_top1' in entry and entry['val_top1'] != -1.0]
+    losses = [entry['loss'] for entry in log_data]
+    
+    results = {
+        'total_training_steps': len(log_data),
+        'total_epochs_with_validation': len(epochs_with_val),
+        'final_val_accuracy': val_accuracies[-1] if val_accuracies else 0,
+        'best_val_accuracy': max(val_accuracies) if val_accuracies else 0,
+        'avg_val_accuracy': np.mean(val_accuracies) if val_accuracies else 0,
+        'final_loss': losses[-1] if losses else 0,
+        'min_loss': min(losses) if losses else 0,
+        'avg_loss': np.mean(losses) if losses else 0,
+    }
+    
+    # LNN特有分析
+    if model_type == "life_NN":
+        # 获取LNN统计信息
+        lnn_entries = [entry for entry in log_data if 'lnn_stats' in entry and entry['lnn_stats']]
+        
+        if lnn_entries:
+            # 查找所有层
+            fc_layers = []
+            for entry in lnn_entries:
+                for key in entry['lnn_stats'].keys():
+                    if '_out_features' in key:
+                        layer_name = key.split('_')[0]
+                        if layer_name not in fc_layers:
+                            fc_layers.append(layer_name)
+            
+            fc_layers.sort()
+            
+            # 分析每层的变化
+            for fc_layer in fc_layers:
+                out_features_key = f'{fc_layer}_out_features'
+                life_mean_key = f'{fc_layer}_life_mean'
+                life_std_key = f'{fc_layer}_life_std'
+                
+                out_features = [entry['lnn_stats'][out_features_key] 
+                               for entry in lnn_entries 
+                               if out_features_key in entry['lnn_stats']]
+                
+                life_means = [entry['lnn_stats'][life_mean_key] 
+                             for entry in lnn_entries 
+                             if life_mean_key in entry['lnn_stats']]
+                
+                life_stds = [entry['lnn_stats'][life_std_key] 
+                            for entry in lnn_entries 
+                            if life_std_key in entry['lnn_stats']]
+                
+                if out_features:
+                    results.update({
+                        f'{fc_layer}_initial_neurons': out_features[0],
+                        f'{fc_layer}_final_neurons': out_features[-1],
+                        f'{fc_layer}_min_neurons': min(out_features),
+                        f'{fc_layer}_max_neurons': max(out_features),
+                        f'{fc_layer}_neuron_reduction_rate': (out_features[0] - out_features[-1]) / out_features[0] * 100 if out_features[0] > 0 else 0,
+                        f'{fc_layer}_avg_life_mean': np.mean(life_means) if life_means else 0,
+                        f'{fc_layer}_final_life_mean': life_means[-1] if life_means else 0,
+                        f'{fc_layer}_avg_life_std': np.mean(life_stds) if life_stds else 0,
+                        f'{fc_layer}_final_life_std': life_stds[-1] if life_stds else 0,
+                    })
+            
+            # 整体压缩统计
+            initial_total = sum(results.get(f'{layer}_initial_neurons', 0) for layer in fc_layers)
+            final_total = sum(results.get(f'{layer}_final_neurons', 0) for layer in fc_layers)
+            
+            results.update({
+                'total_initial_neurons': initial_total,
+                'total_final_neurons': final_total,
+                'overall_compression_rate': (initial_total - final_total) / initial_total * 100 if initial_total > 0 else 0,
+                'lnn_layers_analyzed': len(fc_layers),
+            })
+    
+    return results
+
+def save_to_historical_csv(metadata, results, model_type):
+    """
+    将实验结果追加保存到历史CSV文件中
+    """
+    # 确保目录存在
+    life_nn_dir, classic_nn_dir = ensure_historical_data_dirs()
+    
+    # 选择目标目录和文件
+    if model_type == "life_NN":
+        target_dir = life_nn_dir
+        csv_file = target_dir / f"{metadata['task']}_experiments.csv"
+    else:
+        target_dir = classic_nn_dir
+        csv_file = target_dir / f"{metadata['task']}_experiments.csv"
+    
+    # 合并元数据和结果
+    full_data = {**metadata, **results}
+    
+    # 检查CSV文件是否存在
+    file_exists = csv_file.exists()
+    
+    # 定义CSV列顺序
+    base_columns = [
+        'timestamp', 'experiment_name', 'model_type', 'task', 'log_path',
+        # 配置参数
+        'epochs', 'batch_size', 'learning_rate', 'weight_decay', 'optimizer', 'scheduler', 'amp_enabled',
+        'backbone', 'head_type', 'model_layers', 'dataset_name', 'num_classes',
+        # 训练结果
+        'total_training_steps', 'total_epochs_with_validation', 'final_val_accuracy', 'best_val_accuracy', 
+        'avg_val_accuracy', 'final_loss', 'min_loss', 'avg_loss',
+    ]
+    
+    # LNN特有列
+    lnn_columns = [
+        'life_decay', 'death_threshold', 'kill_fraction_max', 'surgery_interval_steps', 
+        'regrow_enabled', 'per_layer_fraction', 'max_new_total',
+        'total_initial_neurons', 'total_final_neurons', 'overall_compression_rate', 'lnn_layers_analyzed',
+    ]
+    
+    # 动态检测LNN层分析列
+    layer_columns = []
+    for key in full_data.keys():
+        if any(suffix in key for suffix in ['_initial_neurons', '_final_neurons', '_neuron_reduction_rate', 
+                                           '_avg_life_mean', '_final_life_mean', '_avg_life_std', '_final_life_std']):
+            if key not in layer_columns:
+                layer_columns.append(key)
+    
+    layer_columns.sort()
+    
+    # 组合所有列
+    if model_type == "life_NN":
+        all_columns = base_columns + lnn_columns + layer_columns
+    else:
+        all_columns = base_columns
+    
+    # 如果文件不存在，写入表头
+    with open(csv_file, 'a', newline='', encoding='utf-8') as f:
+        writer = csv.DictWriter(f, fieldnames=all_columns)
+        
+        if not file_exists:
+            writer.writeheader()
+            print(f"创建新的CSV文件: {csv_file}")
+        
+        # 确保所有列都有值
+        row_data = {}
+        for col in all_columns:
+            row_data[col] = full_data.get(col, '')
+        
+        writer.writerow(row_data)
+        print(f"实验数据已追加到: {csv_file}")
+    
+    return csv_file
+
+def analyze_and_plot(lnn_log_path, classic_log_path=None, save_csv=True):
+    """
+    分析并绘制 LNN 模型和经典神经网络模型的训练日志，并可选择保存到CSV。
+    
+    Args:
+        lnn_log_path: LNN训练日志路径
+        classic_log_path: 经典NN训练日志路径（可选）
+        save_csv: 是否保存结果到CSV文件
+    """
+    print("="*80)
+    print("开始分析训练日志...")
+    print("="*80)
+    
+    # 加载LNN数据和配置
     lnn_data = load_log_data(lnn_log_path)
     if lnn_data is None:
         return
 
+    lnn_config, lnn_model_type = load_config_from_path(lnn_log_path)
+    
+    # 加载经典NN数据和配置
     classic_data = None
+    classic_config = None
+    classic_model_type = None
+    
     if classic_log_path:
         classic_data = load_log_data(classic_log_path)
+        classic_config, classic_model_type = load_config_from_path(classic_log_path)
+    
+    # 提取实验元数据和分析结果
+    if save_csv:
+        print("\n正在提取实验配置和结果...")
+        
+        # 处理LNN实验
+        lnn_metadata = extract_experiment_metadata(lnn_log_path, lnn_config, lnn_model_type)
+        lnn_results = analyze_training_results(lnn_data, lnn_metadata, lnn_model_type)
+        lnn_csv_file = save_to_historical_csv(lnn_metadata, lnn_results, lnn_model_type)
+        
+        print(f"LNN实验结果已保存: {lnn_csv_file}")
+        
+        # 处理经典NN实验
+        if classic_data and classic_config:
+            classic_metadata = extract_experiment_metadata(classic_log_path, classic_config, classic_model_type)
+            classic_results = analyze_training_results(classic_data, classic_metadata, classic_model_type)
+            classic_csv_file = save_to_historical_csv(classic_metadata, classic_results, classic_model_type)
+            
+            print(f"经典NN实验结果已保存: {classic_csv_file}")
+        
+        print("\n历史数据保存完成！")
+    
+    print("\n开始生成可视化图表...")
 
     epochs_lnn = [entry['epoch'] + 1 for entry in lnn_data if 'val_top1' in entry and entry['val_top1'] != -1.0]
     val_top1_lnn = [entry['val_top1'] * 100 for entry in lnn_data if 'val_top1' in entry and entry['val_top1'] != -1.0]
@@ -168,8 +489,81 @@ def analyze_and_plot(lnn_log_path, classic_log_path=None):
     print(json.dumps(summary_data, indent=4))
 
 
-if __name__ == "__main__":
-    LNN_LOG_PATH = "life_NN/experiments/cifar100/logs/training_data_0.json"
-    CLASSIC_NN_LOG_PATH = "classic_NN/experiments/cifar100/logs/training_data_0.json" # Update this if your classic NN log path is different
+def analyze_multiple_experiments(base_patterns, save_csv=True):
+    """
+    批量分析多个实验的日志文件
+    
+    Args:
+        base_patterns: 基础路径模式列表，用于查找日志文件
+        save_csv: 是否保存到CSV
+    """
+    print("="*80)
+    print("批量分析多个实验...")
+    print("="*80)
+    
+    analyzed_count = 0
+    
+    for pattern in base_patterns:
+        log_files = list(Path().glob(pattern))
+        
+        print(f"\n在模式 '{pattern}' 下找到 {len(log_files)} 个日志文件")
+        
+        for log_file in log_files:
+            try:
+                print(f"\n处理文件: {log_file}")
+                config, model_type = load_config_from_path(str(log_file))
+                
+                if config is None:
+                    print(f"  跳过（无法加载配置）: {log_file}")
+                    continue
+                
+                log_data = load_log_data(str(log_file))
+                if log_data is None:
+                    print(f"  跳过（无法加载日志）: {log_file}")
+                    continue
+                
+                if save_csv:
+                    metadata = extract_experiment_metadata(str(log_file), config, model_type)
+                    results = analyze_training_results(log_data, metadata, model_type)
+                    csv_file = save_to_historical_csv(metadata, results, model_type)
+                    print(f"  ✅ 已保存到: {csv_file}")
+                
+                analyzed_count += 1
+                
+            except Exception as e:
+                print(f"  ❌ 处理失败 {log_file}: {e}")
+                continue
+    
+    print(f"\n批量分析完成！成功处理 {analyzed_count} 个实验文件。")
 
-    analyze_and_plot(LNN_LOG_PATH, CLASSIC_NN_LOG_PATH)
+if __name__ == "__main__":
+    import sys
+    
+    if len(sys.argv) > 1 and sys.argv[1] == "--batch":
+        # 批量模式：分析所有可能的实验日志
+        print("运行批量分析模式...")
+        
+        batch_patterns = [
+            "life_NN/experiments/*/logs/training_data_*.json",
+            "classic_NN/experiments/*/logs/training_data_*.json",
+        ]
+        
+        analyze_multiple_experiments(batch_patterns, save_csv=True)
+        
+    elif len(sys.argv) > 1 and sys.argv[1] == "--single":
+        # 单一实验分析模式（原有功能）
+        LNN_LOG_PATH = "life_NN/experiments/cifar100/logs/training_data_0.json"
+        CLASSIC_NN_LOG_PATH = "classic_NN/experiments/cifar100/logs/training_data_0.json"
+        
+        print("运行单一实验分析模式...")
+        analyze_and_plot(LNN_LOG_PATH, CLASSIC_NN_LOG_PATH, save_csv=True)
+        
+    else:
+        # 默认模式：单一实验分析，但包含CSV保存
+        print("运行默认分析模式（单一实验 + CSV保存）...")
+        print("使用 --batch 进行批量分析，--single 进行传统分析")
+        
+        LNN_LOG_PATH = "life_NN/experiments/cifar100/logs/training_data_0.json"
+        CLASSIC_NN_LOG_PATH = "classic_NN/experiments/cifar100/logs/training_data_0.json"
+        
+        analyze_and_plot(LNN_LOG_PATH, CLASSIC_NN_LOG_PATH, save_csv=True)

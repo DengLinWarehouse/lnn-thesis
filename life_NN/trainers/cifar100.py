@@ -59,32 +59,72 @@ def train(cfg: Dict) -> None:
     log_data = []
     log_interval_steps = cfg["train"].get("log_interval_steps", 10)
 
-    # Load checkpoint if exists
-    latest_checkpoint_path = checkpoint_dir / "latest.pth"
-    if latest_checkpoint_path.exists():
-        checkpoint = torch.load(latest_checkpoint_path, map_location=device)
-        model.load_state_dict(checkpoint["model_state_dict"])
-        opt.load_state_dict(checkpoint["optimizer_state_dict"])
-        if sched:
-            sched.load_state_dict(checkpoint["scheduler_state_dict"])
-        start_epoch = checkpoint["epoch"] + 1
-        best_val_top1 = checkpoint["best_val_top1"]
-        print(f"Loaded checkpoint from epoch {checkpoint['epoch']}, best_val_top1: {best_val_top1:.2f}%")
-
+    # Load data
     dl_train, dl_val, dl_test = make_cifar100_loaders(
         cfg["dataset"]["path"], cfg["train"]["batch_size"], download=True
     )
 
+    # Build model, optimizer and scheduler
     model = build_model(cfg["dataset"]["num_classes"]).to(device)
     opt = torch.optim.AdamW(model.parameters(), lr=cfg["train"]["optimizer"]["lr"], weight_decay=cfg["train"]["optimizer"]["weight_decay"])
     sched = CosineAnnealingLR(opt, T_max=cfg["train"]["epochs"]) if cfg["train"].get("scheduler", {}).get("name") == "cosine" else None
+
+    # Load checkpoint based on training mode
+    training_mode = cfg.get("training_mode", "resume_training")
+    latest_checkpoint_path = checkpoint_dir / "latest.pth"
+    
+    if training_mode == "train_from_scratch":
+        print("=== TRAINING FROM SCRATCH MODE ===")
+        print("Ignoring any existing checkpoints and starting fresh training.")
+        # Optionally backup existing checkpoints
+        if latest_checkpoint_path.exists():
+            backup_dir = checkpoint_dir / f"backup_{int(torch.randn(1).item() * 1000000)}"
+            backup_dir.mkdir(exist_ok=True)
+            import shutil
+            for ckpt_file in checkpoint_dir.glob("*.pth"):
+                if ckpt_file.name != "backup":
+                    shutil.move(str(ckpt_file), str(backup_dir / ckpt_file.name))
+            print(f"Existing checkpoints backed up to: {backup_dir}")
+        start_epoch = 0
+        best_val_top1 = 0.0
+        
+    elif training_mode == "resume_training":
+        print("=== RESUME TRAINING MODE ===")
+        if latest_checkpoint_path.exists():
+            try:
+                checkpoint = torch.load(latest_checkpoint_path, map_location=device, weights_only=False)
+                model.load_state_dict(checkpoint["model_state_dict"], strict=False)
+                try:
+                    opt.load_state_dict(checkpoint["optimizer_state_dict"])
+                except Exception as e:
+                    print(f"Warning: Could not load optimizer state: {e}")
+                    print("Optimizer will be reinitialized.")
+                
+                if sched and checkpoint.get("scheduler_state_dict"):
+                    try:
+                        sched.load_state_dict(checkpoint["scheduler_state_dict"])
+                    except Exception as e:
+                        print(f"Warning: Could not load scheduler state: {e}")
+                        
+                start_epoch = checkpoint["epoch"] + 1
+                best_val_top1 = checkpoint.get("best_val_top1", 0.0)
+                print(f"Successfully resumed from epoch {checkpoint['epoch']}, best_val_top1: {best_val_top1:.2f}%")
+            except Exception as e:
+                print(f"Error loading checkpoint: {e}")
+                print("Starting training from scratch...")
+                start_epoch = 0
+                best_val_top1 = 0.0
+        else:
+            print("No checkpoint found. Starting training from scratch...")
+            start_epoch = 0
+            best_val_top1 = 0.0
 
     scaler = torch.cuda.amp.GradScaler(enabled=bool(cfg["train"].get("amp", True)))
 
     steps_per_epoch = len(dl_train)
     interval = int(cfg["lnn"]["surgery_interval_steps"]) if "lnn" in cfg else 999999
 
-    for epoch in range(cfg["train"]["epochs"]):
+    for epoch in range(start_epoch, cfg["train"]["epochs"]):
         model.train()
         for it, (x, y) in enumerate(dl_train):
             x, y = x.to(device), y.to(device)
