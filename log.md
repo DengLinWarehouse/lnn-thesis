@@ -281,3 +281,77 @@ LNN 模型在初期遭遇的主要挑战在于动态结构变化与优化器状�
 3. `实验管理平台：` 构建Web界面的实验管理平台，集成训练启动、监控和结果分析
 4. `模型性能基准：` 建立标准化的模型性能基准测试，便于不同配置间的对比
 5. `分布式训练支持：` 在多GPU环境下优化LNN的结构手术同步机制
+
+
+## 新增内容8  LNN近期训练问题排查与修复记录
+-编辑人 DengLinWarehouse
+
+概述： 本次记录系统性梳理了近期在 LNN 训练/测试中暴露的历史问题、对应的解决与实施方案，以及实施后衍生的新问题与再次修复，形成一条完整的问题闭环，便于后续持续优化与回溯。
+
+### 1. 配置与实现不对齐问题
+
+`问题 1： 配置未被训练器完整消费，数据管线与归一化策略写死。`
+- 现象：`life_NN/trainers/cifar100.py` 未读取 `model.head.layers` 与 `lnn.*` 超参；`life_NN/data/cifar.py` 归一化写死为 ImageNet 统计，`random_split` 未显式种子；调度器未使用 `warmup_epochs`；日志缺少效率指标。
+- 解决方案与实施：
+  - 训练器完全配置驱动：从 `cfg['model']['head']['layers']` 与 `cfg['lnn']` 注入构图与超参（输出层强制 `kill_fraction_max=0.0` 保护）。
+  - 数据管线可复现：`random_split(generator=manual_seed)`；`dataset.normalization` 支持 `imagenet/cifar`；`train.num_workers` 可配置。
+  - 调度器：实现 `warmup + cosine`，通过 `train.scheduler.warmup_epochs` 控制预热。
+  - 日志：新增 `step_time_ms/throughput_per_s/max_cuda_mem_bytes`。
+  - 受影响文件：`life_NN/trainers/cifar100.py`、`life_NN/data/cifar.py`、`life_NN/run_experiment.py`。
+- 影响：训练/数据切分可复现，日志可用于效率分析，调参与复现实验更顺畅。
+
+`问题 2： Windows 下 `latest.pth` 硬链接失败。`
+- 解决：创建硬链接失败时自动回退 `shutil.copy2`。
+- 文件：`life_NN/trainers/cifar100.py`。
+
+### 2. 结构手术后的优化器动量迁移错误（核心稳定性）
+
+`问题 3： 动量迁移形状不一致导致 concat 报错（下一层列方向仅考虑输入存活，未考虑其自身压缩/再生的行变更）。`
+- 典型报错：`Expected size X but got size Y for tensor number 1 in the list.`
+- 解决：对下一层权重动量同时执行“行（该层自身压缩存活输出）+列（来自上一层存活输入）”双向 gather，并对“新增行/新增列”分别补零以对齐到新参数形状。
+- 文件：`life_NN/utils/surgery_utils.py`。
+
+`问题 4： 本层权重动量迁移未对列方向（前一层压缩/再生）进行对齐。`
+- 现象：仅按本层 `alive_idx` 选行，未按前一线性层存活输出选择列，也未在前一层再生时追加输入列的零动量；同时未在本层再生时追加输出行的零动量。
+- 解决：
+  - 新增 `find_prev_linear_indices()`，定位“前一线性层”。
+  - 按“行=本层存活输出，列=前一层存活输出（即本层存活输入）”双向 gather；如前一层再生则追加零列；如本层再生则追加零行。
+- 文件：`life_NN/utils/surgery_utils.py`。
+
+`问题 5： KeyError('step') 与 foreach 分组报错（设备/类型不一致）。`
+- 现象：`KeyError: 'step'`，随后 `Tensors of the same index must be on the same device and the same dtype except step tensors...`。
+- 根因：重建优化器时未写回 `state['step']`；或写回到 GPU/long 导致 foreach 分组失败。
+- 解决：
+  - 在 `capture_optimizer_snapshot()` 捕获 `step`；在重建时为每个参数写回 `state['step']`。
+  - 遵循 PyTorch 约定：`step` 统一保存为 CPU/float32（允许与其它状态张量分设备/类型）。
+- 文件：`life_NN/utils/surgery_utils.py`。
+
+### 3. AMP 与设备自适应
+
+`问题 6： 旧的 CUDA AMP API 弃用告警；CPU 上仍尝试启用 AMP。`
+- 解决：统一切换至 `torch.amp` API，并按设备自适应：仅在 `device.type == 'cuda'` 时启用 AMP，调用 `GradScaler(device.type, enabled=...)` 与 `autocast(device.type, ...)`。
+- 文件：`life_NN/trainers/cifar100.py`、`life_NN/trainers/credit.py`、`life_NN/trainers/ptb.py`。
+
+### 4. 新接入任务与评估
+
+`问题 7： Credit/PTB 训练器缺少真实数据管线与评估。`
+- 解决：
+  - Credit：CSV 读取、自动特征选择与标准化、分层划分、类权重 BCE、验证/测试输出 `AUC/PR-AUC/F1/Recall/Precision`（新增 `binary_roc_auc/binary_pr_auc`，纯 numpy 实现）。
+  - PTB：简易空格分词、基于训练集构建词表、BPTT 切片、验证/测试输出 `loss/ppl`。
+- 文件：`life_NN/trainers/credit.py`、`life_NN/trainers/ptb.py`、`common/metrics.py`。
+
+### 5. 已知风险与后续计划
+
+1) 动量迁移适配其它优化器（如 SGD+momentum、AdamW foreach 配置差异）仍需覆盖测试；极端再生比例下建议记录形状与补零路径的详细日志。
+2) 分布式/多卡训练下，手术决策与状态迁移需在 rank 间同步；建议先锁步手术周期并广播存活索引。
+3) 日志文件可能较大，建议支持分片/按 epoch 追加写；或周期性汇总。
+4) Windows 下路径/权限差异仍可能影响链接与 I/O；目前已提供 copy 回退，但建议在文档中标注。
+
+### 6. 变更清单（关键文件）
+
+- `life_NN/trainers/cifar100.py`、`life_NN/data/cifar.py`、`life_NN/run_experiment.py`
+- `life_NN/utils/surgery_utils.py`
+- `life_NN/trainers/credit.py`、`life_NN/trainers/ptb.py`
+- `common/metrics.py`
+
+结论： 通过“配置对齐 + 数据可复现 + 动量状态精确迁移 + AMP/设备自适应 + 任务数据管线完善”五条主线的修复，近期影响 LNN 训练稳定性与易用性的核心问题已闭环解决。后续将重点推进分布式手术同步与更细粒度的历史数据可视化，以进一步提升可解释性与迭代效率。

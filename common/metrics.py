@@ -11,6 +11,7 @@ from typing import Dict, Tuple
 
 import torch
 import torch.nn.functional as F
+import numpy as np
 
 
 @torch.no_grad()
@@ -64,5 +65,61 @@ def binary_cls_metrics(logits: torch.Tensor, targets: torch.Tensor, threshold: f
 def perplexity(loss: torch.Tensor) -> float:
     """Compute perplexity from average cross-entropy loss."""
     return float(torch.exp(loss.detach()).item())
+
+
+@torch.no_grad()
+def binary_roc_auc(logits: torch.Tensor, targets: torch.Tensor) -> float:
+    """
+    计算二分类 ROC-AUC（无依赖 sklearn）。
+
+    算法：按概率从大到小排序，计算累计 TPR/FPR 曲线，然后用梯形法进行积分。
+    """
+    probs = torch.sigmoid(logits.flatten()).detach().cpu().numpy()
+    t = targets.long().flatten().detach().cpu().numpy()
+    # 正负样本数
+    pos = np.sum(t == 1)
+    neg = np.sum(t == 0)
+    if pos == 0 or neg == 0:
+        return float("nan")
+    # 排序
+    order = np.argsort(-probs)
+    t_sorted = t[order]
+    # 累计 TP/FP
+    tp = np.cumsum(t_sorted == 1)
+    fp = np.cumsum(t_sorted == 0)
+    tpr = tp / (pos + 1e-12)
+    fpr = fp / (neg + 1e-12)
+    # 在 (0,0) 与 (1,1) 端点补点，提升数值稳定性
+    fpr = np.concatenate(([0.0], fpr, [1.0]))
+    tpr = np.concatenate(([0.0], tpr, [1.0]))
+    # 梯形积分
+    auc = np.trapz(tpr, fpr)
+    return float(auc)
+
+
+@torch.no_grad()
+def binary_pr_auc(logits: torch.Tensor, targets: torch.Tensor) -> float:
+    """
+    计算二分类 PR-AUC（无依赖 sklearn）。
+
+    注意：PR 曲线按召回率积分，使用分段常数插值的梯形法。
+    """
+    probs = torch.sigmoid(logits.flatten()).detach().cpu().numpy()
+    t = targets.long().flatten().detach().cpu().numpy()
+    pos = np.sum(t == 1)
+    neg = np.sum(t == 0)
+    if pos == 0:
+        return float("nan")
+    order = np.argsort(-probs)
+    t_sorted = t[order]
+    tp = np.cumsum(t_sorted == 1)
+    fp = np.cumsum(t_sorted == 0)
+    precision = tp / (tp + fp + 1e-12)
+    recall = tp / (pos + 1e-12)
+    # 补点：recall=0 时 precision=1；recall=1 时 precision=pos/(pos+neg)
+    recall = np.concatenate(([0.0], recall, [1.0]))
+    precision = np.concatenate(([1.0], precision, [pos / (pos + neg + 1e-12)]))
+    auc = np.trapz(precision, recall)
+    return float(auc)
 
 

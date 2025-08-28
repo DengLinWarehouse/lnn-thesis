@@ -22,6 +22,18 @@ def find_next_linear_indices(model: nn.Module) -> Dict[int, Optional[int]]:
     return mapping
 
 
+def find_prev_linear_indices(model: nn.Module) -> Dict[int, Optional[int]]:
+    """为每个 LifeLinear 层找到其前一个 LifeLinear 层索引（忽略中间的非线性层）。"""
+    mapping: Dict[int, Optional[int]] = {}
+    layers = getattr(model, "layers", [])
+    last_linear: Optional[int] = None
+    for i, m in enumerate(layers):
+        if isinstance(m, LifeLinear):
+            mapping[i] = last_linear
+            last_linear = i
+    return mapping
+
+
 @torch.no_grad()
 def capture_optimizer_snapshot(opt: torch.optim.Optimizer, model: nn.Module) -> Dict[str, Dict[str, torch.Tensor]]:
     """
@@ -39,6 +51,16 @@ def capture_optimizer_snapshot(opt: torch.optim.Optimizer, model: nn.Module) -> 
                     s["exp_avg"] = st["exp_avg"].detach().clone()
                 if "exp_avg_sq" in st and isinstance(st["exp_avg_sq"], torch.Tensor):
                     s["exp_avg_sq"] = st["exp_avg_sq"].detach().clone()
+                # 记录 step（可能是 int 或 0-dim tensor）
+                if "step" in st:
+                    step_val = st["step"]
+                    try:
+                        s["step"] = int(step_val)  # type: ignore[arg-type]
+                    except Exception:
+                        if isinstance(step_val, torch.Tensor):
+                            s["step"] = int(step_val.item())
+                        else:
+                            s["step"] = 0
                 if len(s) > 0:
                     name_to_state[name] = s
                 break
@@ -73,6 +95,7 @@ def rebuild_adam_with_state(
     name_to_param = dict(model.named_parameters())
     layers = getattr(model, "layers", [])
     next_map = find_next_linear_indices(model)
+    prev_map = find_prev_linear_indices(model)
     for i, m in enumerate(layers):
         if not isinstance(m, LifeLinear):
             continue
@@ -88,15 +111,36 @@ def rebuild_adam_with_state(
             prev = old_state_by_name[w_name]
             ea_old, es_old = prev.get("exp_avg"), prev.get("exp_avg_sq")
             if ea_old is not None and es_old is not None:
-                if alive_idx is not None:
-                    st["exp_avg"] = ea_old[alive_idx, :].clone()
-                    st["exp_avg_sq"] = es_old[alive_idx, :].clone()
-                else:
-                    st["exp_avg"] = ea_old.clone()
-                    st["exp_avg_sq"] = es_old.clone()
+                # 先按本层存活输出行 gather（行方向）
+                exp_avg = ea_old[alive_idx, :].clone() if alive_idx is not None else ea_old.clone()
+                exp_avg_sq = es_old[alive_idx, :].clone() if alive_idx is not None else es_old.clone()
+
+                # 再按前一线性层的存活输出（即本层输入存活列） gather（列方向）
+                prev_j = prev_map.get(i, None)
+                alive_prev = compact_logs.get(prev_j, None) if prev_j is not None else None
+                if alive_prev is not None:
+                    exp_avg = exp_avg[:, alive_prev]
+                    exp_avg_sq = exp_avg_sq[:, alive_prev]
+
+                # 若前一层发生再生（新增输出）导致本层输入扩展，按列追加零以对齐
+                k_new_prev = regrow_logs.get(prev_j, 0) if prev_j is not None else 0
+                if k_new_prev > 0:
+                    zeros_cols = torch.zeros(exp_avg.size(0), k_new_prev, device=w.device, dtype=w.dtype)
+                    exp_avg = torch.cat([exp_avg, zeros_cols], dim=1)
+                    exp_avg_sq = torch.cat([exp_avg_sq, zeros_cols], dim=1)
+
+                # 若本层发生再生（新增输出）导致行扩展，按行追加零以对齐
                 if k_new > 0:
-                    st["exp_avg"] = torch.cat([st["exp_avg"], torch.zeros(k_new, w.size(1), device=w.device, dtype=w.dtype)], dim=0)
-                    st["exp_avg_sq"] = torch.cat([st["exp_avg_sq"], torch.zeros(k_new, w.size(1), device=w.device, dtype=w.dtype)], dim=0)
+                    zeros_rows = torch.zeros(k_new, w.size(1), device=w.device, dtype=w.dtype)
+                    exp_avg = torch.cat([exp_avg, zeros_rows], dim=0)
+                    exp_avg_sq = torch.cat([exp_avg_sq, zeros_rows], dim=0)
+
+                st["exp_avg"] = exp_avg
+                st["exp_avg_sq"] = exp_avg_sq
+                # 迁移/初始化 step，避免 KeyError('step')
+                # 按 PyTorch foreach 约定：step 可为 CPU float32/64，更利于跨设备分组
+                old_step = prev.get("step", 0)
+                st["step"] = torch.tensor(float(int(old_step)), device="cpu", dtype=torch.float32)
 
         # bias
         b_name = li_prefix + "bias"
@@ -115,6 +159,8 @@ def rebuild_adam_with_state(
                 if k_new > 0:
                     st["exp_avg"] = torch.cat([st["exp_avg"], torch.zeros(k_new, device=b.device, dtype=b.dtype)], dim=0)
                     st["exp_avg_sq"] = torch.cat([st["exp_avg_sq"], torch.zeros(k_new, device=b.device, dtype=b.dtype)], dim=0)
+                old_step_b = prev.get("step", 0)
+                st["step"] = torch.tensor(float(int(old_step_b)), device="cpu", dtype=torch.float32)
 
         # 下一线性层的输入列状态迁移（weight 的列方向）
         j = next_map.get(i, None)
@@ -126,12 +172,36 @@ def rebuild_adam_with_state(
                 prev2 = old_state_by_name[w2_name]
                 ea2, es2 = prev2.get("exp_avg"), prev2.get("exp_avg_sq")
                 if ea2 is not None and es2 is not None:
-                    st2["exp_avg"] = ea2[:, alive_idx].clone()
-                    st2["exp_avg_sq"] = es2[:, alive_idx].clone()
+                    # 同时对下一层的“行”（该层自身压缩后的存活输出）与“列”（来自上一层的存活输入）做 gather
+                    alive_out_j = compact_logs.get(j, None)
+                    if alive_out_j is not None:
+                        ea2_slice = ea2[alive_out_j, :]
+                        es2_slice = es2[alive_out_j, :]
+                    else:
+                        ea2_slice = ea2
+                        es2_slice = es2
+
+                    exp_avg = ea2_slice[:, alive_idx].clone()
+                    exp_avg_sq = es2_slice[:, alive_idx].clone()
+
+                    # 行方向对齐：若下一层 j 在再生阶段新增了输出行，使其与新参数行数一致
+                    rows_needed = w2.size(0) - exp_avg.size(0)
+                    if rows_needed > 0:
+                        zeros_rows_avg = torch.zeros(rows_needed, exp_avg.size(1), device=w2.device, dtype=w2.dtype)
+                        zeros_rows_sq = torch.zeros(rows_needed, exp_avg_sq.size(1), device=w2.device, dtype=w2.dtype)
+                        exp_avg = torch.cat([exp_avg, zeros_rows_avg], dim=0)
+                        exp_avg_sq = torch.cat([exp_avg_sq, zeros_rows_sq], dim=0)
+
+                    # 列方向对齐：若上一层 i 新增了列（作为本层输入），在列方向追加零
                     if k_new > 0:
                         zeros_cols = torch.zeros(w2.size(0), k_new, device=w2.device, dtype=w2.dtype)
-                        st2["exp_avg"] = torch.cat([st2["exp_avg"], zeros_cols], dim=1)
-                        st2["exp_avg_sq"] = torch.cat([st2["exp_avg_sq"], zeros_cols], dim=1)
+                        exp_avg = torch.cat([exp_avg, zeros_cols], dim=1)
+                        exp_avg_sq = torch.cat([exp_avg_sq, zeros_cols], dim=1)
+
+                    st2["exp_avg"] = exp_avg
+                    st2["exp_avg_sq"] = exp_avg_sq
+                    old_step2 = prev2.get("step", 0)
+                    st2["step"] = torch.tensor(float(int(old_step2)), device="cpu", dtype=torch.float32)
 
     return new_opt
 

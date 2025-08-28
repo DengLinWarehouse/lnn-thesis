@@ -28,7 +28,10 @@ def main() -> None:
     cfg["training_mode"] = args.mode  # Add training mode to config
     ensure_dir(cfg["output_dir"])
     for seed in cfg.get("seed_list", [0]):
-        set_global_seed(int(seed))
+        # 为当前运行记录并设置随机种子，便于数据划分等过程可复现
+        seed_int = int(seed)
+        set_global_seed(seed_int)
+        cfg["current_seed"] = seed_int
         task = cfg["dataset"]["name"].lower()
         if task == "cifar100":
             from life_NN.trainers.cifar100 import train as train_cifar

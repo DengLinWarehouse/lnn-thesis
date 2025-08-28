@@ -1,8 +1,7 @@
-
 import json
 import matplotlib.pyplot as plt
 import numpy as np
-# import pandas as pd  # 注释掉，暂时不需要用于写入CSV
+import pandas as pd  # 用于写入CSV
 import csv
 import yaml
 from pathlib import Path
@@ -533,9 +532,8 @@ def analyze_multiple_experiments(base_patterns, save_csv=True):
             except Exception as e:
                 print(f"  ❌ 处理失败 {log_file}: {e}")
                 continue
-    
-    print(f"\n批量分析完成！成功处理 {analyzed_count} 个实验文件。")
 
+# 确保函数结束后顶格书写主程序，且中间可留空行
 if __name__ == "__main__":
     import sys
     
@@ -554,7 +552,7 @@ if __name__ == "__main__":
         # 单一实验分析模式（原有功能）
         LNN_LOG_PATH = "life_NN/experiments/cifar100/logs/training_data_0.json"
         CLASSIC_NN_LOG_PATH = "classic_NN/experiments/cifar100/logs/training_data_0.json"
-        
+
         print("运行单一实验分析模式...")
         analyze_and_plot(LNN_LOG_PATH, CLASSIC_NN_LOG_PATH, save_csv=True)
         

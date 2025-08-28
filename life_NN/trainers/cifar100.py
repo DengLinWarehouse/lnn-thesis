@@ -8,12 +8,12 @@ Responsibilities:
 """
 from __future__ import annotations
 
-from typing import Dict
+from typing import Dict, List
 
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-from torch.optim.lr_scheduler import CosineAnnealingLR
+from torch.optim.lr_scheduler import CosineAnnealingLR, _LRScheduler
 import os
 from pathlib import Path
 import json # Import json
@@ -27,21 +27,62 @@ from life_NN.models.life_layers import LifeSequential, LifeLinear
 from life_NN.utils.surgery_utils import surgery_step # Import surgery_step
 
 
-def build_model(num_classes: int = 100) -> nn.Module:
+def _build_dynamic_head_from_cfg(cfg: Dict, in_features: int, num_classes: int) -> LifeSequential:
+    """
+    根据配置构建 LNN 动态头部（支持多层 LifeLinear 与 ReLU 交替）。
+
+    约定：
+    - cfg["model"]["head"]["layers"] 指定结构（例如 [512, 512, 256, 128, 100]）。
+    - 最后一层输出维度必须等于 num_classes；若不一致将抛出异常。
+    - LNN 超参从 cfg["lnn"] 注入到每个 LifeLinear（输出层除外的 kill_fraction_max 由全局提供，输出层强制保护）。
+    """
+    head_cfg = cfg.get("model", {}).get("head", {})
+    layers: List[int] = [int(x) for x in head_cfg.get("layers", [in_features, 512, 256, 128, num_classes])]
+    if layers[-1] != int(num_classes):
+        raise ValueError(f"Head output dim {layers[-1]} != num_classes {num_classes}")
+
+    # 读取 LNN 超参（提供默认值以增强健壮性）
+    lnn_cfg = cfg.get("lnn", {})
+    life_decay = float(lnn_cfg.get("life_decay", 1e-3))
+    death_threshold = float(lnn_cfg.get("death_threshold", 0.1))
+    kill_fraction_max = float(lnn_cfg.get("kill_fraction_max", 0.1))
+    ema_alpha = float(lnn_cfg.get("ema_alpha", 0.9))
+    ema_input_alpha = float(lnn_cfg.get("ema_input_alpha", 0.95))
+
+    modules: List[nn.Module] = []
+    prev = int(layers[0])
+    # 若首层输入不等于 in_features，则以 in_features 覆盖，避免主干输出不一致
+    if prev != int(in_features):
+        layers[0] = int(in_features)
+        prev = int(in_features)
+
+    for i in range(1, len(layers)):
+        out_dim = int(layers[i])
+        is_last = (i == len(layers) - 1)
+        # 输出层：强制保护不剪枝（kill_fraction_max=0.0）
+        layer = LifeLinear(
+            prev,
+            out_dim,
+            life_decay=life_decay,
+            death_threshold=death_threshold,
+            kill_fraction_max=(0.0 if is_last else kill_fraction_max),
+            ema_alpha=ema_alpha,
+            ema_input_alpha=ema_input_alpha,
+        )
+        modules.append(layer)
+        if not is_last:
+            modules.append(nn.ReLU())
+        prev = out_dim
+    return LifeSequential(modules)
+
+
+def build_model_from_cfg(cfg: Dict, num_classes: int = 100) -> nn.Module:
+    """
+    构建完整模型：CnnSmall 主干 + 配置驱动的 LNN 头部。
+    """
     backbone = CnnSmall()
-    # Directly build the dynamic part of the model using LifeSequential
-    # The last LifeLinear maps to num_classes and has kill_fraction_max=0.0 to protect its output dimension.
-    dynamic_body = LifeSequential([
-        LifeLinear(512, 512),
-        nn.ReLU(),
-        LifeLinear(512, 256),
-        nn.ReLU(),
-        LifeLinear(256, 128),
-        nn.ReLU(),
-        LifeLinear(128, num_classes, kill_fraction_max=0.0)
-    ])
-    model = nn.Sequential(backbone, dynamic_body)
-    return model
+    dynamic_body = _build_dynamic_head_from_cfg(cfg, in_features=512, num_classes=num_classes)
+    return nn.Sequential(backbone, dynamic_body)
 
 
 def train(cfg: Dict) -> None:
@@ -59,15 +100,56 @@ def train(cfg: Dict) -> None:
     log_data = []
     log_interval_steps = cfg["train"].get("log_interval_steps", 10)
 
-    # Load data
+    # 加载数据（可复现切分、可配置归一化与线程数）
     dl_train, dl_val, dl_test = make_cifar100_loaders(
-        cfg["dataset"]["path"], cfg["train"]["batch_size"], download=True
+        cfg["dataset"]["path"],
+        cfg["train"]["batch_size"],
+        download=True,
+        num_workers=int(cfg["train"].get("num_workers", 4)),
+        normalization=str(cfg["dataset"].get("normalization", "imagenet")),
+        seed=int(cfg.get("current_seed", cfg.get("seed_list", [0])[0])),
     )
 
-    # Build model, optimizer and scheduler
-    model = build_model(cfg["dataset"]["num_classes"]).to(device)
-    opt = torch.optim.AdamW(model.parameters(), lr=cfg["train"]["optimizer"]["lr"], weight_decay=cfg["train"]["optimizer"]["weight_decay"])
-    sched = CosineAnnealingLR(opt, T_max=cfg["train"]["epochs"]) if cfg["train"].get("scheduler", {}).get("name") == "cosine" else None
+    # 构建模型、优化器与调度器（支持 warmup + cosine）
+    model = build_model_from_cfg(cfg, cfg["dataset"]["num_classes"]).to(device)
+    opt = torch.optim.AdamW(
+        model.parameters(),
+        lr=float(cfg["train"]["optimizer"]["lr"]),
+        weight_decay=float(cfg["train"]["optimizer"].get("weight_decay", 0.0)),
+    )
+
+    # 可选 warmup（线性暖启动）后接 Cosine 退火
+    sched: _LRScheduler | None = None
+    if str(cfg["train"].get("scheduler", {}).get("name", "none")).lower() == "cosine":
+        total_epochs = int(cfg["train"]["epochs"])
+        warmup_epochs = int(cfg["train"].get("scheduler", {}).get("warmup_epochs", 0))
+        base_scheduler = CosineAnnealingLR(opt, T_max=max(1, total_epochs - warmup_epochs))
+
+        if warmup_epochs > 0:
+            class _WarmupThenScheduler(_LRScheduler):
+                """先线性 warmup，再委托给 base_scheduler。"""
+                def __init__(self, optimizer: torch.optim.Optimizer, warmup_epochs: int, base: _LRScheduler):
+                    self._warmup_epochs = int(warmup_epochs)
+                    self._base = base
+                    super().__init__(optimizer)
+
+                def get_lr(self):
+                    # 第 0..warmup_epochs-1 个 epoch 做线性 warmup
+                    if self.last_epoch < self._warmup_epochs:
+                        scale = float(self.last_epoch + 1) / float(self._warmup_epochs)
+                        return [base_lr * scale for base_lr in self.base_lrs]
+                    # 之后交给 base 调度器（其 last_epoch 从 0 开始，对应 warmup 之后的 epoch 序号）
+                    self._base.last_epoch = self.last_epoch - self._warmup_epochs
+                    return self._base.get_last_lr()
+
+                def step(self, epoch=None):
+                    super().step(epoch)
+                    if self.last_epoch >= self._warmup_epochs:
+                        self._base.step(epoch=None)
+
+            sched = _WarmupThenScheduler(opt, warmup_epochs=warmup_epochs, base=base_scheduler)
+        else:
+            sched = base_scheduler
 
     # Load checkpoint based on training mode
     training_mode = cfg.get("training_mode", "resume_training")
@@ -119,7 +201,10 @@ def train(cfg: Dict) -> None:
             start_epoch = 0
             best_val_top1 = 0.0
 
-    scaler = torch.cuda.amp.GradScaler(enabled=bool(cfg["train"].get("amp", True)))
+    # 使用新的 torch.amp API，按设备自适应 AMP（GPU 可用则启用 CUDA AMP）
+    from torch.amp import GradScaler, autocast
+    amp_enabled = bool(cfg["train"].get("amp", True)) and (device.type == "cuda")
+    scaler = GradScaler(device.type, enabled=amp_enabled)
 
     steps_per_epoch = len(dl_train)
     interval = int(cfg["lnn"]["surgery_interval_steps"]) if "lnn" in cfg else 999999
@@ -133,7 +218,7 @@ def train(cfg: Dict) -> None:
             if current_x_shape != _prev_x_shape:
                 print(f"Input x shape before model: {current_x_shape}")
                 _prev_x_shape = current_x_shape
-            with step_timer() as stats, torch.cuda.amp.autocast(enabled=scaler.is_enabled()):
+            with step_timer() as stats, autocast(device.type, enabled=scaler.is_enabled()):
                 logits = model(x)
                 expected_c = int(cfg["dataset"]["num_classes"])
                 if logits.dim() != 2 or logits.size(1) != expected_c:
@@ -178,7 +263,12 @@ def train(cfg: Dict) -> None:
                     "global_step": global_step,
                     "loss": loss.item(),
                     "val_top1": -1.0, # Placeholder, updated at epoch end
-                    "metrics": {},
+                    # 记录效率指标：步时、吞吐量、CUDA 峰值显存
+                    "metrics": {
+                        "step_time_ms": stats.ms,
+                        "throughput_per_s": (x.size(0) / (stats.ms / 1000.0 + 1e-12)),
+                        "max_cuda_mem_bytes": int(stats.max_cuda_mem),
+                    },
                     "lnn_stats": {},
                 }
                 # Collect LNN specific stats
@@ -193,6 +283,7 @@ def train(cfg: Dict) -> None:
                 log_data.append(log_entry)
 
         if sched is not None:
+            # epoch 级调度步进（warmup 期间线性增，之后 cosine 退火）
             sched.step()
 
         # Validation
@@ -229,7 +320,12 @@ def train(cfg: Dict) -> None:
                 "best_val_top1": best_val_top1,
             }, checkpoint_path)
             (checkpoint_dir / "latest.pth").unlink(missing_ok=True)
-            os.link(checkpoint_path, checkpoint_dir / "latest.pth")
+            # Windows/部分文件系统不支持硬链接：尝试硬链接，失败则回退复制
+            try:
+                os.link(checkpoint_path, checkpoint_dir / "latest.pth")
+            except Exception:
+                import shutil
+                shutil.copy2(checkpoint_path, checkpoint_dir / "latest.pth")
 
         if top1 > best_val_top1:
             best_val_top1 = top1
