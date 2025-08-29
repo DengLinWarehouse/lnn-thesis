@@ -22,10 +22,16 @@ def main() -> None:
     ap = argparse.ArgumentParser(description="Life Neural Network Experiment Runner")
     ap.add_argument("--config", type=str, required=True, help="Path to YAML configuration file")
     ap.add_argument("--mode", type=str, choices=["train_from_scratch", "resume_training"], 
-                    default="resume_training", help="Training mode: train_from_scratch or resume_training")
+                    default=None, help="Training mode: train_from_scratch or resume_training (overrides YAML train.run_mode)")
+    ap.add_argument("--resume_from", type=str, default=None, help="Optional explicit checkpoint path to resume from (overrides latest.pth)")
     args = ap.parse_args()
     cfg = load_config(args.config)
-    cfg["training_mode"] = args.mode  # Add training mode to config
+    # 训练模式优先级：命令行 --mode > YAML train.run_mode > 默认 resume_training
+    run_mode_yaml = str(cfg.get("train", {}).get("run_mode", "resume_training"))
+    cfg["training_mode"] = args.mode if args.mode else run_mode_yaml
+    if args.resume_from:
+        # 命令行优先级高于 YAML；写入 cfg.train.resume_from，训练器会优先使用该路径
+        cfg.setdefault("train", {})["resume_from"] = args.resume_from
     ensure_dir(cfg["output_dir"])
     for seed in cfg.get("seed_list", [0]):
         # 为当前运行记录并设置随机种子，便于数据划分等过程可复现

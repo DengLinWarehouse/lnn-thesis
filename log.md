@@ -355,3 +355,91 @@ LNN 模型在初期遭遇的主要挑战在于动态结构变化与优化器状�
 - `common/metrics.py`
 
 结论： 通过“配置对齐 + 数据可复现 + 动量状态精确迁移 + AMP/设备自适应 + 任务数据管线完善”五条主线的修复，近期影响 LNN 训练稳定性与易用性的核心问题已闭环解决。后续将重点推进分布式手术同步与更细粒度的历史数据可视化，以进一步提升可解释性与迭代效率。
+
+## 新增内容9  LNN训练/测试历史问题迭代闭环（配置驱动与稳态提升）
+-编辑人 DengLinWarehouse
+
+概述：在“新增内容8”的基础上，围绕训练稳定性、可复现性、跨平台兼容与可操作性继续迭代，完成从“问题定位 → 方案实施 → 新问题暴露 → 二次修复”的闭环。并将训练入口与 YAML 策略彻底解耦，统一命令体验。
+
+### 1. 训练稳态与结构手术引发的问题
+
+`问题 1：结构手术后动量状态迁移仍出现维度不匹配与 foreach 设备分组错误。`
+- 现象：
+  - Sizes mismatch（列/行对齐不一致）：`Expected size X but got size Y ...`
+  - KeyError('step') 与 foreach 分组报错：`Tensors of the same index must be on the same device ... except step ...`
+- 根因：
+  - 仅对“下一层权重”的列做 gather，未综合“下一层压缩后的行”与“上一层存活列”双向对齐；
+  - “本层权重”的列方向未按“前一层存活输出” gather；
+  - `state['step']` 未迁移或放在 GPU/long，违反 foreach 分组约定。
+- 方案与实施：
+  - 在 `life_NN/utils/surgery_utils.py`：
+    1) 新增 `find_prev_linear_indices()` 并在“本层权重”迁移中双向 gather（行=本层存活输出；列=前一层存活输出），同时对新增行/列补零；
+    2) 在“下一层权重”迁移中同时对“行（下一层存活输出）+列（本层存活输出）”双向 gather，并对新增行/列补零；
+    3) 迁移 `state['step']` 且统一保存为 CPU/float32，满足 foreach 分组要求。
+  - 结果：训练在结构手术后稳定推进；续训不再因动量状态不一致中断。
+
+`问题 2：早期结构扰动导致精度平台化（≈19%）。`
+- 现象：fc1/2/3/4 层持续增宽（regrow > compact），val_top1 困于 19% 左右。
+- 方案与实施：
+  - 延迟结构手术：新增 `lnn.surgery_warmup_epochs`（默认 5~10），warmup 期禁用 `step_life/手术`；
+  - 降低增长节奏：`lnn.regrow.per_layer_fraction` 下调至 0.02~0.03，`max_new_total` 收紧至 64~128；`surgery_interval_steps` 拉长至 1200~1500；
+  - 学习稳定化：启用 `label_smoothing=0.1`、`grad_clip_norm=1.0`，必要时小幅降 lr；
+  - 增宽位置优化：优先增宽靠近输出的层；避免全层平均扩张导致“无效容量”。
+  - 结果：在 batch=256 与节奏收敛设置下，val_top1 提升至 ≈25.6%（终端记录）。
+
+### 2. 可复现性与跨平台兼容
+
+`问题 3：数据切分不可复现、归一化策略写死。`
+- 实施：`life_NN/data/cifar.py` 支持 `normalization: imagenet/cifar` 与 `random_split(generator=manual_seed)`；`num_workers`/`seed` 可配置。
+
+`问题 4：Windows 硬链接失败导致 latest.pth 更新异常。`
+- 实施：保存 checkpoint 时尝试 `os.link`，失败则回退 `shutil.copy2`。
+
+`问题 5：AMP 弃用 API 与 CPU 下错误启用。`
+- 实施：统一切换至 `torch.amp`，按设备自适应（仅 CUDA 启用）；经典/LNN 两侧训练器均已改造。
+
+### 3. 训练入口与 YAML 策略解耦（统一命令）
+
+`问题 6：命令冗余，难以记忆（train_from_scratch / resume_training / 指定路径）。`
+- 实施：
+  - 在两个入口 `life_NN/run_experiment.py`、`classic_NN/run_experiment.py`：
+    - 训练模式优先级：命令行 `--mode` > YAML `train.run_mode`（默认 `resume_training`）。
+    - 支持 `--resume_from`（覆盖 YAML `train.resume_from`）与 `--resume_policy`（经典 NN；LNN 默认为相同策略键）。
+  - 在 YAML 的 `train` 段统一加入：
+    ```yaml
+    run_mode: resume_training   # 或 train_from_scratch
+    resume_from: experiments/<task>/checkpoints/best_model.pth   # 可选
+    resume_policy: resume       # resume / finetune（仅载权重，从 epoch 0 开始）
+    ```
+  - 文档更新：《训练模式操作手册.md》将“继续训练”改为单行统一命令，策略由 YAML 决定。
+
+### 4. 日志/历史分析与 CSV 健壮性
+
+`问题 7：CSV 表头缺失/损坏，出现“0 100 100 0 1948 1508”等无字段值；文件占用导致写入失败。`
+- 实施：
+  - `analyze_logs.py` 写入前自检表头；若无效则自动备份 `.bak_时间戳.csv` 并重建表头；
+  - 捕获 `PermissionError`，回退写入带时间戳的临时 CSV；
+  - 明确 fc5 字段顺序并在 CSV 中补全；
+  - 支持多种子文件批量处理（`training_data_0..4.json`）并逐条写入。
+
+### 5. 任务覆盖与评估补齐
+
+`问题 8：Credit/PTB 训练器缺少真实数据管线与评估。`
+- 实施：
+  - Credit：CSV 加载、自动特征选择与标准化、分层划分、类权重 BCE，输出 AUC/PR-AUC/F1/Recall/Precision（无 sklearn 依赖）；
+  - PTB：空格分词、词表构建、BPTT 切片，输出 loss/ppl；
+  - 指标函数在 `common/metrics.py` 补充。
+
+### 6. 当前状态与后续计划
+
+`当前状态：`
+1) 结构手术后续训稳定；动量状态迁移正确；AMP/设备自适应；Windows/CSV 均已兼容；
+2) 统一命令落地，策略由 YAML 控制；resume/finetune 行为清晰；
+3) 在 CIFAR-100 上由平台化（≈19%）提升至 ≈25.6%（中短程迭代）。
+
+`后续计划：`
+1) 分布式场景下的“手术同步与状态迁移”规范化（广播存活索引/一致性检查）；
+2) 数据增强增强（Cutout/RandomErasing/ColorJitter）与更强 backbone（轻量 ResNet）；
+3) 结构节律自适应（基于验证曲线自调 surgery_interval/per_layer_fraction）；
+4) 历史数据可视化看板（按 seed/配置聚合）；
+5) 更完善的 checkpoint 元信息（来源路径/策略/epoch）便于审计与追溯。

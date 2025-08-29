@@ -9,6 +9,7 @@ Responsibilities:
 from __future__ import annotations
 
 from typing import Dict, List
+import time
 
 import torch
 import torch.nn as nn
@@ -96,7 +97,7 @@ def train(cfg: Dict) -> None:
     # For logging intermediate data
     log_dir = Path(cfg["output_dir"]) / "logs"
     log_dir.mkdir(parents=True, exist_ok=True)
-    log_path = log_dir / f"training_data_{cfg['seed_list'][0]}.json"
+    log_path = log_dir / f"training_data_{cfg.get('current_seed', cfg.get('seed_list', [0])[0])}.json"
     log_data = []
     log_interval_steps = cfg["train"].get("log_interval_steps", 10)
 
@@ -154,6 +155,14 @@ def train(cfg: Dict) -> None:
     # Load checkpoint based on training mode
     training_mode = cfg.get("training_mode", "resume_training")
     latest_checkpoint_path = checkpoint_dir / "latest.pth"
+    # 允许在 YAML 中通过 train.resume_from 指定任意检查点文件路径（绝对或相对）
+    explicit_resume_path = cfg.get("train", {}).get("resume_from", None)
+    resume_policy = str(cfg.get("train", {}).get("resume_policy", "resume")).lower()
+    if explicit_resume_path:
+        from pathlib import Path as _P
+        explicit_resume_path = _P(explicit_resume_path)
+        if not explicit_resume_path.is_absolute():
+            explicit_resume_path = _P(_ROOT) / explicit_resume_path
     
     if training_mode == "train_from_scratch":
         print("=== TRAINING FROM SCRATCH MODE ===")
@@ -172,25 +181,45 @@ def train(cfg: Dict) -> None:
         
     elif training_mode == "resume_training":
         print("=== RESUME TRAINING MODE ===")
-        if latest_checkpoint_path.exists():
+        # 若指定了 resume_from，则优先使用该路径；否则回退 latest.pth
+        resume_path = explicit_resume_path if explicit_resume_path else latest_checkpoint_path
+        if resume_path.exists():
             try:
-                checkpoint = torch.load(latest_checkpoint_path, map_location=device, weights_only=False)
-                model.load_state_dict(checkpoint["model_state_dict"], strict=False)
-                try:
-                    opt.load_state_dict(checkpoint["optimizer_state_dict"])
-                except Exception as e:
-                    print(f"Warning: Could not load optimizer state: {e}")
-                    print("Optimizer will be reinitialized.")
-                
-                if sched and checkpoint.get("scheduler_state_dict"):
-                    try:
-                        sched.load_state_dict(checkpoint["scheduler_state_dict"])
-                    except Exception as e:
-                        print(f"Warning: Could not load scheduler state: {e}")
-                        
-                start_epoch = checkpoint["epoch"] + 1
-                best_val_top1 = checkpoint.get("best_val_top1", 0.0)
-                print(f"Successfully resumed from epoch {checkpoint['epoch']}, best_val_top1: {best_val_top1:.2f}%")
+                print(f"[Resume] loading checkpoint from: {resume_path}")
+                checkpoint = torch.load(resume_path, map_location=device, weights_only=False)
+                if resume_policy == "finetune":
+                    # 仅加载权重，从 epoch 0 重新训练
+                    if isinstance(checkpoint, dict) and "model_state_dict" in checkpoint:
+                        msd = checkpoint["model_state_dict"]
+                    else:
+                        msd = checkpoint
+                    model.load_state_dict(msd, strict=False)
+                    start_epoch = 0
+                    best_val_top1 = 0.0
+                    print("Finetune mode: loaded weights only; starting from epoch 0")
+                else:
+                    # resume：尽可能加载所有状态
+                    if isinstance(checkpoint, dict) and "model_state_dict" in checkpoint:
+                        model.load_state_dict(checkpoint["model_state_dict"], strict=False)
+                        try:
+                            opt.load_state_dict(checkpoint["optimizer_state_dict"])
+                        except Exception as e:
+                            print(f"Warning: Could not load optimizer state: {e}")
+                            print("Optimizer will be reinitialized.")
+                        if sched and checkpoint.get("scheduler_state_dict"):
+                            try:
+                                sched.load_state_dict(checkpoint["scheduler_state_dict"])
+                            except Exception as e:
+                                print(f"Warning: Could not load scheduler state: {e}")
+                        start_epoch = checkpoint.get("epoch", -1) + 1
+                        best_val_top1 = checkpoint.get("best_val_top1", 0.0)
+                        print(f"Successfully resumed from epoch {checkpoint.get('epoch', -1)}, best_val_top1: {best_val_top1:.2f}%")
+                    else:
+                        # 仅权重可用，退化为 finetune
+                        model.load_state_dict(checkpoint, strict=False)
+                        start_epoch = 0
+                        best_val_top1 = 0.0
+                        print("Provided checkpoint is weights-only; falling back to finetune from epoch 0")
             except Exception as e:
                 print(f"Error loading checkpoint: {e}")
                 print("Starting training from scratch...")
@@ -207,8 +236,21 @@ def train(cfg: Dict) -> None:
     scaler = GradScaler(device.type, enabled=amp_enabled)
 
     steps_per_epoch = len(dl_train)
-    interval = int(cfg["lnn"]["surgery_interval_steps"]) if "lnn" in cfg else 999999
+    interval = int(cfg["lnn"].get("surgery_interval_steps", 999999)) if "lnn" in cfg else 999999
+    surgery_warmup_epochs = int(cfg["lnn"].get("surgery_warmup_epochs", 5)) if "lnn" in cfg else 5
+    label_smoothing = float(cfg["train"].get("label_smoothing", 0.0))
+    grad_clip_norm = float(cfg["train"].get("grad_clip_norm", 0.0))
 
+    # 固定时间上限（分钟）支持：与基线一致
+    max_minutes = None
+    try:
+        if "fairness" in cfg and cfg["fairness"].get("align") and "fixed_time" in cfg["fairness"].get("align", []):
+            max_minutes = float(cfg["fairness"]["fixed_time"].get("minutes", None))
+    except Exception:
+        max_minutes = None
+    t0 = time.perf_counter()
+
+    stop_training = False
     for epoch in range(start_epoch, cfg["train"]["epochs"]):
         model.train()
         for it, (x, y) in enumerate(dl_train):
@@ -223,20 +265,24 @@ def train(cfg: Dict) -> None:
                 expected_c = int(cfg["dataset"]["num_classes"])
                 if logits.dim() != 2 or logits.size(1) != expected_c:
                     raise RuntimeError(f"Logits shape mismatch: got {tuple(logits.shape)}, expected (N,{expected_c})")
-                loss = F.cross_entropy(logits, y)
+                loss = F.cross_entropy(logits, y, label_smoothing=label_smoothing)
             scaler.scale(loss).backward()
+            # 可选梯度裁剪（AMP 下需先 unscale 再裁剪）
+            if grad_clip_norm > 0.0:
+                scaler.unscale_(opt)
+                torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=grad_clip_norm)
             scaler.step(opt)
             scaler.update()
             opt.zero_grad(set_to_none=True)
 
             # Online life update for the LifeSequential body of the model (model[1])
             # model[1] is our LifeSequential instance (dynamic_body)
-            if isinstance(model[1], LifeSequential):
+            if isinstance(model[1], LifeSequential) and epoch + 1 > surgery_warmup_epochs:
                 model[1].step_life()
 
             # Periodic surgery window for the LifeSequential body
             global_step = epoch * steps_per_epoch + it + 1
-            if global_step % interval == 0:
+            if (epoch + 1) > surgery_warmup_epochs and (global_step % interval == 0):
                 if isinstance(model[1], LifeSequential):
                     # Perform surgery step, which includes compact, regrow, and optimizer state migration
                     # Replace the separate compact, regrow, and optimizer rebuild with a single surgery_step call
@@ -281,6 +327,11 @@ def train(cfg: Dict) -> None:
                             lnn_stats[f"fc{idx//2 + 1}_life_std"] = layer.life.std().item()
                     log_entry["lnn_stats"] = lnn_stats
                 log_data.append(log_entry)
+
+            # 固定时间上限检查
+            if max_minutes is not None and (time.perf_counter() - t0) >= max_minutes * 60.0:
+                stop_training = True
+                break
 
         if sched is not None:
             # epoch 级调度步进（warmup 期间线性增，之后 cosine 退火）
@@ -332,5 +383,9 @@ def train(cfg: Dict) -> None:
             best_model_path = checkpoint_dir / "best_model.pth"
             torch.save(model.state_dict(), best_model_path)
             print(f"New best model saved with val_top1: {best_val_top1*100:.2f}%")
+
+        if stop_training:
+            print(f"Reached fixed time budget ({max_minutes} min). Stopping training early.")
+            break
 
 

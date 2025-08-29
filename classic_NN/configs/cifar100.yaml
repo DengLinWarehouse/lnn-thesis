@@ -49,10 +49,12 @@ dataset:
 # 训练配置 - 关键对齐参数
 # ===================================================================
 train:
+  # 训练模式：train_from_scratch从头训练 / resume_training继续训练
+  run_mode: resume_training
   # 训练轮数：必须与LNN实验相同
   # 作用：确保训练强度的公平对比
   # 重要：如果LNN调整epochs，此处必须同步
-  epochs: 150
+  epochs: 50
   
   # 批次大小：与LNN保持一致
   # 作用：确保梯度估计质量和更新频率相同
@@ -92,6 +94,11 @@ train:
   
   # 日志间隔：与LNN保持一致便于对比
   log_interval_steps: 10
+  
+  # 指定继续训练的检查点路径（可选）
+  resume_from: classic_NN/experiments/cifar100/checkpoints/epoch_050.pth
+  # 继续训练策略：resume严格继续训练 / finetune在权重上继续训练
+  resume_policy: finetune
 
 # ===================================================================
 # 模型架构配置 - 对齐设计
@@ -111,7 +118,7 @@ model:
     # 作用：确保网络容量的初始对等性
     # 重要：这是公平对比的核心，必须与LNN的layers一致
     # 注意：LNN训练过程中结构会动态变化，但初始结构应相同
-    layers: [512, 512, 512, 256, 128, 100]
+    layers: [512, 768, 512, 256, 128, 100]
 
 # ===================================================================
 # 评估指标 - 与LNN完全一致
@@ -140,7 +147,7 @@ fairness:
   align: [fixed_steps, fixed_time]
   
   # 固定步数：相同的训练量
-  fixed_steps: {epochs: 150}
+  fixed_steps: {epochs: 50}
   
   # 固定时间：考虑计算效率差异
   fixed_time: {minutes: 120}

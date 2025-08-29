@@ -101,6 +101,15 @@ def extract_experiment_metadata(log_path, config, model_type):
     else:
         metadata['task'] = 'unknown'
     
+    # 从文件名中尽力解析 seed（training_data_<seed>.json）
+    try:
+        name = log_path.name
+        if 'training_data_' in name and name.endswith('.json'):
+            seed_str = name.replace('training_data_', '').replace('.json', '')
+            metadata['seed'] = int(seed_str)
+    except Exception:
+        pass
+
     if config:
         # 训练配置
         train_config = config.get('train', {})
@@ -156,6 +165,11 @@ def analyze_training_results(log_data, metadata, model_type):
     val_accuracies = [entry['val_top1'] * 100 for entry in log_data if 'val_top1' in entry and entry['val_top1'] != -1.0]
     losses = [entry['loss'] for entry in log_data]
     
+    # 效率指标（若存在metrics）
+    step_ms = [entry.get('metrics', {}).get('step_time_ms') for entry in log_data if 'metrics' in entry and entry['metrics'].get('step_time_ms') is not None]
+    thr = [entry.get('metrics', {}).get('throughput_per_s') for entry in log_data if 'metrics' in entry and entry['metrics'].get('throughput_per_s') is not None]
+    max_mem = [entry.get('metrics', {}).get('max_cuda_mem_bytes') for entry in log_data if 'metrics' in entry and entry['metrics'].get('max_cuda_mem_bytes') is not None]
+
     results = {
         'total_training_steps': len(log_data),
         'total_epochs_with_validation': len(epochs_with_val),
@@ -165,6 +179,11 @@ def analyze_training_results(log_data, metadata, model_type):
         'final_loss': losses[-1] if losses else 0,
         'min_loss': min(losses) if losses else 0,
         'avg_loss': np.mean(losses) if losses else 0,
+        # 效率指标聚合
+        'avg_step_time_ms': float(np.mean(step_ms)) if step_ms else '',
+        'p95_step_time_ms': float(np.percentile(step_ms, 95)) if step_ms else '',
+        'avg_throughput_per_s': float(np.mean(thr)) if thr else '',
+        'max_cuda_mem_bytes_peak': int(np.max(max_mem)) if max_mem else '',
     }
     
     # LNN特有分析
@@ -248,16 +267,35 @@ def save_to_historical_csv(metadata, results, model_type):
     
     # 检查CSV文件是否存在
     file_exists = csv_file.exists()
+
+    # 若已存在，验证首行是否为有效表头；否则做自愈（备份并写入正确表头）
+    if file_exists:
+        try:
+            with open(csv_file, 'r', encoding='utf-8') as fr:
+                first_line = fr.readline().strip()
+            # 简单判断：应包含逗号且至少包含一个基准字段名
+            header_ok = (',' in first_line) and any(col in first_line for col in ['timestamp', 'experiment_name', 'model_type'])
+            if not header_ok:
+                bak = csv_file.with_suffix('.bak_' + datetime.now().strftime('%Y%m%d_%H%M%S') + '.csv')
+                os.replace(csv_file, bak)
+                print(f"检测到损坏/缺失表头的CSV，已备份为: {bak}；将重建文件并写入正确表头")
+                file_exists = False
+        except Exception:
+            # 读失败则按无表头处理
+            file_exists = False
     
     # 定义CSV列顺序
     base_columns = [
         'timestamp', 'experiment_name', 'model_type', 'task', 'log_path',
+        'seed',
         # 配置参数
         'epochs', 'batch_size', 'learning_rate', 'weight_decay', 'optimizer', 'scheduler', 'amp_enabled',
         'backbone', 'head_type', 'model_layers', 'dataset_name', 'num_classes',
         # 训练结果
         'total_training_steps', 'total_epochs_with_validation', 'final_val_accuracy', 'best_val_accuracy', 
         'avg_val_accuracy', 'final_loss', 'min_loss', 'avg_loss',
+        # 效率指标
+        'avg_step_time_ms', 'p95_step_time_ms', 'avg_throughput_per_s', 'max_cuda_mem_bytes_peak',
     ]
     
     # LNN特有列
@@ -284,20 +322,51 @@ def save_to_historical_csv(metadata, results, model_type):
         all_columns = base_columns
     
     # 如果文件不存在，写入表头
-    with open(csv_file, 'a', newline='', encoding='utf-8') as f:
-        writer = csv.DictWriter(f, fieldnames=all_columns)
-        
-        if not file_exists:
+    try:
+        with open(csv_file, 'a', newline='', encoding='utf-8') as f:
+            writer = csv.DictWriter(f, fieldnames=all_columns)
+            if not file_exists:
+                writer.writeheader()
+                print(f"创建新的CSV文件: {csv_file}")
+            row_data = {col: full_data.get(col, '') for col in all_columns}
+            writer.writerow(row_data)
+            print(f"实验数据已追加到: {csv_file}")
+    except PermissionError:
+        # 当文件被占用或权限不足时，回退写入到带时间戳的临时文件，避免中断流程
+        ts = datetime.now().strftime('%Y%m%d_%H%M%S')
+        fallback = csv_file.with_name(csv_file.stem + f"_{ts}.csv")
+        with open(fallback, 'w', newline='', encoding='utf-8') as f:
+            writer = csv.DictWriter(f, fieldnames=all_columns)
             writer.writeheader()
-            print(f"创建新的CSV文件: {csv_file}")
-        
-        # 确保所有列都有值
-        row_data = {}
-        for col in all_columns:
-            row_data[col] = full_data.get(col, '')
-        
-        writer.writerow(row_data)
-        print(f"实验数据已追加到: {csv_file}")
+            row_data = {col: full_data.get(col, '') for col in all_columns}
+            writer.writerow(row_data)
+        print(f"CSV 文件被占用，已回退写入: {fallback}")
+    else:
+        # 若文件存在且表头有效，但缺少新列，执行无损升级：备份旧CSV并重建包含并集表头
+        try:
+            with open(csv_file, 'r', encoding='utf-8') as fr:
+                reader = csv.reader(fr)
+                existing_header = next(reader)
+                existing_rows = list(csv.DictReader(open(csv_file, 'r', encoding='utf-8')))
+        except Exception:
+            existing_header = []
+            existing_rows = []
+
+        missing_cols = [c for c in all_columns if c not in existing_header]
+        if existing_header and missing_cols:
+            # 保持原列顺序，在末尾追加缺失列
+            upgraded_header = existing_header + missing_cols
+            bak = csv_file.with_suffix('.bak_' + datetime.now().strftime('%Y%m%d_%H%M%S') + '.csv')
+            os.replace(csv_file, bak)
+            with open(csv_file, 'w', newline='', encoding='utf-8') as fw:
+                writer = csv.DictWriter(fw, fieldnames=upgraded_header)
+                writer.writeheader()
+                for row in existing_rows:
+                    # 将旧行映射到新列，缺失列填空
+                    writer.writerow({col: row.get(col, '') for col in upgraded_header})
+                # 写入当前行（确保包含新列）
+                writer.writerow({col: full_data.get(col, '') for col in upgraded_header})
+            print(f"CSV 表头已升级，备份旧文件至: {bak}")
     
     return csv_file
 
@@ -314,57 +383,67 @@ def analyze_and_plot(lnn_log_path, classic_log_path=None, save_csv=True):
     print("开始分析训练日志...")
     print("="*80)
     
-    # 加载LNN数据和配置
-    lnn_data = load_log_data(lnn_log_path)
-    if lnn_data is None:
+    # 支持成组加载（同目录下的多 seeds，如 training_data_0..4.json）
+    def _expand_group(path_str):
+        p = Path(path_str)
+        if p.exists() and p.is_file():
+            # 同目录下所有 training_data_*.json
+            return sorted(p.parent.glob('training_data_*.json'))
+        # 若传入的是模式或目录，不存在也可作为模式处理
+        return sorted(Path().glob(path_str))
+
+    lnn_files = _expand_group(lnn_log_path)
+    if not lnn_files:
+        print(f"未找到 LNN 日志文件: {lnn_log_path}")
         return
 
-    lnn_config, lnn_model_type = load_config_from_path(lnn_log_path)
-    
-    # 加载经典NN数据和配置
-    classic_data = None
-    classic_config = None
-    classic_model_type = None
-    
+    classic_files = []
     if classic_log_path:
-        classic_data = load_log_data(classic_log_path)
-        classic_config, classic_model_type = load_config_from_path(classic_log_path)
+        classic_files = _expand_group(classic_log_path)
     
     # 提取实验元数据和分析结果
     if save_csv:
         print("\n正在提取实验配置和结果...")
-        
-        # 处理LNN实验
-        lnn_metadata = extract_experiment_metadata(lnn_log_path, lnn_config, lnn_model_type)
-        lnn_results = analyze_training_results(lnn_data, lnn_metadata, lnn_model_type)
-        lnn_csv_file = save_to_historical_csv(lnn_metadata, lnn_results, lnn_model_type)
-        
-        print(f"LNN实验结果已保存: {lnn_csv_file}")
-        
-        # 处理经典NN实验
-        if classic_data and classic_config:
-            classic_metadata = extract_experiment_metadata(classic_log_path, classic_config, classic_model_type)
+        # LNN 多文件
+        for lf in lnn_files:
+            lnn_data = load_log_data(str(lf))
+            if lnn_data is None:
+                continue
+            lnn_config, lnn_model_type = load_config_from_path(str(lf))
+            lnn_metadata = extract_experiment_metadata(str(lf), lnn_config, lnn_model_type)
+            lnn_results = analyze_training_results(lnn_data, lnn_metadata, lnn_model_type)
+            lnn_csv_file = save_to_historical_csv(lnn_metadata, lnn_results, lnn_model_type)
+            print(f"LNN实验结果已保存: {lnn_csv_file}")
+        # Classic 多文件
+        for cf in classic_files:
+            classic_data = load_log_data(str(cf))
+            if classic_data is None:
+                continue
+            classic_config, classic_model_type = load_config_from_path(str(cf))
+            classic_metadata = extract_experiment_metadata(str(cf), classic_config, classic_model_type)
             classic_results = analyze_training_results(classic_data, classic_metadata, classic_model_type)
             classic_csv_file = save_to_historical_csv(classic_metadata, classic_results, classic_model_type)
-            
             print(f"经典NN实验结果已保存: {classic_csv_file}")
         
         print("\n历史数据保存完成！")
     
     print("\n开始生成可视化图表...")
 
-    epochs_lnn = [entry['epoch'] + 1 for entry in lnn_data if 'val_top1' in entry and entry['val_top1'] != -1.0]
-    val_top1_lnn = [entry['val_top1'] * 100 for entry in lnn_data if 'val_top1' in entry and entry['val_top1'] != -1.0]
-    loss_lnn = [entry['loss'] for entry in lnn_data]
+    # 仅用第一个 LNN 文件绘图（保持输出简洁）；如需叠加所有曲线可迭代 lnn_files
+    lnn_data_first = load_log_data(str(lnn_files[0]))
+    epochs_lnn = [entry['epoch'] + 1 for entry in lnn_data_first if 'val_top1' in entry and entry['val_top1'] != -1.0]
+    val_top1_lnn = [entry['val_top1'] * 100 for entry in lnn_data_first if 'val_top1' in entry and entry['val_top1'] != -1.0]
+    loss_lnn = [entry['loss'] for entry in lnn_data_first]
 
     plt.figure(figsize=(15, 6))
 
     # Plot Validation Top-1 Accuracy
     plt.subplot(1, 2, 1)
     plt.plot(epochs_lnn, val_top1_lnn, label='LNN Val Top-1 Accuracy')
-    if classic_data:
-        epochs_classic = [entry['epoch'] + 1 for entry in classic_data if 'val_top1' in entry and entry['val_top1'] != -1.0]
-        val_top1_classic = [entry['val_top1'] * 100 for entry in classic_data if 'val_top1' in entry and entry['val_top1'] != -1.0]
+    if classic_files:
+        classic_first = load_log_data(str(classic_files[0]))
+        epochs_classic = [entry['epoch'] + 1 for entry in classic_first if 'val_top1' in entry and entry['val_top1'] != -1.0]
+        val_top1_classic = [entry['val_top1'] * 100 for entry in classic_first if 'val_top1' in entry and entry['val_top1'] != -1.0]
         plt.plot(epochs_classic, val_top1_classic, label='Classic NN Val Top-1 Accuracy')
     plt.title('Validation Top-1 Accuracy over Epochs')
     plt.xlabel('Epoch')
@@ -375,8 +454,8 @@ def analyze_and_plot(lnn_log_path, classic_log_path=None, save_csv=True):
     # Plot Training Loss
     plt.subplot(1, 2, 2)
     plt.plot([i for i in range(len(loss_lnn))], loss_lnn, label='LNN Training Loss', alpha=0.8)
-    if classic_data:
-        loss_classic = [entry['loss'] for entry in classic_data]
+    if classic_files:
+        loss_classic = [entry['loss'] for entry in classic_first]
         plt.plot([i for i in range(len(loss_classic))], loss_classic, label='Classic NN Training Loss', alpha=0.8)
     plt.title('Training Loss over Steps')
     plt.xlabel('Step')
@@ -385,7 +464,11 @@ def analyze_and_plot(lnn_log_path, classic_log_path=None, save_csv=True):
     plt.grid(True)
 
     plt.tight_layout()
-    plt.show()
+    try:
+        plt.show()
+    except Exception:
+        # 在无图形界面环境下不抛异常
+        pass
 
     # Prepare for statistical summary
     summary_data = {
@@ -394,8 +477,8 @@ def analyze_and_plot(lnn_log_path, classic_log_path=None, save_csv=True):
     }
 
     # Calculate LNN stats
-    if lnn_data:
-        summary_data["lnn_model"]["total_log_entries"] = len(lnn_data)
+    if lnn_data_first:
+        summary_data["lnn_model"]["total_log_entries"] = len(lnn_data_first)
         if val_top1_lnn:
             summary_data["lnn_model"]["final_val_top1_accuracy"] = val_top1_lnn[-1]
             summary_data["lnn_model"]["best_val_top1_accuracy"] = max(val_top1_lnn)
@@ -462,11 +545,11 @@ def analyze_and_plot(lnn_log_path, classic_log_path=None, save_csv=True):
         print("LNN log data not available for statistical analysis.")
 
     # Calculate Classic NN stats
-    if classic_data:
-        summary_data["classic_nn_model"]["total_log_entries"] = len(classic_data)
-        epochs_classic = [entry['epoch'] + 1 for entry in classic_data if 'val_top1' in entry and entry['val_top1'] != -1.0]
-        val_top1_classic = [entry['val_top1'] * 100 for entry in classic_data if 'val_top1' in entry and entry['val_top1'] != -1.0]
-        loss_classic = [entry['loss'] for entry in classic_data]
+    if classic_files:
+        summary_data["classic_nn_model"]["total_log_entries"] = len(classic_first)
+        epochs_classic = [entry['epoch'] + 1 for entry in classic_first if 'val_top1' in entry and entry['val_top1'] != -1.0]
+        val_top1_classic = [entry['val_top1'] * 100 for entry in classic_first if 'val_top1' in entry and entry['val_top1'] != -1.0]
+        loss_classic = [entry['loss'] for entry in classic_first]
 
         if val_top1_classic:
             summary_data["classic_nn_model"]["final_val_top1_accuracy"] = val_top1_classic[-1]

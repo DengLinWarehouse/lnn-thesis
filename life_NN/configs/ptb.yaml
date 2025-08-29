@@ -42,6 +42,8 @@ dataset:
 # 训练配置 - 语言模型专用设置
 # ===================================================================
 train:
+  # 训练模式：train_from_scratch / resume_training
+  run_mode: resume_training
   # 训练轮数：语言模型通常需要较少轮数
   # 作用：PTB相对简单，80轮通常足够收敛
   # 优化：可根据困惑度收敛情况调整到100-150
@@ -85,6 +87,10 @@ train:
   
   # 检查点间隔：语言模型的保存策略
   checkpoint_interval_epochs: 10
+  # 指定继续训练的检查点路径（可选）
+  resume_from: life_NN/experiments/ptb/checkpoints/best_model.pth
+  # 继续训练策略：resume / finetune
+  resume_policy: resume
 
 # ===================================================================
 # 模型架构 - LSTM + LNN混合设计

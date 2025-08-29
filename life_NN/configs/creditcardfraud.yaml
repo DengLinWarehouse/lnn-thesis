@@ -52,6 +52,8 @@ dataset:
 # 训练配置 - 不平衡数据集专用设置
 # ===================================================================
 train:
+  # 训练模式：train_from_scratch / resume_training
+  run_mode: resume_training
   # 训练轮数：表格数据通常收敛较快
   # 考虑：信用卡数据相对简单，50轮通常足够
   # 优化：如果AUC仍在提升，可延长到100轮
@@ -102,6 +104,10 @@ train:
   
   # 检查点间隔：快速实验的保存策略
   checkpoint_interval_epochs: 10
+  # 指定继续训练的检查点路径（可选）
+  resume_from: life_NN/experiments/credit/checkpoints/best_model.pth
+  # 继续训练策略：resume / finetune
+  resume_policy: resume
 
 # ===================================================================
 # 模型架构 - 表格数据专用设计

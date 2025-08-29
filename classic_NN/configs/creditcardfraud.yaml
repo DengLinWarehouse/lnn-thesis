@@ -10,6 +10,7 @@ dataset:
   split: {train: 0.8, val: 0.1, test: 0.1, stratify: true}
 
 train:
+  run_mode: resume_training
   epochs: 50
   batch_size: 1024
   class_weighting: true
@@ -18,6 +19,8 @@ train:
   amp: true
   compile: false
   checkpoint_interval_epochs: 10
+  resume_from: classic_NN/experiments/credit/checkpoints/best_model.pth
+  resume_policy: resume
 
 model:
   backbone: tab_mlp

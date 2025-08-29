@@ -10,6 +10,7 @@ dataset:
   bptt: 70
 
 train:
+  run_mode: resume_training
   epochs: 80
   batch_size: 64
   optimizer: {name: AdamW, lr: 3.0e-4, weight_decay: 0.0}
@@ -17,6 +18,8 @@ train:
   amp: true
   compile: false
   checkpoint_interval_epochs: 10
+  resume_from: classic_NN/experiments/ptb/checkpoints/best_model.pth
+  resume_policy: resume
 
 model:
   backbone: lstm_small
