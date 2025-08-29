@@ -30,6 +30,53 @@ def load_config(path: str) -> Dict[str, Any]:
     return cfg
 
 
+def validate_config(cfg: Dict[str, Any]) -> None:
+    """Lightweight schema validation to reduce config drift.
+
+    This checks the presence and basic types of commonly used keys.
+    It is intentionally minimal (no external deps) and non-invasive.
+    Raises ValueError on critical issues.
+    """
+    # Required top-level keys
+    for key in ("experiment", "output_dir", "dataset", "train"):
+        if key not in cfg:
+            raise ValueError(f"Missing required config key: {key}")
+
+    # Dataset
+    ds = cfg.get("dataset", {})
+    if not isinstance(ds, dict):
+        raise ValueError("dataset must be a mapping")
+    if "name" not in ds or not isinstance(ds["name"], str):
+        raise ValueError("dataset.name must be a string")
+    if "path" not in ds or not isinstance(ds["path"], str):
+        raise ValueError("dataset.path must be a string")
+
+    # Train
+    tr = cfg.get("train", {})
+    if not isinstance(tr, dict):
+        raise ValueError("train must be a mapping")
+    if "epochs" not in tr or not isinstance(tr["epochs"], int):
+        raise ValueError("train.epochs must be an int")
+    if "batch_size" not in tr or not isinstance(tr["batch_size"], int):
+        raise ValueError("train.batch_size must be an int")
+    opt = tr.get("optimizer", {})
+    if not isinstance(opt, dict) or "lr" not in opt:
+        raise ValueError("train.optimizer.lr must be provided")
+
+    # Fairness (optional)
+    fr = cfg.get("fairness", None)
+    if fr is not None:
+        if not isinstance(fr, dict):
+            raise ValueError("fairness must be a mapping when provided")
+        if "align" in fr and not isinstance(fr["align"], list):
+            raise ValueError("fairness.align must be a list when provided")
+
+    # Model (optional, but when present must be mapping)
+    md = cfg.get("model", None)
+    if md is not None and not isinstance(md, dict):
+        raise ValueError("model must be a mapping when provided")
+
+
 def set_global_seed(seed: int) -> None:
     """Set seeds for Python, NumPy, and (if available) PyTorch for reproducibility."""
     random.seed(seed)

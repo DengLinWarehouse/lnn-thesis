@@ -1,0 +1,4 @@
+model_type: life_NN           # 可选: life_NN / classic_NN，留空处理两者
+task: cifar100                # 可选: cifar100 / ptb / creditcardfraud；留空处理全部
+outdir: historical_data_analysis/cleaned
+

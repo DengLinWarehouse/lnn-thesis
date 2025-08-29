@@ -15,7 +15,7 @@ _ROOT = os.path.dirname(_HERE)
 if _ROOT not in sys.path:
     sys.path.insert(0, _ROOT)
 
-from common.config import load_config, set_global_seed, ensure_dir
+from common.config import load_config, set_global_seed, ensure_dir, validate_config
 
 
 def main() -> None:
@@ -26,6 +26,7 @@ def main() -> None:
     ap.add_argument("--resume_from", type=str, default=None, help="Optional explicit checkpoint path to resume from (overrides latest.pth)")
     args = ap.parse_args()
     cfg = load_config(args.config)
+    validate_config(cfg)
     # 训练模式优先级：命令行 --mode > YAML train.run_mode > 默认 resume_training
     run_mode_yaml = str(cfg.get("train", {}).get("run_mode", "resume_training"))
     cfg["training_mode"] = args.mode if args.mode else run_mode_yaml

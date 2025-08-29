@@ -616,6 +616,48 @@ def analyze_multiple_experiments(base_patterns, save_csv=True):
                 print(f"  ❌ 处理失败 {log_file}: {e}")
                 continue
 
+
+def aggregate_seeds(task: str, model_type: str, logs_root: str = "."):
+    """Aggregate multiple seeds for the same task/model into mean±std summary.
+
+    Scans logs under experiments/<task>/logs/training_data_*.json, computes
+    aggregated accuracy/loss and efficiency metrics, and writes a CSV row
+    named *_aggregated.csv next to the per-run CSV.
+    """
+    logs_dir = Path(logs_root) / f"{model_type}/experiments/{task}/logs"
+    files = sorted(logs_dir.glob("training_data_*.json"))
+    if not files:
+        print(f"No logs found for aggregation in {logs_dir}")
+        return None
+
+    records = []
+    for f in files:
+        data = load_log_data(str(f))
+        cfg, _mt = load_config_from_path(str(f))
+        if data is None or cfg is None:
+            continue
+        md = extract_experiment_metadata(str(f), cfg, model_type)
+        rs = analyze_training_results(data, md, model_type)
+        records.append({**md, **rs})
+
+    if not records:
+        print("No valid records to aggregate.")
+        return None
+
+    df = pd.DataFrame.from_records(records)
+    # Pick numeric columns for aggregation
+    num_cols = [c for c in df.columns if pd.api.types.is_numeric_dtype(df[c])]
+    agg = df[num_cols].agg(["mean", "std"]).transpose()
+    agg["mean_std"] = agg.apply(lambda r: f"{r['mean']:.4f}±{(r['std'] if pd.notna(r['std']) else 0.0):.4f}", axis=1)
+
+    # Save aggregated CSV alongside per-run CSVs
+    out_dir = Path("historical_data_analysis") / ("life_NN_experiments" if model_type == "life_NN" else "classic_NN_experiments")
+    out_dir.mkdir(parents=True, exist_ok=True)
+    out_file = out_dir / f"{task}_experiments_aggregated.csv"
+    agg.to_csv(out_file, encoding="utf-8")
+    print(f"Aggregated seed summary saved to: {out_file}")
+    return out_file
+
 # 确保函数结束后顶格书写主程序，且中间可留空行
 if __name__ == "__main__":
     import sys
@@ -639,6 +681,12 @@ if __name__ == "__main__":
         print("运行单一实验分析模式...")
         analyze_and_plot(LNN_LOG_PATH, CLASSIC_NN_LOG_PATH, save_csv=True)
         
+    elif len(sys.argv) > 1 and sys.argv[1] == "--aggregate-seeds":
+        # 聚合多种子（示例：CIFAR-100）
+        # 可多次调用以覆盖不同任务/模型
+        print("运行多种子聚合模式...")
+        aggregate_seeds(task="cifar100", model_type="life_NN")
+        aggregate_seeds(task="cifar100", model_type="classic_NN")
     else:
         # 默认模式：单一实验分析，但包含CSV保存
         print("运行默认分析模式（单一实验 + CSV保存）...")

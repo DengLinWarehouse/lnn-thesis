@@ -162,7 +162,7 @@ def train(cfg: Dict) -> None:
         from pathlib import Path as _P
         explicit_resume_path = _P(explicit_resume_path)
         if not explicit_resume_path.is_absolute():
-            explicit_resume_path = _P(_ROOT) / explicit_resume_path
+            explicit_resume_path = _P(cfg["output_dir"]) / explicit_resume_path
     
     if training_mode == "train_from_scratch":
         print("=== TRAINING FROM SCRATCH MODE ===")
