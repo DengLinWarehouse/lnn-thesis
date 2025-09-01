@@ -1,5 +1,16 @@
 """
-Entry point to run Life Neural Network experiments from YAML configs.
+生命神经网络实验的入口脚本
+
+这个脚本是运行LNN实验的主入口，支持从 YAML 配置文件加载实验参数。
+
+主要功能：
+- 解析命令行参数和YAML配置文件
+- 设置随机种子确保实验可重复
+- 根据数据集类型调用相应的训练器
+- 支持多种训练模式（从头训练、恢复训练）
+
+使用示例：
+    python life_NN/run_experiment.py --config life_NN/configs/cifar100.yaml --mode train_from_scratch
 """
 from __future__ import annotations
 
@@ -9,54 +20,82 @@ from typing import Dict
 import os
 import sys
 
-# Ensure project root is on sys.path
-_HERE = os.path.dirname(os.path.abspath(__file__))
-_ROOT = os.path.dirname(_HERE)
+# 确保项目根目录在Python路径中，以便导入其他模块
+_HERE = os.path.dirname(os.path.abspath(__file__))  # 当前文件所在目录
+_ROOT = os.path.dirname(_HERE)                      # 项目根目录
 if _ROOT not in sys.path:
-    sys.path.insert(0, _ROOT)
+    sys.path.insert(0, _ROOT)  # 将根目录添加到Python路径的最前面
 
 from common.config import load_config, set_global_seed, ensure_dir, validate_config
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description="Life Neural Network Experiment Runner")
-    ap.add_argument("--config", type=str, required=True, help="Path to YAML configuration file")
+    """
+    主函数：解析命令行参数并启动相应的训练器
+    
+    步骤：
+    1. 解析命令行参数
+    2. 加载和验证YAML配置文件
+    3. 处理训练模式和恢复路径的优先级
+    4. 创建输出目录
+    5. 遍历随机种子列表，为每个种子运行实验
+    6. 根据数据集类型调用相应的训练器
+    """
+    # 创建命令行参数解析器
+    ap = argparse.ArgumentParser(description="生命神经网络实验运行器")
+    # 必需参数：配置文件路径
+    ap.add_argument("--config", type=str, required=True, help="YAML配置文件路径")
+    # 可选参数：训练模式（会覆盖YAML中的设置）
     ap.add_argument("--mode", type=str, choices=["train_from_scratch", "resume_training"], 
-                    default=None, help="Training mode: train_from_scratch or resume_training (overrides YAML train.run_mode)")
-    ap.add_argument("--resume_from", type=str, default=None, help="Optional explicit checkpoint path to resume from (overrides latest.pth)")
+                    default=None, help="训练模式：train_from_scratch(从头训练) 或 resume_training(恢复训练)")
+    # 可选参数：指定恢复的检查点路径
+    ap.add_argument("--resume_from", type=str, default=None, help="指定要恢复的检查点路径（覆盖latest.pth）")
+    # 解析命令行参数
     args = ap.parse_args()
+    # 加载和验证YAML配置文件
     cfg = load_config(args.config)
-    validate_config(cfg)
-    # 训练模式优先级：命令行 --mode > YAML train.run_mode > 默认 resume_training
+    validate_config(cfg)  # 检查配置文件的基本格式和必需字段
+    # 处理训练模式的优先级：命令行 --mode > YAML train.run_mode > 默认 resume_training
     run_mode_yaml = str(cfg.get("train", {}).get("run_mode", "resume_training"))
     cfg["training_mode"] = args.mode if args.mode else run_mode_yaml
+    
+    # 如果指定了恢复检查点路径，将其写入配置
     if args.resume_from:
-        # 命令行优先级高于 YAML；写入 cfg.train.resume_from，训练器会优先使用该路径
+        # 命令行参数优先级高于YAML配置，训练器会优先使用这个路径
         cfg.setdefault("train", {})["resume_from"] = args.resume_from
+    # 确保输出目录存在
     ensure_dir(cfg["output_dir"])
+    
+    # 遍历随机种子列表，为每个种子运行一次实验
     for seed in cfg.get("seed_list", [0]):
-        # 为当前运行记录并设置随机种子，便于数据划分等过程可复现
+        # 为当前运行设置随机种子，确保数据划分等过程可重复
         seed_int = int(seed)
-        set_global_seed(seed_int)
-        cfg["current_seed"] = seed_int
+        set_global_seed(seed_int)  # 设置全局随机种子
+        cfg["current_seed"] = seed_int  # 将当前种子保存到配置中
+        # 根据数据集类型调用相应的训练器
         task = cfg["dataset"]["name"].lower()
+        
         if task == "cifar100":
+            # CIFAR-100图像分类任务
             from life_NN.trainers.cifar100 import train as train_cifar
-
             train_cifar(cfg)
+            
         elif task == "ptb":
+            # Penn Treebank语言模型任务
             from life_NN.trainers.ptb import train as train_ptb
-
             train_ptb(cfg)
+            
         elif task == "creditcardfraud":
+            # 信用卡欺诈检测任务
             from life_NN.trainers.credit import train as train_credit
-
-            # In real use, detect feature_dim from dataset
+            # 在实际使用中，应从数据集自动检测特征维度
             train_credit(cfg, feature_dim=30)
+            
         else:
-            raise ValueError(f"Unknown dataset: {task}")
+            raise ValueError(f"未知的数据集: {task}")
 
 
+# 如果直接运行这个脚本，就调用主函数
 if __name__ == "__main__":
     main()
 

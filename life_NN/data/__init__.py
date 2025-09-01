@@ -1,3 +1,9 @@
-"""Data loaders for Life Neural Network experiments."""
+"""
+生命神经网络实验的数据加载器
+
+这个模块包含了各种数据集的加载和预处理函数：
+- cifar.py: CIFAR-100图像分类数据集的加载器
+- 支持数据增强、标准化等预处理操作
+"""
 
 

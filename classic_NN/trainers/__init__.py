@@ -1,3 +1,12 @@
-"""Trainers for Baseline experiments."""
+"""
+经典神经网络实验的训练器
+
+这个模块包含了基线实验的训练脚本：
+- cifar100.py: CIFAR-100图像分类任务的训练器
+- ptb.py: Penn Treebank语言模型任务的训练器
+- credit.py: 信用卡欺诈检测任务的训练器
+
+每个训练器都使用标准的训练流程，与LNN训练器保持相同的超参数和训练策略。
+"""
 
 

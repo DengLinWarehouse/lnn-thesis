@@ -97,20 +97,25 @@ train:
 # ===================================================================
 model:
   # 主干网络：LSTM用于序列建模
-  # 配置：embedding-256, hidden-650, num_layers-2
-  # 作用：捕获语言的时序依赖关系
-  # 优化：可尝试更深的LSTM（3-4层）或更大隐状态（1024）
   backbone: lstm_small
+  
+  # LSTM模型大小参数 - 可以直接在这里修改模型大小
+  lstm_params:
+    # 词嵌入维度 (embedding dimension)
+    # 小模型: 128, 中等模型: 256, 大模型: 512
+    emb_dim: 256
+    
+    # LSTM隐藏层维度 (hidden dimension)  
+    # 小模型: 256, 中等模型: 650, 大模型: 1024
+    hidden_dim: 650
+    
+    # LSTM层数 (number of layers)
+    # 小模型: 1, 中等模型: 2, 大模型: 3-4
+    num_layers: 2
   
   # 分类头：语言模型的输出层设计
   head:
-    # 类型：生命线性层，用于词汇投影
-    # 作用：将LSTM隐状态映射到词汇表概率
-    # 注意：语言模型通常只在输出层使用LNN
     type: LifeLinear
-  
-  # 设计说明：RNN架构的LNN应用策略
-  notes: "对 RNN 中的中间全连接映射使用 LifeLinear；embedding/projection 默认不压缩。"
 
 # ===================================================================
 # LNN配置 - 语言模型特化参数

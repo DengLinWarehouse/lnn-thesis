@@ -23,6 +23,7 @@ from common.metrics import binary_cls_metrics, binary_roc_auc, binary_pr_auc
 from common.config import get_device
 
 
+
 class LifeMLP(nn.Module):
     """简化版 LNN 头：按层宽列表堆叠 LifeLinear 与 ReLU，最后一层静态。"""
     def __init__(self, layers: List[int], last_layer_static: bool = True) -> None:
@@ -120,6 +121,28 @@ def _load_credit_dataset(cfg: Dict) -> Tuple[torch.utils.data.DataLoader, torch.
 
 def train(cfg: Dict, feature_dim: int | None = None) -> None:
     device = get_device()
+    
+    # 设置日志目录并备份现有日志（如果是从头训练）
+    log_dir = Path(cfg["output_dir"]) / "logs"
+    log_dir.mkdir(parents=True, exist_ok=True)
+    
+    training_mode = cfg.get("training_mode", "resume_training")
+    if training_mode == "train_from_scratch":
+        print("=== TRAINING FROM SCRATCH MODE ===")
+        if log_dir.exists():
+            log_files = []
+            for pattern in ["*.json", "*.csv", "*.log", "*.txt"]:
+                for file_path in log_dir.glob(pattern):
+                    if not file_path.name.startswith("backup"):
+                        log_files.append(file_path)
+            if log_files:
+                import shutil
+                backup_dir = log_dir / f"backup_{int(torch.randn(1).item() * 1000000)}"
+                backup_dir.mkdir(exist_ok=True)
+                for log_file in log_files:
+                    shutil.move(str(log_file), str(backup_dir / log_file.name))
+                print(f"Existing logs backed up to: {backup_dir}")
+    
     # 数据加载（若外部未传 feature_dim，则自动从 CSV 推断）
     dl_train, dl_val, dl_test, inferred_dim = _load_credit_dataset(cfg)
     feature_dim = int(feature_dim or inferred_dim)

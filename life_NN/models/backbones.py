@@ -63,6 +63,6 @@ class LstmSmall(nn.Module):
         # x: [batch, seq]
         emb = self.encoder(x)
         out, _ = self.lstm(emb)
-        return out[:, -1, :]  # use last step hidden as features
+        return out  # return all timesteps for language modeling: [batch, seq, hidden]
 
 

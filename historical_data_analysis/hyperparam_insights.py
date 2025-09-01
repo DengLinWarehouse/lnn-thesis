@@ -1,14 +1,24 @@
 """
-Hyperparameter insights from historical experiments.
+历史实验超参数洞察分析工具
 
-Functions:
-- Load cleaned or raw CSVs
-- Deduplicate (ignore 'timestamp') and standardize numerics
-- Provide correlations, grouped summaries by key hyperparameters
-- Grid-wise top-K configurations and recommended ranges
-- Optional output: Markdown summaries and CSVs in the same folder
+这个脚本从历史实验数据中提取超参数优化的洞察，帮助研究人员理解不同超参数对模型性能的影响。
 
-Usage examples:
+主要功能：
+- 加载已清理或原始的CSV数据
+- 去重和数值标准化处理
+- 提供超参数与性能指标的相关性分析
+- 按关键超参数分组的性能摘要
+- 网格搜索式的Top-K配置推荐
+- 超参数取值范围建议
+- 可选输出：Markdown摘要和CSV文件
+
+核心分析能力：
+1. 超参数敏感性分析：识别对性能影响最大的超参数
+2. 最优配置挖掘：从历史实验中找出表现最好的参数组合
+3. 参数范围推荐：基于统计分析给出合理的搜索范围
+4. 交互效应分析：发现超参数之间的相互作用
+
+使用示例：
   python historical_data_analysis/hyperparam_insights.py --model-type life_NN --task cifar100
   python historical_data_analysis/hyperparam_insights.py --all
 """

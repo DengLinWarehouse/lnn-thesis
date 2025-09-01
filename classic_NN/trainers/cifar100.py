@@ -17,6 +17,7 @@ import json # Import json
 from common.config import get_device
 from common.metrics import classification_topk
 from common.profiler import step_timer
+
 from classic_NN.data.cifar import make_cifar100_loaders
 from classic_NN.models.backbones import CnnSmall
 from classic_NN.models.heads import MLP
@@ -141,7 +142,8 @@ def train(cfg: Dict) -> None:
     if training_mode == "train_from_scratch":
         print("=== TRAINING FROM SCRATCH MODE ===")
         print("Ignoring any existing checkpoints and starting fresh training.")
-        # Optionally backup existing checkpoints
+        
+        # Backup existing checkpoints
         if latest_checkpoint_path.exists():
             backup_dir = checkpoint_dir / f"backup_{int(torch.randn(1).item() * 1000000)}"
             backup_dir.mkdir(exist_ok=True)
@@ -150,6 +152,21 @@ def train(cfg: Dict) -> None:
                 if ckpt_file.name != "backup":
                     shutil.move(str(ckpt_file), str(backup_dir / ckpt_file.name))
             print(f"Existing checkpoints backed up to: {backup_dir}")
+        
+        # Backup existing training logs (same style as checkpoints)
+        if log_dir.exists():
+            log_files = []
+            for pattern in ["*.json", "*.csv", "*.log", "*.txt"]:
+                for file_path in log_dir.glob(pattern):
+                    if not file_path.name.startswith("backup"):
+                        log_files.append(file_path)
+            if log_files:
+                backup_dir = log_dir / f"backup_{int(torch.randn(1).item() * 1000000)}"
+                backup_dir.mkdir(exist_ok=True)
+                for log_file in log_files:
+                    shutil.move(str(log_file), str(backup_dir / log_file.name))
+                print(f"Existing logs backed up to: {backup_dir}")
+        
         start_epoch = 0
         best_val_top1 = 0.0
         

@@ -1,3 +1,11 @@
-"""Models for Baseline experiments."""
+"""
+经典神经网络模型定义
+
+这个模块包含了基线实验使用的标准神经网络模型：
+- backbones.py: 各种骨干网络架构（CNN、LSTM、MLP等）
+- heads.py: 分类头和其他任务特定的输出层
+
+所有模型都使用标准的PyTorch层，与LNN模型保持相同的架构设计。
+"""
 
 

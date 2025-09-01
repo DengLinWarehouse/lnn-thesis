@@ -1,4 +1,21 @@
 
+"""
+生命神经网络结构手术工具
+
+这个模块提供了LNN结构重建（"手术"）所需的核心工具函数：
+- 优化器状态的捕获和迁移
+- 神经元删除和添加的具体实现
+- 层间连接关系的维护
+
+主要功能：
+1. 优化器状态管理：在结构变化前后保持训练的连续性
+2. 神经元手术：安全地删除死亡神经元，添加新神经元
+3. 权重迁移：确保结构变化后网络功能的连续性
+4. 层间关系维护：处理多层网络中的连接依赖
+
+这些工具确保了LNN在动态调整结构时不会破坏已学到的知识。
+"""
+
 from __future__ import annotations
 from typing import Dict, List, Optional, Tuple
 import torch
@@ -9,11 +26,27 @@ import torch.nn as nn
 from life_NN.models.life_layers import LifeLinear, LifeSequential
 
 def find_next_linear_indices(model: nn.Module) -> Dict[int, Optional[int]]:
+    """
+    为每个LifeLinear层找到其下一个LifeLinear层的索引
+    
+    在多层网络中，当一个层的神经元发生变化时，需要同步调整下一层的输入维度。
+    这个函数建立层间的连接关系映射。
+    
+    参数:
+        model: 包含layers属性的模型（如LifeSequential）
+    
+    返回:
+        字典，键为层索引，值为下一个LifeLinear层的索引（没有则为None）
+    """
     mapping: Dict[int, Optional[int]] = {}
+    # 获取模型的层列表
     layers = getattr(model, "layers", [])
+    
+    # 遍历每一层
     for i, m in enumerate(layers):
         if isinstance(m, LifeLinear):
             nxt = None
+            # 在后续层中找下一个LifeLinear层
             for j in range(i + 1, len(layers)):
                 if isinstance(layers[j], LifeLinear):
                     nxt = j
@@ -23,14 +56,28 @@ def find_next_linear_indices(model: nn.Module) -> Dict[int, Optional[int]]:
 
 
 def find_prev_linear_indices(model: nn.Module) -> Dict[int, Optional[int]]:
-    """为每个 LifeLinear 层找到其前一个 LifeLinear 层索引（忽略中间的非线性层）。"""
+    """
+    为每个LifeLinear层找到其前一个LifeLinear层的索引
+    
+    在多层网络中，当一个层的神经元发生变化时，需要同步调整上一层的输出维度。
+    这个函数建立反向的层间连接关系映射。
+    
+    参数:
+        model: 包含layers属性的模型（如LifeSequential）
+    
+    返回:
+        字典，键为层索引，值为前一个LifeLinear层的索引（没有则为None）
+    """
     mapping: Dict[int, Optional[int]] = {}
+    # 获取模型的层列表
     layers = getattr(model, "layers", [])
-    last_linear: Optional[int] = None
+    last_linear: Optional[int] = None  # 记录上一个LifeLinear层的索引
+    
+    # 遍历每一层
     for i, m in enumerate(layers):
         if isinstance(m, LifeLinear):
-            mapping[i] = last_linear
-            last_linear = i
+            mapping[i] = last_linear  # 当前层的前一层
+            last_linear = i           # 更新上一层的记录
     return mapping
 
 

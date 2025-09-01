@@ -23,6 +23,7 @@ from common.config import get_device
 from common.metrics import perplexity
 
 
+
 class LMHead(nn.Module):
     def __init__(self, hidden: int, vocab_size: int) -> None:
         super().__init__()
@@ -32,8 +33,27 @@ class LMHead(nn.Module):
         return self.proj(x)
 
 
-def build_model(vocab_size: int) -> nn.Module:
-    core = LstmSmall(vocab_size)
+def build_model(vocab_size: int, cfg: Dict) -> nn.Module:
+    """
+    构建PTB语言模型
+    
+    参数:
+        vocab_size: 词汇表大小
+        cfg: 配置字典，包含模型参数
+    
+    返回:
+        完整的语言模型
+    """
+    # 从配置文件读取LSTM参数，如果没有则使用默认值
+    lstm_params = cfg.get("model", {}).get("lstm_params", {})
+    emb_dim = int(lstm_params.get("emb_dim", 256))
+    hidden_dim = int(lstm_params.get("hidden_dim", 650))
+    num_layers = int(lstm_params.get("num_layers", 2))
+    
+    print(f"构建LSTM模型: emb_dim={emb_dim}, hidden_dim={hidden_dim}, num_layers={num_layers}")
+    
+    # 创建LSTM核心，传入配置参数
+    core = LstmSmall(vocab_size, emb=emb_dim, hidden=hidden_dim, num_layers=num_layers)
     # 中间可插入 LifeLinear 以示例（此处使用线性映射保持简洁）
     head = LMHead(core.hidden, vocab_size)
     model = nn.Sequential(core, head)
@@ -92,6 +112,27 @@ def _load_ptb_tokens(cfg: Dict) -> Tuple[List[int], List[int], List[int], int]:
 def train(cfg: Dict) -> None:
     device = get_device()
     bptt = int(cfg["dataset"].get("bptt", 70))
+    
+    # 设置日志目录并备份现有日志（如果是从头训练）
+    log_dir = Path(cfg["output_dir"]) / "logs"
+    log_dir.mkdir(parents=True, exist_ok=True)
+    
+    training_mode = cfg.get("training_mode", "resume_training")
+    if training_mode == "train_from_scratch":
+        print("=== TRAINING FROM SCRATCH MODE ===")
+        if log_dir.exists():
+            log_files = []
+            for pattern in ["*.json", "*.csv", "*.log", "*.txt"]:
+                for file_path in log_dir.glob(pattern):
+                    if not file_path.name.startswith("backup"):
+                        log_files.append(file_path)
+            if log_files:
+                import shutil
+                backup_dir = log_dir / f"backup_{int(torch.randn(1).item() * 1000000)}"
+                backup_dir.mkdir(exist_ok=True)
+                for log_file in log_files:
+                    shutil.move(str(log_file), str(backup_dir / log_file.name))
+                print(f"Existing logs backed up to: {backup_dir}")
 
     # 加载 PTB token 序列
     train_ids, valid_ids, test_ids, vocab_size = _load_ptb_tokens(cfg)
@@ -106,7 +147,7 @@ def train(cfg: Dict) -> None:
     dl_test = make_loader(test_ids, shuffle=False)
 
     # 模型与优化器
-    model = build_model(vocab_size).to(device)
+    model = build_model(vocab_size, cfg).to(device)
     opt = torch.optim.AdamW(model.parameters(), lr=float(cfg["train"]["optimizer"]["lr"]), weight_decay=float(cfg["train"]["optimizer"].get("weight_decay", 0.0)))
     from torch.amp import GradScaler, autocast
     amp_enabled = bool(cfg["train"].get("amp", True)) and (device.type == "cuda")

@@ -1,13 +1,21 @@
 """
-Clean and merge historical experiment CSVs.
+历史实验数据清理和合并工具
 
-Features:
-- Scan historical_data_analysis/ tree, load per-task CSVs for life_NN/classic_NN
-- Drop duplicates ignoring the 'timestamp' column (keep latest occurrence)
-- Best-effort numeric standardization for common numeric columns
-- Write cleaned CSVs next to originals and merged summaries per model/all
+这个脚本用于清理和合并历史实验的CSV数据文件，为后续的数据分析提供干净的数据集。
 
-Usage examples:
+主要功能：
+- 扫描historical_data_analysis/目录树，加载life_NN和classic_NN的各任务CSV文件
+- 去除重复记录（忽略timestamp列，保留最新的记录）
+- 对常见数值列进行最佳努力的数值标准化
+- 将清理后的CSV写入原文件旁边，并生成按模型/全部的合并摘要
+
+核心特性：
+1. 智能重复检测：基于实验参数而非时间戳
+2. 数据类型标准化：自动转换数值列的数据类型
+3. 灵活的输出选项：支持按模型类型、任务过滤
+4. 增量处理：可以处理新增的实验数据
+
+使用示例：
   python historical_data_analysis/clean_and_merge_history.py
   python historical_data_analysis/clean_and_merge_history.py --model-type life_NN --task cifar100
   python historical_data_analysis/clean_and_merge_history.py --outdir historical_data_analysis/cleaned
