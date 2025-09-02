@@ -51,12 +51,28 @@ class CnnSmall(nn.Module):
 
 
 class TabMLPBackbone(nn.Module):
-    def __init__(self, in_features: int, hidden: Tuple[int, int] = (128, 64)) -> None:
+    def __init__(self, in_features: int, hidden_dims: list[int] = None, dropout: float = 0.1) -> None:
         super().__init__()
-        self.net = nn.Sequential(
-            nn.Linear(in_features, hidden[0]), nn.ReLU(),
-            nn.Linear(hidden[0], hidden[1]), nn.ReLU(),
-        )
+        if hidden_dims is None:
+            hidden_dims = [128, 64]
+        
+        layers = []
+        prev_dim = in_features
+        
+        for hidden_dim in hidden_dims:
+            layers.extend([
+                nn.Linear(prev_dim, hidden_dim),
+                nn.ReLU(),
+                nn.Dropout(dropout)
+            ])
+            prev_dim = hidden_dim
+        
+        # 移除最后一个dropout层
+        if layers:
+            layers = layers[:-1]
+        
+        self.net = nn.Sequential(*layers)
+        self.out_features = hidden_dims[-1] if hidden_dims else in_features
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         return self.net(x)
@@ -70,8 +86,8 @@ class LstmSmall(nn.Module):
         self.hidden = hidden
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        emb = self.encoder(x)
-        out, _ = self.lstm(emb)
-        return out[:, -1, :]
-
-
+        # x shape: (batch_size, seq_len)
+        emb = self.encoder(x)  # (batch_size, seq_len, emb_dim)
+        out, _ = self.lstm(emb)  # (batch_size, seq_len, hidden_dim)
+        # 对于语言模型，返回所有时间步的输出
+        return out  # (batch_size, seq_len, hidden_dim)

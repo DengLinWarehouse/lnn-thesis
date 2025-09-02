@@ -191,9 +191,34 @@ def analyze_training_results(log_data, metadata, model_type):
     if not log_data:
         return {}
     
-    # 基本性能指标
-    epochs_with_val = [entry['epoch'] + 1 for entry in log_data if 'val_top1' in entry and entry['val_top1'] != -1.0]
-    val_accuracies = [entry['val_top1'] * 100 for entry in log_data if 'val_top1' in entry and entry['val_top1'] != -1.0]
+    # 基本性能指标 - 根据任务类型选择合适的验证指标
+    task = metadata.get('task', 'unknown')
+    
+    if task == 'cifar100':
+        # CIFAR-100使用Top-1准确率
+        val_metric_key = 'val_top1'
+        epochs_with_val = [entry['epoch'] + 1 for entry in log_data if val_metric_key in entry and entry[val_metric_key] != -1.0]
+        val_metrics = [entry[val_metric_key] * 100 for entry in log_data if val_metric_key in entry and entry[val_metric_key] != -1.0]
+        metric_name = 'accuracy'
+    elif task == 'ptb':
+        # PTB使用困惑度（越小越好）
+        val_metric_key = 'val_ppl'
+        epochs_with_val = [entry['epoch'] + 1 for entry in log_data if val_metric_key in entry and entry[val_metric_key] != -1.0]
+        val_metrics = [entry[val_metric_key] for entry in log_data if val_metric_key in entry and entry[val_metric_key] != -1.0]
+        metric_name = 'perplexity'
+    elif task == 'creditcardfraud':
+        # CreditCardFraud使用AUC
+        val_metric_key = 'val_auc'
+        epochs_with_val = [entry['epoch'] + 1 for entry in log_data if val_metric_key in entry and entry[val_metric_key] != -1.0]
+        val_metrics = [entry[val_metric_key] * 100 for entry in log_data if val_metric_key in entry and entry[val_metric_key] != -1.0]
+        metric_name = 'auc'
+    else:
+        # 默认尝试val_top1
+        val_metric_key = 'val_top1'
+        epochs_with_val = [entry['epoch'] + 1 for entry in log_data if val_metric_key in entry and entry[val_metric_key] != -1.0]
+        val_metrics = [entry[val_metric_key] * 100 for entry in log_data if val_metric_key in entry and entry[val_metric_key] != -1.0]
+        metric_name = 'accuracy'
+    
     losses = [entry['loss'] for entry in log_data]
     
     # 效率指标（若存在metrics）
@@ -201,21 +226,58 @@ def analyze_training_results(log_data, metadata, model_type):
     thr = [entry.get('metrics', {}).get('throughput_per_s') for entry in log_data if 'metrics' in entry and entry['metrics'].get('throughput_per_s') is not None]
     max_mem = [entry.get('metrics', {}).get('max_cuda_mem_bytes') for entry in log_data if 'metrics' in entry and entry['metrics'].get('max_cuda_mem_bytes') is not None]
 
-    results = {
-        'total_training_steps': len(log_data),
-        'total_epochs_with_validation': len(epochs_with_val),
-        'final_val_accuracy': val_accuracies[-1] if val_accuracies else 0,
-        'best_val_accuracy': max(val_accuracies) if val_accuracies else 0,
-        'avg_val_accuracy': np.mean(val_accuracies) if val_accuracies else 0,
-        'final_loss': losses[-1] if losses else 0,
-        'min_loss': min(losses) if losses else 0,
-        'avg_loss': np.mean(losses) if losses else 0,
-        # 效率指标聚合
-        'avg_step_time_ms': float(np.mean(step_ms)) if step_ms else '',
-        'p95_step_time_ms': float(np.percentile(step_ms, 95)) if step_ms else '',
-        'avg_throughput_per_s': float(np.mean(thr)) if thr else '',
-        'max_cuda_mem_bytes_peak': int(np.max(max_mem)) if max_mem else '',
-    }
+    # 根据任务类型调整结果字段名称
+    if task == 'ptb':
+        # PTB任务：困惑度越小越好
+        results = {
+            'total_training_steps': len(log_data),
+            'total_epochs_with_validation': len(epochs_with_val),
+            'final_val_perplexity': val_metrics[-1] if val_metrics else 0,
+            'best_val_perplexity': min(val_metrics) if val_metrics else 0,  # 困惑度越小越好
+            'avg_val_perplexity': np.mean(val_metrics) if val_metrics else 0,
+            'final_loss': losses[-1] if losses else 0,
+            'min_loss': min(losses) if losses else 0,
+            'avg_loss': np.mean(losses) if losses else 0,
+            # 效率指标聚合
+            'avg_step_time_ms': float(np.mean(step_ms)) if step_ms else '',
+            'p95_step_time_ms': float(np.percentile(step_ms, 95)) if step_ms else '',
+            'avg_throughput_per_s': float(np.mean(thr)) if thr else '',
+            'max_cuda_mem_bytes_peak': int(np.max(max_mem)) if max_mem else '',
+        }
+    elif task == 'creditcardfraud':
+        # CreditCardFraud任务：AUC越大越好
+        results = {
+            'total_training_steps': len(log_data),
+            'total_epochs_with_validation': len(epochs_with_val),
+            'final_val_auc': val_metrics[-1] if val_metrics else 0,
+            'best_val_auc': max(val_metrics) if val_metrics else 0,
+            'avg_val_auc': np.mean(val_metrics) if val_metrics else 0,
+            'final_loss': losses[-1] if losses else 0,
+            'min_loss': min(losses) if losses else 0,
+            'avg_loss': np.mean(losses) if losses else 0,
+            # 效率指标聚合
+            'avg_step_time_ms': float(np.mean(step_ms)) if step_ms else '',
+            'p95_step_time_ms': float(np.percentile(step_ms, 95)) if step_ms else '',
+            'avg_throughput_per_s': float(np.mean(thr)) if thr else '',
+            'max_cuda_mem_bytes_peak': int(np.max(max_mem)) if max_mem else '',
+        }
+    else:
+        # CIFAR-100和其他任务：准确率越大越好
+        results = {
+            'total_training_steps': len(log_data),
+            'total_epochs_with_validation': len(epochs_with_val),
+            'final_val_accuracy': val_metrics[-1] if val_metrics else 0,
+            'best_val_accuracy': max(val_metrics) if val_metrics else 0,
+            'avg_val_accuracy': np.mean(val_metrics) if val_metrics else 0,
+            'final_loss': losses[-1] if losses else 0,
+            'min_loss': min(losses) if losses else 0,
+            'avg_loss': np.mean(losses) if losses else 0,
+            # 效率指标聚合
+            'avg_step_time_ms': float(np.mean(step_ms)) if step_ms else '',
+            'p95_step_time_ms': float(np.percentile(step_ms, 95)) if step_ms else '',
+            'avg_throughput_per_s': float(np.mean(thr)) if thr else '',
+            'max_cuda_mem_bytes_peak': int(np.max(max_mem)) if max_mem else '',
+        }
     
     # LNN特有分析
     if model_type == "life_NN":
@@ -315,19 +377,34 @@ def save_to_historical_csv(metadata, results, model_type):
             # 读失败则按无表头处理
             file_exists = False
     
-    # 定义CSV列顺序
+    # 定义CSV列顺序 - 根据任务类型调整
     base_columns = [
         'timestamp', 'experiment_name', 'model_type', 'task', 'log_path',
         'seed',
         # 配置参数
         'epochs', 'batch_size', 'learning_rate', 'weight_decay', 'optimizer', 'scheduler', 'amp_enabled',
         'backbone', 'head_type', 'model_layers', 'dataset_name', 'num_classes',
-        # 训练结果
-        'total_training_steps', 'total_epochs_with_validation', 'final_val_accuracy', 'best_val_accuracy', 
-        'avg_val_accuracy', 'final_loss', 'min_loss', 'avg_loss',
+        # 训练结果 - 基础指标
+        'total_training_steps', 'total_epochs_with_validation', 'final_loss', 'min_loss', 'avg_loss',
         # 效率指标
         'avg_step_time_ms', 'p95_step_time_ms', 'avg_throughput_per_s', 'max_cuda_mem_bytes_peak',
     ]
+    
+    # 根据任务类型添加特定的验证指标列
+    task = metadata.get('task', 'unknown')
+    if task == 'ptb':
+        # PTB任务的困惑度指标
+        task_specific_columns = ['final_val_perplexity', 'best_val_perplexity', 'avg_val_perplexity']
+    elif task == 'creditcardfraud':
+        # CreditCardFraud任务的AUC指标
+        task_specific_columns = ['final_val_auc', 'best_val_auc', 'avg_val_auc']
+    else:
+        # CIFAR-100和其他任务的准确率指标
+        task_specific_columns = ['final_val_accuracy', 'best_val_accuracy', 'avg_val_accuracy']
+    
+    # 在基础列中插入任务特定列（在final_loss之前）
+    insert_index = base_columns.index('final_loss')
+    base_columns = base_columns[:insert_index] + task_specific_columns + base_columns[insert_index:]
     
     # LNN特有列
     lnn_columns = [

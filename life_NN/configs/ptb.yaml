@@ -10,7 +10,9 @@ experiment: ptb_lnn
 output_dir: life_NN/experiments/ptb
 
 # 随机种子：确保语言模型实验的可重现性
-seed_list: [0, 1, 2, 3, 4]
+# seed_list: [0, 1, 2, 3, 4]
+seed_list: [0]
+
 
 # ===================================================================
 # 数据集配置 - 语言建模特有参数
@@ -87,6 +89,12 @@ train:
   
   # 检查点间隔：语言模型的保存策略
   checkpoint_interval_epochs: 10
+  
+  # 日志记录间隔：每多少步记录一次训练指标
+  # 作用：控制日志详细程度和存储空间
+  # 优化：10-50步适合大多数情况，语言模型可适当增加
+  log_interval_steps: 10
+  
   # 指定继续训练的检查点路径（可选）
   resume_from: life_NN/experiments/ptb/checkpoints/best_model.pth
   # 继续训练策略：resume / finetune

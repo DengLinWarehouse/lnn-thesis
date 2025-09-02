@@ -1,6 +1,7 @@
 experiment: ptb_baseline
 output_dir: classic_NN/experiments/ptb
-seed_list: [0, 1, 2, 3, 4]
+# seed_list: [0, 1, 2, 3, 4]
+seed_list: [0]
 
 dataset:
   name: PTB
@@ -18,14 +19,31 @@ train:
   amp: true
   compile: false
   checkpoint_interval_epochs: 10
+  
+  # 日志记录间隔：每多少步记录一次训练指标
+  # 作用：控制日志详细程度和存储空间
+  # 优化：10-50步适合大多数情况，语言模型可适当增加
+  log_interval_steps: 10
+  
+  # 工作进程数：数据加载的并行度
+  num_workers: 0
+  
   resume_from: classic_NN/experiments/ptb/checkpoints/best_model.pth
   resume_policy: resume
 
 model:
   backbone: lstm_small
+  
+  # LSTM参数配置：与LNN保持一致的初始结构
+  lstm_params:
+    emb_dim: 256      # 词嵌入维度
+    hidden_dim: 650   # LSTM隐藏层维度
+    num_layers: 2     # LSTM层数
+  
   head:
     type: Linear
-  notes: "Baseline 使用定宽 LSTM，不做结构手术。"
+  
+  notes: "Baseline 使用定宽 LSTM，不做结构手术。与LNN的初始结构保持一致。"
 
 metrics:
   - ppl

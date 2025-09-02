@@ -5,14 +5,19 @@
 - 使用 `TabMLPBackbone` + LNN 头 `LifeMLP`（最后一层静态保护）。
 - 从 CSV 读取数据，支持自动特征选择与标准化，分层划分 train/val/test。
 - 按配置支持混合精度、Cosine 调度、类权重、效率与性能指标（AUC/PR-AUC/F1/Recall/Precision）。
+- 支持完整的检查点保存、恢复和训练日志记录功能。
 """
 from __future__ import annotations
 
 from typing import Dict, Tuple, List
+import time
+import os
+import json
 
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
+from torch.optim.lr_scheduler import CosineAnnealingLR, _LRScheduler
 import pandas as pd
 import numpy as np
 from pathlib import Path
@@ -21,6 +26,7 @@ from life_NN.models.backbones import TabMLPBackbone
 from life_NN.models.life_layers import LifeSequential, LifeLinear
 from common.metrics import binary_cls_metrics, binary_roc_auc, binary_pr_auc
 from common.config import get_device
+from common.profiler import step_timer
 
 
 
@@ -122,13 +128,48 @@ def _load_credit_dataset(cfg: Dict) -> Tuple[torch.utils.data.DataLoader, torch.
 def train(cfg: Dict, feature_dim: int | None = None) -> None:
     device = get_device()
     
-    # 设置日志目录并备份现有日志（如果是从头训练）
+    # 初始化检查点和日志目录
+    checkpoint_dir = Path(cfg["output_dir"]) / "checkpoints"
+    checkpoint_dir.mkdir(parents=True, exist_ok=True)
     log_dir = Path(cfg["output_dir"]) / "logs"
     log_dir.mkdir(parents=True, exist_ok=True)
     
+    # 初始化训练状态
+    best_val_auc = 0.0
+    start_epoch = 0
+    
+    # 设置日志记录
+    log_path = log_dir / f"training_data_{cfg.get('current_seed', cfg.get('seed_list', [0])[0])}.json"
+    log_data = []
+    log_interval_steps = cfg["train"].get("log_interval_steps", 10)
+    
+    # 处理训练模式
     training_mode = cfg.get("training_mode", "resume_training")
+    latest_checkpoint_path = checkpoint_dir / "latest.pth"
+    explicit_resume_path = cfg.get("train", {}).get("resume_from", None)
+    resume_policy = str(cfg.get("train", {}).get("resume_policy", "resume")).lower()
+    
+    if explicit_resume_path:
+        from pathlib import Path as _P
+        explicit_resume_path = _P(explicit_resume_path)
+        if not explicit_resume_path.is_absolute():
+            explicit_resume_path = _P(cfg["output_dir"]) / explicit_resume_path
+    
     if training_mode == "train_from_scratch":
         print("=== TRAINING FROM SCRATCH MODE ===")
+        print("Ignoring any existing checkpoints and starting fresh training.")
+        
+        # 备份现有检查点
+        if latest_checkpoint_path.exists():
+            backup_dir = checkpoint_dir / f"backup_{int(torch.randn(1).item() * 1000000)}"
+            backup_dir.mkdir(exist_ok=True)
+            import shutil
+            for ckpt_file in checkpoint_dir.glob("*.pth"):
+                if ckpt_file.name != "backup":
+                    shutil.move(str(ckpt_file), str(backup_dir / ckpt_file.name))
+            print(f"Existing checkpoints backed up to: {backup_dir}")
+        
+        # 备份现有日志
         if log_dir.exists():
             log_files = []
             for pattern in ["*.json", "*.csv", "*.log", "*.txt"]:
@@ -142,6 +183,46 @@ def train(cfg: Dict, feature_dim: int | None = None) -> None:
                 for log_file in log_files:
                     shutil.move(str(log_file), str(backup_dir / log_file.name))
                 print(f"Existing logs backed up to: {backup_dir}")
+        
+        start_epoch = 0
+        best_val_auc = 0.0
+        
+    elif training_mode == "resume_training":
+        print("=== RESUME TRAINING MODE ===")
+        resume_path = explicit_resume_path if explicit_resume_path else latest_checkpoint_path
+        if resume_path.exists():
+            try:
+                print(f"[Resume] loading checkpoint from: {resume_path}")
+                checkpoint = torch.load(resume_path, map_location=device, weights_only=False)
+                if resume_policy == "finetune":
+                    # 仅加载权重，从 epoch 0 重新训练
+                    if isinstance(checkpoint, dict) and "model_state_dict" in checkpoint:
+                        msd = checkpoint["model_state_dict"]
+                    else:
+                        msd = checkpoint
+                    start_epoch = 0
+                    best_val_auc = 0.0
+                    print("Finetune mode: loaded weights only; starting from epoch 0")
+                else:
+                    # resume：尽可能加载所有状态
+                    if isinstance(checkpoint, dict) and "model_state_dict" in checkpoint:
+                        start_epoch = checkpoint.get("epoch", -1) + 1
+                        best_val_auc = checkpoint.get("best_val_auc", 0.0)
+                        print(f"Successfully resumed from epoch {checkpoint.get('epoch', -1)}, best_val_auc: {best_val_auc:.4f}")
+                    else:
+                        # 仅权重可用，退化为 finetune
+                        start_epoch = 0
+                        best_val_auc = 0.0
+                        print("Provided checkpoint is weights-only; falling back to finetune from epoch 0")
+            except Exception as e:
+                print(f"Error loading checkpoint: {e}")
+                print("Starting training from scratch...")
+                start_epoch = 0
+                best_val_auc = 0.0
+        else:
+            print("No checkpoint found. Starting training from scratch...")
+            start_epoch = 0
+            best_val_auc = 0.0
     
     # 数据加载（若外部未传 feature_dim，则自动从 CSV 推断）
     dl_train, dl_val, dl_test, inferred_dim = _load_credit_dataset(cfg)
@@ -149,6 +230,60 @@ def train(cfg: Dict, feature_dim: int | None = None) -> None:
 
     model = build_model(feature_dim, cfg).to(device)
     opt = torch.optim.AdamW(model.parameters(), lr=float(cfg["train"]["optimizer"]["lr"]), weight_decay=float(cfg["train"]["optimizer"].get("weight_decay", 0.0)))
+    
+    # 学习率调度器设置
+    sched: _LRScheduler | None = None
+    if str(cfg["train"].get("scheduler", {}).get("name", "none")).lower() == "cosine":
+        total_epochs = int(cfg["train"]["epochs"])
+        warmup_epochs = int(cfg["train"].get("scheduler", {}).get("warmup_epochs", 0))
+        base_scheduler = CosineAnnealingLR(opt, T_max=max(1, total_epochs - warmup_epochs))
+        
+        if warmup_epochs > 0:
+            class _WarmupThenScheduler(_LRScheduler):
+                """先线性 warmup，再委托给 base_scheduler。"""
+                def __init__(self, optimizer: torch.optim.Optimizer, warmup_epochs: int, base: _LRScheduler):
+                    self._warmup_epochs = int(warmup_epochs)
+                    self._base = base
+                    super().__init__(optimizer)
+
+                def get_lr(self):
+                    if self.last_epoch < self._warmup_epochs:
+                        scale = float(self.last_epoch + 1) / float(self._warmup_epochs)
+                        return [base_lr * scale for base_lr in self.base_lrs]
+                    self._base.last_epoch = self.last_epoch - self._warmup_epochs
+                    return self._base.get_last_lr()
+
+                def step(self, epoch=None):
+                    super().step(epoch)
+                    if self.last_epoch >= self._warmup_epochs:
+                        self._base.step(epoch=None)
+
+            sched = _WarmupThenScheduler(opt, warmup_epochs=warmup_epochs, base=base_scheduler)
+        else:
+            sched = base_scheduler
+    
+    # 加载检查点状态（如果需要）
+    if training_mode == "resume_training" and (explicit_resume_path or latest_checkpoint_path.exists()):
+        resume_path = explicit_resume_path if explicit_resume_path else latest_checkpoint_path
+        if resume_path.exists() and resume_policy == "resume":
+            try:
+                checkpoint = torch.load(resume_path, map_location=device, weights_only=False)
+                if isinstance(checkpoint, dict) and "model_state_dict" in checkpoint:
+                    model.load_state_dict(checkpoint["model_state_dict"], strict=False)
+                    try:
+                        opt.load_state_dict(checkpoint["optimizer_state_dict"])
+                    except Exception as e:
+                        print(f"Warning: Could not load optimizer state: {e}")
+                    if sched and checkpoint.get("scheduler_state_dict"):
+                        try:
+                            sched.load_state_dict(checkpoint["scheduler_state_dict"])
+                        except Exception as e:
+                            print(f"Warning: Could not load scheduler state: {e}")
+                else:
+                    model.load_state_dict(checkpoint, strict=False)
+            except Exception as e:
+                print(f"Error loading checkpoint states: {e}")
+    
     from torch.amp import GradScaler, autocast
     amp_enabled = bool(cfg["train"].get("amp", True)) and (device.type == "cuda")
     scaler = GradScaler(device.type, enabled=amp_enabled)
@@ -180,30 +315,97 @@ def train(cfg: Dict, feature_dim: int | None = None) -> None:
         m["pr_auc"] = binary_pr_auc(logits_cat, targets_cat)
         return m
 
-    best_auc = 0.0
-    for epoch in range(int(cfg["train"]["epochs"])):
+    # 训练循环
+    steps_per_epoch = len(dl_train)
+    best_auc = best_val_auc
+    for epoch in range(start_epoch, int(cfg["train"]["epochs"])):
         model.train()
-        for xb, yb in dl_train:
+        for it, (xb, yb) in enumerate(dl_train):
             xb = xb.to(device)
             yb = yb.to(device)
-            with autocast(device.type, enabled=scaler.is_enabled()):
+            
+            with step_timer() as stats, autocast(device.type, enabled=scaler.is_enabled()):
                 logits = model(xb).view(-1)
                 # 带权 BCE
                 w = torch.where(yb > 0.5, weights[1], weights[0])
                 loss = F.binary_cross_entropy_with_logits(logits, yb, weight=w)
+            
             scaler.scale(loss).backward()
             scaler.step(opt)
             scaler.update()
             opt.zero_grad(set_to_none=True)
+            
+            # 记录训练日志
+            global_step = epoch * steps_per_epoch + it + 1
+            if global_step % log_interval_steps == 0:
+                log_entry = {
+                    "epoch": epoch,
+                    "global_step": global_step,
+                    "loss": loss.item(),
+                    "val_auc": -1.0,  # 占位符，在epoch结束时更新
+                    "metrics": {
+                        "step_time_ms": stats.ms,
+                        "throughput_per_s": (xb.size(0) / (stats.ms / 1000.0 + 1e-12)),
+                        "max_cuda_mem_bytes": int(stats.max_cuda_mem),
+                    },
+                    "lnn_stats": {},  # 收集LNN统计信息
+                }
+                # 收集LNN特定统计信息
+                if isinstance(model[1], LifeSequential):
+                    lnn_stats = {}
+                    for idx, layer in enumerate(model[1].net.layers):
+                        if isinstance(layer, LifeLinear):
+                            lnn_stats[f"fc{idx//2 + 1}_out_features"] = layer.out_features
+                            lnn_stats[f"fc{idx//2 + 1}_life_mean"] = layer.life.mean().item()
+                            lnn_stats[f"fc{idx//2 + 1}_life_std"] = layer.life.std().item()
+                    log_entry["lnn_stats"] = lnn_stats
+                log_data.append(log_entry)
 
+        # 学习率调度
+        if sched is not None:
+            sched.step()
+
+        # 验证评估
         metrics_val = evaluate(dl_val)
         print(f"epoch={epoch+1} val_auc={metrics_val['auc']:.4f} pr_auc={metrics_val['pr_auc']:.4f} f1={metrics_val['f1']:.4f} recall={metrics_val['recall']:.4f}")
+        
+        # 更新当前epoch的所有日志条目的验证AUC
+        for entry in log_data:
+            if entry["epoch"] == epoch:
+                entry["val_auc"] = metrics_val['auc']
+        
+        # 保存日志
+        with open(log_path, "w", encoding="utf-8") as f:
+            json.dump(log_data, f, indent=4)
+
+        # 检查点保存逻辑
+        checkpoint_interval = cfg["train"].get("checkpoint_interval_epochs", 10)
+        if (epoch + 1) % checkpoint_interval == 0:
+            checkpoint_path = checkpoint_dir / f"epoch_{epoch+1:03d}.pth"
+            torch.save({
+                "epoch": epoch,
+                "model_state_dict": model.state_dict(),
+                "optimizer_state_dict": opt.state_dict(),
+                "scheduler_state_dict": sched.state_dict() if sched else None,
+                "val_auc": metrics_val['auc'],
+                "best_val_auc": best_auc,
+            }, checkpoint_path)
+            
+            # 更新latest.pth链接
+            (checkpoint_dir / "latest.pth").unlink(missing_ok=True)
+            try:
+                os.link(checkpoint_path, checkpoint_dir / "latest.pth")
+            except Exception:
+                import shutil
+                shutil.copy2(checkpoint_path, checkpoint_dir / "latest.pth")
+
+        # 保存最佳模型
         if metrics_val["auc"] > best_auc:
             best_auc = metrics_val["auc"]
-            print(f"New best AUC: {best_auc:.4f}")
+            best_model_path = checkpoint_dir / "best_model.pth"
+            torch.save(model.state_dict(), best_model_path)
+            print(f"New best model saved with val_auc: {best_auc:.4f}")
 
     # 最终在测试集评估
     metrics_test = evaluate(dl_test)
     print(f"TEST auc={metrics_test['auc']:.4f} pr_auc={metrics_test['pr_auc']:.4f} f1={metrics_test['f1']:.4f} recall={metrics_test['recall']:.4f} precision={metrics_test['precision']:.4f}")
-
-

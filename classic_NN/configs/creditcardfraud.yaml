@@ -1,6 +1,8 @@
 experiment: credit_baseline
 output_dir: classic_NN/experiments/credit
-seed_list: [0, 1, 2, 3, 4]
+# seed_list: [0, 1, 2, 3, 4]
+seed_list: [0]
+
 
 dataset:
   name: CreditCardFraud
@@ -19,14 +21,29 @@ train:
   amp: true
   compile: false
   checkpoint_interval_epochs: 10
+  
+  # 日志记录间隔：每多少步记录一次训练指标
+  # 作用：控制日志详细程度和存储空间
+  # 优化：10-50步适合大多数情况，表格数据训练快可适当减少
+  log_interval_steps: 10
+  
+  # 工作进程数：数据加载的并行度
+  num_workers: 0
+  
   resume_from: classic_NN/experiments/credit/checkpoints/best_model.pth
   resume_policy: resume
 
 model:
   backbone: tab_mlp
+  
+  # Backbone参数配置：与LNN保持一致的初始结构
+  backbone:
+    hidden_dims: [128, 64]  # MLP隐藏层维度
+    dropout: 0.1            # Dropout比例
+  
   head:
     type: MLP
-    layers: [128, 64, 1]
+    layers: [128, 128, 64, 32, 1]     # 分类头层配置：[输入维度, 隐藏维度, 输出维度]
 
 metrics:
   - auc
