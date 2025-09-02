@@ -4,15 +4,61 @@
 
 ```
 LifeNeuralNetwork/                              # 项目根目录 - 生命神经网络与经典神经网络对比实验平台
-├── 📁 analyze_logs.py                         # 训练日志分析和可视化工具
-│   ├── load_log_data()                         # 加载JSON格式训练日志
-│   ├── load_config_from_path()                 # 自动推断并加载配置文件
-│   ├── extract_experiment_metadata()           # 提取实验元数据
-│   ├── analyze_training_results()              # 分析训练结果和性能指标
-│   ├── save_to_historical_csv()                # 保存实验结果到历史CSV文件
-│   ├── analyze_and_plot()                      # 生成训练曲线和可视化图表
-│   ├── analyze_multiple_experiments()          # 批量分析多个实验
-│   └── aggregate_seeds()                       # 聚合多种子实验结果
+├── 📁 analyze_logs/                           # 模块化训练日志分析和可视化工具包
+│   ├── __init__.py                             # 统一导入接口
+│   ├── __main__.py                             # 命令行入口
+│   ├── main_analyzer.py                        # 主分析器
+│   │   ├── analyze_and_plot()                  # 生成训练曲线和可视化图表
+│   │   ├── analyze_multiple_experiments()      # 批量分析多个实验
+│   │   └── generate_analysis_summary()         # 生成分析摘要
+│   ├── 📁 core/                               # 核心数据处理
+│   │   ├── log_loader.py                       # 日志数据加载和解析
+│   │   │   ├── load_log_data()                 # 加载JSON格式训练日志
+│   │   │   ├── load_multiple_log_files()       # 批量加载日志文件
+│   │   │   └── validate_log_data()             # 验证日志数据完整性
+│   │   ├── config_inference.py                 # 配置文件自动推断
+│   │   │   ├── load_config_from_path()         # 自动推断并加载配置文件
+│   │   │   ├── infer_model_type()              # 推断模型类型
+│   │   │   └── infer_task_type()               # 推断任务类型
+│   │   └── metadata_extractor.py               # 实验元数据提取
+│   │       ├── extract_experiment_metadata()   # 提取实验元数据
+│   │       ├── extract_training_config()       # 提取训练配置
+│   │       └── extract_lnn_config()            # 提取LNN特有配置
+│   ├── 📁 analysis/                           # 数据分析功能
+│   │   ├── performance_analyzer.py             # 通用性能指标分析
+│   │   │   ├── analyze_training_results()      # 分析训练结果和性能指标
+│   │   │   ├── analyze_performance_metrics()   # 分析性能指标
+│   │   │   └── analyze_efficiency_metrics()    # 分析效率指标
+│   │   ├── lnn_analyzer.py                     # LNN特有分析
+│   │   │   ├── analyze_lnn_stats()             # 分析LNN统计信息
+│   │   │   ├── analyze_neuron_changes()        # 分析神经元变化
+│   │   │   └── analyze_life_statistics()       # 分析生命值统计
+│   │   └── aggregator.py                       # 多种子实验聚合
+│   │       ├── aggregate_seeds()               # 聚合多种子实验结果
+│   │       ├── compute_aggregated_statistics() # 计算聚合统计
+│   │       └── compare_aggregated_results()    # 对比聚合结果
+│   ├── 📁 storage/                            # 数据存储管理
+│   │   ├── csv_manager.py                      # CSV文件管理
+│   │   │   ├── save_to_historical_csv()        # 保存实验结果到历史CSV文件
+│   │   │   ├── ensure_historical_data_dirs()   # 确保历史数据目录存在
+│   │   │   └── upgrade_csv_header_if_needed()  # 智能升级CSV表头
+│   │   └── backup_utils.py                     # 备份和容错处理
+│   │       ├── create_backup()                 # 创建文件备份
+│   │       ├── create_incremental_backup()     # 创建增量备份
+│   │       └── restore_from_backup()           # 从备份恢复
+│   └── 📁 visualization/                      # 可视化功能
+│       ├── training_plots.py                   # 训练曲线图
+│       │   ├── plot_training_curves()          # 绘制训练曲线对比图
+│       │   ├── plot_validation_metrics()       # 绘制验证指标曲线
+│       │   └── plot_loss_curves()              # 绘制损失曲线
+│       ├── lnn_plots.py                        # LNN结构变化图
+│       │   ├── plot_lnn_stats()                # 绘制LNN统计信息图表
+│       │   ├── plot_neuron_changes()           # 绘制神经元数量变化图
+│       │   └── plot_compression_analysis()     # 绘制网络压缩分析图
+│       └── comparison_plots.py                 # 对比图表
+│           ├── plot_model_comparison()         # 绘制模型对比图表
+│           ├── plot_efficiency_comparison()    # 绘制效率对比图
+│           └── create_summary_comparison()     # 创建摘要对比图表
 │
 ├── 📁 classic_NN/                            # 经典神经网络基线实验模块
 │   ├── 📁 configs/                           # 经典NN配置文件目录
@@ -40,26 +86,61 @@ LifeNeuralNetwork/                              # 项目根目录 - 生命神经
 │   │   └── heads.py                           # 分类头网络
 │   │       └── MLP类                          # 多层感知机分类头
 │   │
-│   ├── 📁 trainers/                          # 训练器模块
-│   │   ├── cifar100.py                        # CIFAR-100训练器
-│   │   │   ├── train()                        # 主训练函数
-│   │   │   ├── build_model()                  # 构建CIFAR-100模型
-│   │   │   └── _validate_model()              # 模型验证函数
-│   │   ├── credit.py                          # 信用卡欺诈检测训练器
-│   │   │   ├── train()                        # 主训练函数
-│   │   │   ├── build_model()                  # 构建信用卡检测模型
-│   │   │   ├── _load_credit_data()            # 加载和预处理信用卡数据
-│   │   │   ├── _stratified_split()            # 分层抽样数据分割
-│   │   │   ├── _standardize_features()        # 特征标准化
-│   │   │   └── _compute_class_weights()       # 计算类权重
-│   │   └── ptb.py                             # Penn Treebank训练器
-│   │       ├── train()                        # 主训练函数
-│   │       ├── build_model()                  # 构建PTB语言模型
-│   │       ├── _PTBDataset类                  # PTB数据集封装
-│   │       └── _load_ptb_tokens()             # 加载PTB词元序列
-│   │
+│   └── 📁 trainers/                          # 经典NN训练器模块
+│       ├── cifar100.py                        # CIFAR-100训练器
+│       │   ├── train()                        # 主训练函数
+│       │   ├── build_model()                  # 构建CIFAR-100模型
+│       │   └── _validate_model()              # 模型验证函数
+│       ├── credit.py                          # 信用卡欺诈检测训练器
+│       │   ├── train()                        # 主训练函数
+│       │   ├── build_model()                  # 构建信用卡检测模型
+│       │   ├── _load_credit_data()            # 加载和预处理信用卡数据
+│       │   ├── _stratified_split()            # 分层抽样数据分割
+│       │   ├── _standardize_features()        # 特征标准化
+│       │   └── _compute_class_weights()       # 计算类权重
+│       └── ptb.py                             # Penn Treebank训练器
+│           ├── train()                        # 主训练函数
+│           ├── build_model()                  # 构建PTB语言模型
+│           ├── _PTBDataset类                  # PTB数据集封装
+│           └── _load_ptb_tokens()             # 加载PTB词元序列
+│
 │   └── run_experiment.py                      # 经典NN实验启动脚本
 │       └── main()                             # 主函数 - 解析参数并启动训练
+│
+├── 📁 trainers/                               # 🆕 统一训练器基础架构
+│   ├── __init__.py                             # 统一导入接口
+│   ├── 📁 base/                               # 公共基类和工具
+│   │   ├── base_trainer.py                     # 抽象基类，定义训练器接口
+│   │   │   ├── BaseTrainer类                   # 训练器抽象基类
+│   │   │   ├── setup_training()                # 设置训练环境
+│   │   │   ├── train()                         # 主训练循环
+│   │   │   ├── train_epoch()                   # 训练一个epoch
+│   │   │   └── validate()                      # 验证模型
+│   │   ├── checkpoint_manager.py               # 检查点管理工具
+│   │   │   ├── CheckpointManager类             # 检查点管理器
+│   │   │   ├── save_checkpoint()               # 保存检查点
+│   │   │   ├── load_checkpoint()               # 加载检查点
+│   │   │   └── find_latest_checkpoint()        # 查找最新检查点
+│   │   ├── metrics_tracker.py                  # 指标跟踪和记录工具
+│   │   │   ├── MetricsTracker类                # 指标跟踪器
+│   │   │   ├── start_epoch()/end_epoch()       # epoch级计时
+│   │   │   ├── start_step()/end_step()         # step级计时
+│   │   │   └── get_memory_metrics()            # 获取内存使用指标
+│   │   └── logging_manager.py                  # 训练日志管理
+│   │       ├── LoggingManager类                # 日志管理器
+│   │       ├── log_epoch()                     # 记录epoch日志
+│   │       ├── log_step()                      # 记录训练步骤日志
+│   │       └── save_final_logs()               # 保存最终训练日志
+│   ├── 📁 classic_nn/                         # 经典NN训练器实现（计划中）
+│   │   ├── classic_trainer_base.py             # 经典NN训练器基类
+│   │   ├── cifar100_trainer.py                 # CIFAR-100经典NN训练器
+│   │   ├── credit_trainer.py                   # 信用卡检测经典NN训练器
+│   │   └── ptb_trainer.py                      # PTB经典NN训练器
+│   └── 📁 life_nn/                            # LNN训练器实现（计划中）
+│       ├── life_trainer_base.py                # LNN训练器基类
+│       ├── cifar100_trainer.py                 # CIFAR-100 LNN训练器
+│       ├── credit_trainer.py                   # 信用卡检测LNN训练器
+│       └── ptb_trainer.py                      # PTB LNN训练器
 │
 ├── 📁 common/                                  # 通用工具模块
 │   ├── config.py                              # 配置管理工具
@@ -106,10 +187,20 @@ LifeNeuralNetwork/                              # 项目根目录 - 生命神经
 │   └── hyperparam_insights.py                # 超参数洞察分析工具
 │
 ├── 📁 life_NN/                              # 生命神经网络（LNN）实验模块
-│   ├── 📁 configs/                          # LNN配置文件目录
-│   │   ├── cifar100.yaml                     # CIFAR-100分类任务配置（含LNN参数）
-│   │   ├── creditcardfraud.yaml              # 信用卡欺诈检测配置（含LNN参数）
-│   │   └── ptb.yaml                          # Penn Treebank语言模型配置（含LNN参数）
+│   ├── 📁 configs/                          # 分层LNN配置文件目录
+│   │   ├── 📁 common/                       # 公共配置
+│   │   │   └── base.yaml                    # 基础配置（LNN参数、训练设置等）
+│   │   ├── 📁 models/                       # 模型架构配置
+│   │   │   ├── cnn.yaml                     # CNN架构配置
+│   │   │   └── mlp.yaml                     # MLP架构配置
+│   │   ├── 📁 tasks/                        # 任务特定配置
+│   │   │   ├── cifar100.yaml                # CIFAR-100任务配置
+│   │   │   └── creditcard.yaml              # 信用卡检测任务配置
+│   │   └── config_utils.py                  # 配置管理工具
+│   │       ├── load_config()                # 加载配置文件
+│   │       ├── deep_merge_dict()            # 深度合并配置字典
+│   │       ├── build_full_config()          # 构建完整配置
+│   │       └── load_cifar100_config()       # 加载CIFAR-100配置
 │   │
 │   ├── 📁 data/                             # LNN数据加载模块
 │   │   └── cifar.py                          # CIFAR数据集加载（与classic_NN相同）
@@ -126,34 +217,38 @@ LifeNeuralNetwork/                              # 项目根目录 - 生命神经
 │   │   │   ├── CnnSmall类                    # 小型CNN主干（同classic_NN）
 │   │   │   ├── TabMLPBackbone类              # 表格数据MLP主干（同classic_NN）
 │   │   │   ├── LstmSmall类                   # LSTM主干（同classic_NN）
-│   │   │   └── LifeCnnBackbone类             # 🆕 生命卷积CNN主干（支持动态剪枝）
+│   │   │   └── LifeCnnBackbone类             # 生命卷积CNN主干（支持动态剪枝）
 │   │   │       ├── __init__()                # 4阶段渐进式卷积架构初始化
 │   │   │       ├── forward()                 # 前向传播（3→512特征提取）
 │   │   │       ├── get_life_stats()          # 获取所有卷积层生命统计
 │   │   │       ├── step_all_life()           # 更新所有卷积层生命状态
 │   │   │       └── _collect_life_layers()    # 收集管理生命卷积层
-│   │   └── life_layers.py                    # LNN核心层实现
-│   │       ├── LifeConv2d类                  # 🆕 具有生命机制的2D卷积层
-│   │       │   ├── forward()                 # 卷积前向传播（含通道生命值更新）
-│   │       │   ├── step_life()               # 通道生命值步进更新
-│   │       │   ├── compact_out()             # 压缩输出（移除死亡通道）
-│   │       │   ├── shrink_input_inplace()    # 就地收缩输入通道维度
-│   │       │   ├── expand_input_inplace()    # 就地扩展输入通道连接
-│   │       │   ├── grow_out()                # 输出层增长（添加新通道）
-│   │       │   └── _attach_importance_hook() # 注册通道重要性计算hook
-│   │       ├── LifeLinear类                  # 具有生命机制的线性层
-│   │       │   ├── forward()                 # 前向传播（含生命值更新）
-│   │       │   ├── step_life()               # 生命值步进更新
-│   │       │   ├── compact_out()             # 网络压缩（移除死亡神经元）
-│   │       │   ├── shrink_input_inplace()    # 就地收缩输入维度
-│   │       │   ├── expand_input_inplace()    # 就地扩展输入连接
-│   │       │   └── grow_out()                # 网络扩展（添加新神经元）
-│   │       └── LifeSequential类              # LNN层序列容器（支持混合层）
-│   │           ├── forward()                 # 序列前向传播
-│   │           ├── step_life()               # 更新所有生命层（Linear+Conv2d）
-│   │           ├── compact()                 # 压缩整个网络（支持混合层）
-│   │           ├── regrow()                  # 网络重生（支持混合层）
-│   │           └── get_lnn_stats()           # 获取网络级LNN统计信息
+│   │   └── 📁 layers/                       # 模块化LNN核心层实现
+│   │       ├── __init__.py                   # 统一导入接口
+│   │       ├── life_conv.py                  # 生命卷积层
+│   │       │   └── LifeConv2d类              # 具有生命机制的2D卷积层
+│   │       │       ├── forward()             # 卷积前向传播（含通道生命值更新）
+│   │       │       ├── step_life()           # 通道生命值步进更新
+│   │       │       ├── compact_out()         # 压缩输出（移除死亡通道）
+│   │       │       ├── shrink_input_inplace() # 就地收缩输入通道维度
+│   │       │       ├── expand_input_inplace() # 就地扩展输入通道连接
+│   │       │       ├── grow_out()            # 输出层增长（添加新通道）
+│   │       │       └── _attach_importance_hook() # 注册通道重要性计算hook
+│   │       ├── life_linear.py                # 生命线性层
+│   │       │   └── LifeLinear类              # 具有生命机制的线性层
+│   │       │       ├── forward()             # 前向传播（含生命值更新）
+│   │       │       ├── step_life()           # 生命值步进更新
+│   │       │       ├── compact_out()         # 网络压缩（移除死亡神经元）
+│   │       │       ├── shrink_input_inplace() # 就地收缩输入维度
+│   │       │       ├── expand_input_inplace() # 就地扩展输入连接
+│   │       │       └── grow_out()            # 网络扩展（添加新神经元）
+│   │       └── life_sequential.py            # 生命层容器
+│   │           └── LifeSequential类          # LNN层序列容器（支持混合层）
+│   │               ├── forward()             # 序列前向传播
+│   │               ├── step_life()           # 更新所有生命层（Linear+Conv2d）
+│   │               ├── compact()             # 压缩整个网络（支持混合层）
+│   │               ├── regrow()              # 网络重生（支持混合层）
+│   │               └── get_lnn_stats()       # 获取网络级LNN统计信息
 │   │
 │   ├── 📁 trainers/                         # LNN训练器模块
 │   │   ├── cifar100.py                       # CIFAR-100 LNN训练器
@@ -170,13 +265,26 @@ LifeNeuralNetwork/                              # 项目根目录 - 生命神经
 │   │       ├── build_model()                 # 构建LNN语言模型
 │   │       └── _load_ptb_tokens()            # PTB数据加载（同classic_NN）
 │   │
-│   ├── 📁 utils/                            # LNN专用工具
-│   │   └── surgery_utils.py                  # 网络手术工具函数（支持混合层）
-│   │       ├── find_next_life_indices()      # 为生命层建立连接映射（Linear+Conv2d）
-│   │       ├── capture_optimizer_snapshot()  # 捕获优化器状态快照
-│   │       ├── rebuild_adam_with_state()     # 重建Adam优化器状态
-│   │       ├── surgery_step()                # 统一手术操作（支持混合层）
-│   │       └── migrate_optimizer_state()     # 优化器状态迁移
+│   └── 📁 utils/                            # LNN专用工具
+│       └── 📁 surgery/                      # 模块化网络手术工具包
+│           ├── __init__.py                   # 统一导入接口
+│           ├── optimizer_state.py            # 优化器状态管理
+│           │   ├── capture_optimizer_snapshot() # 捕获优化器状态快照
+│           │   ├── migrate_optimizer_state() # 优化器状态迁移
+│           │   └── restore_optimizer_snapshot() # 恢复优化器状态
+│           ├── neuron_surgery.py             # 神经元手术操作
+│           │   ├── compact_neurons()         # 压缩神经元/通道
+│           │   ├── add_new_neurons()         # 添加新神经元/通道
+│           │   └── perform_neuron_surgery()  # 执行完整神经元手术
+│           ├── weight_migration.py           # 权重迁移
+│           │   ├── migrate_weights()         # 权重迁移
+│           │   ├── copy_layer_weights()      # 完全复制层权重
+│           │   └── initialize_new_weights()  # 初始化新权重
+│           └── layer_coordinator.py          # 层间协调
+│               ├── find_next_life_indices()  # 为生命层建立连接映射（Linear+Conv2d）
+│               ├── coordinate_layer_changes() # 协调多层结构变化
+│               ├── surgery_step()            # 统一手术操作（支持混合层）
+│               └── validate_surgery_plan()   # 验证手术计划有效性
 │   │
 │   └── run_experiment.py                     # LNN实验启动脚本
 │       └── main()                            # 主函数 - 解析参数并启动LNN训练
@@ -210,9 +318,9 @@ LifeNeuralNetwork/                              # 项目根目录 - 生命神经
 
 ### 🧠 LNN核心技术
 - **LifeLinear层**: 实现神经元生命机制，支持动态剪枝和再生
-- **LifeConv2d层**: 🆕 实现卷积通道生命机制，支持动态通道剪枝和再生
-- **LifeCnnBackbone**: 🆕 生命卷积主干网络，4阶段渐进式特征提取
-- **混合生命层支持**: 🆕 同时支持线性层和卷积层的生命机制
+- **LifeConv2d层**: 实现卷积通道生命机制，支持动态通道剪枝和再生
+- **LifeCnnBackbone**: 生命卷积主干网络，4阶段渐进式特征提取
+- **混合生命层支持**: 同时支持线性层和卷积层的生命机制
 - **网络手术**: 定期执行神经元/通道死亡判断和网络结构压缩
 - **优化器状态迁移**: 在网络结构变化时保持训练状态连续性
 
@@ -244,14 +352,27 @@ LifeNeuralNetwork/                              # 项目根目录 - 生命神经
 | 功能需求 | 文件位置 | 关键函数 |
 |---------|---------|---------|
 | 开始训练 | `life_NN/run_experiment.py`<br>`classic_NN/run_experiment.py` | `main()` |
-| 模型定义 | `life_NN/models/life_layers.py`<br>`life_NN/models/backbones.py`<br>`classic_NN/models/` | `LifeLinear`<br>`LifeConv2d`🆕<br>`LifeCnnBackbone`🆕<br>`CnnSmall` |
-| 生命卷积配置 | `life_NN/configs/cifar100.yaml` | `backbone: life_cnn`🆕 |
-| 分析结果 | `analyze_logs.py` | `analyze_and_plot()` |
-| 调整配置 | `life_NN/configs/`<br>`classic_NN/configs/` | - |
+| 模型定义 | `life_NN/models/layers/`<br>`life_NN/models/backbones.py`<br>`classic_NN/models/` | `LifeLinear`<br>`LifeConv2d`🆕<br>`LifeCnnBackbone`🆕<br>`CnnSmall` |
+| 生命卷积配置 | `life_NN/configs/tasks/cifar100.yaml` | `backbone: life_cnn`|
+| 分析结果 | `analyze_logs/` | `analyze_and_plot()`<br>`python -m analyze_logs` |
+| 调整配置 | `life_NN/configs/tasks/`<br>`life_NN/configs/common/`<br>`classic_NN/configs/` | `config_utils.py` |
 | 查看日志 | `<model>/experiments/<task>/logs/` | - |
 | 历史数据 | `historical_data_analysis/` | - |
 
-## 🆕 生命卷积神经网络新功能
+## 🔧 项目重构亮点
+
+### 模块化重构
+- **📦 analyze_logs包**: 原806行大文件拆分为15个专业模块，功能分离清晰
+- **🏗️ trainers包**: 采用继承体系，消除代码重复，提供公共基类和工具
+- **⚙️ surgery包**: 网络手术工具模块化，功能分组明确
+- **📂 分层配置**: common/models/tasks三层配置体系，支持配置继承
+
+### 设计原则
+- **单一职责**: 每个模块只负责一个明确功能
+- **开闭原则**: 易于扩展新功能，无需修改现有代码
+- **向后兼容**: 保持原有接口和导入方式不变
+
+## 生命卷积神经网络新功能
 
 ### 核心组件
 - **LifeConv2d**: 支持动态通道剪枝的卷积层

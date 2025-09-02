@@ -1,0 +1,136 @@
+# ===================================================================
+# 卷积神经网络（CNN）架构配置
+# 适用于图像分类任务如CIFAR-100、ImageNet等
+# ===================================================================
+
+# 标准CNN主干网络配置
+cnn_backbone:
+  # 主干类型：小型CNN（使用标准卷积层）
+  type: CnnSmall
+  
+  # 输出特征维度
+  output_dim: 512
+
+# 生命CNN主干网络配置
+life_cnn_backbone:
+  # 主干类型：生命卷积CNN（使用LifeConv2d层）
+  type: LifeCnnBackbone
+  
+  # 输出特征维度：分类头的输入维度
+  output_dim: 512
+  
+  # 各阶段通道数配置：[stage1, stage2, stage3, stage4]
+  # 作用：控制网络容量和计算复杂度
+  # 优化：可根据性能需求调整，更多通道带来更强表达能力但增加计算量
+  channels: [64, 128, 256, 512]
+  
+  # Dropout配置：防止过拟合
+  use_dropout: true
+  dropout_rate: 0.1
+  
+  # 生命机制配置：继承全局LNN配置，也可单独设置
+  life_config:
+    life_init: 1.0        # 初始生命值
+    life_decay: 1.0e-4    # 生命衰减率
+    death_threshold: 2.0  # 死亡阈值（卷积层设置较高，避免过度剪枝）
+    kill_fraction_max: 0.01  # 最大剪枝比例（卷积层较保守）
+    ema_alpha: 0.9        # 重要性EMA系数
+
+# CNN分类头配置
+cnn_head:
+  # 头部类型：生命MLP分类头
+  type: LifeMLP
+  
+  # 网络层配置模板：[输入维度, 隐层1, 隐层2, ..., 输出维度]
+  # 注意：输入维度需匹配backbone输出（通常为512）
+  layers_template: [512, 768, 512, 256, 128]  # 这是一个模板，最后会添加类别数
+  
+  # 激活函数
+  activation: ReLU
+  
+  # 最后一层LNN功能禁用：保护输出层不被剪枝
+  # 作用：确保输出维度始终等于类别数
+  lnn_last_layer_disabled: true
+  
+  # 生命机制配置（针对分类头优化）
+  life_config:
+    life_init: 1.0
+    life_decay: 1.0e-4
+    death_threshold: 1.5      # 分类头可以设置适中的死亡阈值
+    kill_fraction_max: 0.02   # 分类头允许稍微激进的剪枝
+    ema_alpha: 0.9
+
+# ===================================================================
+# CNN训练特定配置
+# ===================================================================
+cnn_train:
+  # 批次大小：CNN训练通常受显存限制
+  batch_size: 256
+  
+  # 训练轮数：图像分类通常需要较多轮次
+  epochs: 150
+  
+  # 优化器配置：CNN适用的学习率
+  optimizer:
+    lr: 2.0e-3
+    weight_decay: 5.0e-4
+  
+  # 学习率调度：CNN通常使用余弦退火
+  scheduler:
+    name: cosine
+    warmup_epochs: 5
+  
+  # LNN手术间隔：CNN需要较长间隔以保证训练稳定性
+  surgery_interval_steps: 1500
+  
+  # 再生配置：针对CNN的优化
+  regrow:
+    per_layer_fraction: 0.03  # CNN较保守的再生比例
+    min_new: 1
+    max_new_total: 128
+    strategy: targeted
+
+# 数据增强配置（适用于图像任务）
+cnn_augmentation:
+  # 随机裁剪：先padding再随机裁剪回原尺寸
+  random_crop: 
+    size: 32      # 最终图像尺寸
+    padding: 4    # 四周填充像素数
+  
+  # 随机水平翻转
+  random_horizontal_flip: 
+    p: 0.5        # 翻转概率
+
+# 输入归一化配置
+cnn_normalization:
+  # 归一化方案：影响收敛速度和稳定性
+  # 选项：imagenet（ImageNet统计）、cifar（CIFAR专用统计）、none（不归一化）
+  scheme: imagenet
+
+# ===================================================================
+# 使用说明
+# ===================================================================
+# 
+# 这个配置文件定义了CNN架构的通用参数。
+# 在具体任务配置中，可以通过以下方式使用：
+#
+# # 使用标准CNN
+# model:
+#   backbone: cnn_small
+#   backbone_config: !include models/cnn.yaml#cnn_backbone
+#   head: !include models/cnn.yaml#cnn_head
+#   head_config:
+#     layers: [512, 768, 512, 256, 128, 100]  # 最后100为CIFAR-100类别数
+#
+# # 使用生命CNN
+# model:
+#   backbone: life_cnn
+#   backbone_config: !include models/cnn.yaml#life_cnn_backbone
+#   head: !include models/cnn.yaml#cnn_head
+#
+# train: !include models/cnn.yaml#cnn_train
+# dataset:
+#   augmentation: !include models/cnn.yaml#cnn_augmentation
+#   normalization: !include models/cnn.yaml#cnn_normalization
+#
+# ===================================================================

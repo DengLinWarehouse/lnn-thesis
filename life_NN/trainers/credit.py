@@ -23,7 +23,7 @@ import numpy as np
 from pathlib import Path
 
 from life_NN.models.backbones import TabMLPBackbone
-from life_NN.models.life_layers import LifeSequential, LifeLinear
+from life_NN.models.layers import LifeSequential, LifeLinear
 from common.metrics import binary_cls_metrics, binary_roc_auc, binary_pr_auc
 from common.config import get_device
 from common.profiler import step_timer
@@ -66,7 +66,7 @@ def _load_credit_dataset(cfg: Dict) -> Tuple[torch.utils.data.DataLoader, torch.
     - 分层划分 train/val/test，
     返回 dataloader 与特征维度。
     """
-    path = Path(cfg["dataset"]["path"]) / "creditcardfraud.csv"
+    path = Path(cfg["dataset"]["path"])
     df = pd.read_csv(path)
     target_col = cfg["dataset"].get("target", "Class")
     features_cfg = cfg["dataset"].get("features", "auto")

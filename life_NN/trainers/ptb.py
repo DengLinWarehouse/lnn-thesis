@@ -23,7 +23,7 @@ from pathlib import Path
 import math
 
 from life_NN.models.backbones import LstmSmall
-from life_NN.models.life_layers import LifeLinear
+from life_NN.models.layers import LifeLinear
 from common.config import get_device
 from common.metrics import perplexity
 from common.profiler import step_timer

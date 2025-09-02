@@ -25,8 +25,8 @@ from common.profiler import step_timer
 
 from life_NN.data.cifar import make_cifar100_loaders
 from life_NN.models.backbones import CnnSmall, LifeCnnBackbone
-from life_NN.models.life_layers import LifeSequential, LifeLinear
-from life_NN.utils.surgery_utils import surgery_step # Import surgery_step
+from life_NN.models.layers import LifeSequential, LifeLinear
+from life_NN.utils.surgery import surgery_step # Import surgery_step
 
 
 def _build_dynamic_head_from_cfg(cfg: Dict, in_features: int, num_classes: int) -> LifeSequential:

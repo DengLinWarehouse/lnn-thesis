@@ -1,0 +1,174 @@
+# ===================================================================
+# CIFAR-100 图像分类任务专用配置
+# 继承公共配置和CNN架构配置，添加任务特定参数
+# ===================================================================
+
+# 引入公共配置（这里使用YAML注释说明，实际实现时需要代码层面的配置合并）
+# !include: ../common/base.yaml
+# !include: ../models/cnn.yaml
+
+# 实验标识符：用于区分不同的实验配置
+experiment: cifar100_lnn
+
+# 输出目录：存储模型、日志、检查点的根路径
+output_dir: life_NN/experiments/cifar100
+
+# 随机种子列表：确保实验可重现性，用于多次运行统计分析
+# 作用：每个种子对应一次独立实验，用于计算均值和标准差
+seed_list: [0]
+
+# ===================================================================
+# CIFAR-100数据集特定配置
+# ===================================================================
+dataset:
+  # 数据集名称：必须与代码中的数据加载器匹配
+  name: CIFAR100
+  
+  # 数据集存储路径：相对于项目根目录
+  path: dataset/CIFAR-100
+  
+  # 类别数量：CIFAR-100有100个类别
+  num_classes: 100
+  
+  # 输入图像尺寸：[通道数, 高度, 宽度]
+  input_size: [3, 32, 32]
+  
+  # 归一化方案：使用ImageNet预训练统计通常效果更好
+  normalization: imagenet
+  
+  # 数据增强配置：CIFAR-100专用增强策略
+  augmentation:
+    random_crop: {size: 32, padding: 4}
+    random_horizontal_flip: {p: 0.5}
+
+# ===================================================================
+# CIFAR-100训练配置（覆盖默认配置）
+# ===================================================================
+train:
+  # 继承训练默认配置，并覆盖特定参数
+  run_mode: resume_training
+  epochs: 150
+  batch_size: 256
+  
+  # CIFAR-100优化器配置
+  optimizer:
+    name: AdamW
+    lr: 2.0e-3
+    weight_decay: 5.0e-4
+    
+  scheduler:
+    name: cosine
+    warmup_epochs: 5
+  
+  # 训练效率配置
+  amp: true
+  compile: false
+  
+  # 检查点和日志配置
+  checkpoint_interval_epochs: 10
+  log_interval_steps: 10
+
+  # 指定继续训练的检查点路径
+  resume_from: life_NN/experiments/cifar100/checkpoints/best_model.pth
+  resume_policy: resume
+
+# ===================================================================
+# CIFAR-100模型架构配置
+# ===================================================================
+model:
+  # 主干网络：使用生命卷积CNN
+  backbone: life_cnn
+  
+  # 生命卷积网络配置（CIFAR-100优化版本）
+  life_cnn_config:
+    output_dim: 512
+    channels: [64, 128, 256, 512]
+    use_dropout: true
+    dropout_rate: 0.1
+    
+    # CIFAR-100生命机制配置
+    life_config:
+      life_init: 1.0
+      life_decay: 1.0e-4
+      death_threshold: 2.0
+      kill_fraction_max: 0.01
+      ema_alpha: 0.9
+  
+  # 分类头配置：针对CIFAR-100的100类分类
+  head:
+    type: LifeMLP
+    # 网络层配置：最后一层必须是100（CIFAR-100类别数）
+    layers: [512, 768, 512, 256, 128, 100]
+    lnn_last_layer_disabled: true
+
+# ===================================================================
+# CIFAR-100 LNN特定配置
+# ===================================================================
+lnn:
+  # 继承默认LNN配置，针对CIFAR-100优化
+  life_decay: 1.0e-4
+  death_threshold: 2.0
+  kill_fraction_max: 0.01
+  ema_alpha: 0.9
+  ema_input_alpha: 0.95
+  surgery_interval_steps: 1500
+  
+  # CIFAR-100再生机制配置
+  regrow:
+    enabled: true
+    per_layer_fraction: 0.03
+    min_new: 1
+    max_new_total: 128
+    strategy: targeted
+    input_bias_gamma: 1.5
+    init_scale: 1.0
+    birth_life: 5.0
+
+# ===================================================================
+# CIFAR-100评估指标
+# ===================================================================
+metrics:
+  # 性能指标
+  - top1          # Top-1准确率：CIFAR-100的主要评估指标
+  - top5          # Top-5准确率：多类分类的补充指标
+  - loss          # 训练损失
+  
+  # 效率指标
+  - step_time
+  - throughput
+  - max_cuda_mem
+  
+  # 模型复杂度指标
+  - params
+  - neurons
+  - flops_eval
+
+# ===================================================================
+# 公平性对比配置
+# ===================================================================
+fairness:
+  align: [fixed_steps, fixed_time]
+  fixed_steps: {epochs: 150}
+  fixed_time: {minutes: 120}
+
+# ===================================================================
+# CIFAR-100参数调优建议
+# ===================================================================
+# 
+# 1. 提升准确率：
+#    - 增加网络深度：layers: [512, 768, 512, 512, 256, 128, 100]
+#    - 调整学习率：lr: 1.5e-3
+#    - 增加训练轮数：epochs: 200
+#    - 减少剪枝激进度：kill_fraction_max: 0.005
+#
+# 2. 加速训练：
+#    - 增加批次大小：batch_size: 512（需要更大显存）
+#    - 减少手术间隔：surgery_interval_steps: 1000
+#    - 启用编译：compile: true（需要测试兼容性）
+#
+# 3. 压缩模型：
+#    - 降低死亡阈值：death_threshold: 1.0
+#    - 增加剪枝激进度：kill_fraction_max: 0.02
+#    - 减少再生比例：per_layer_fraction: 0.02
+#
+# ===================================================================

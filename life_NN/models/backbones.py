@@ -8,7 +8,7 @@ from typing import Tuple
 
 import torch
 import torch.nn as nn
-from .life_layers import LifeConv2d, LifeLinear
+from .layers import LifeConv2d, LifeLinear
 
 
 class CnnSmall(nn.Module):
