@@ -125,10 +125,38 @@ train:
 # ===================================================================
 model:
   # 主干网络：特征提取部分
-  # 选项：cnn_small（轻量CNN）、resnet18、vgg等
+  # 选项：
+  #   - cnn_small（轻量CNN，使用普通卷积层）
+  #   - life_cnn（生命卷积CNN，使用LifeConv2d层，支持动态剪枝）
+  #   - resnet18、vgg等（暂未实现）
   # 作用：从原始图像提取高级特征
-  # 优化：cnn_small适合实验，实际应用可考虑更深网络
-  backbone: cnn_small
+  # 优化：
+  #   - cnn_small适合基线对比实验
+  #   - life_cnn是LNN的核心创新，支持卷积层级别的动态结构调整
+  #   - 实际应用可考虑更深网络
+  backbone: life_cnn
+  
+  # 生命卷积网络专用配置（仅当backbone为life_cnn时生效）
+  life_cnn_config:
+    # 输出特征维度：影响分类头的输入
+    output_dim: 512
+    
+    # 各阶段通道数配置：[stage1, stage2, stage3, stage4]
+    # 作用：控制网络容量和计算复杂度
+    # 优化：可根据性能需求调整，更多通道带来更强表达能力但增加计算量
+    channels: [64, 128, 256, 512]
+    
+    # 是否使用dropout：防止过拟合
+    use_dropout: true
+    dropout_rate: 0.1
+    
+    # 生命机制配置：继承全局LNN配置，也可单独设置
+    life_config:
+      life_init: 1.0        # 初始生命值
+      life_decay: 1.0e-4    # 生命衰减率
+      death_threshold: 2.0  # 死亡阈值
+      kill_fraction_max: 0.01  # 最大剪枝比例
+      ema_alpha: 0.9        # 重要性EMA系数
   
   # 分类头配置：将特征映射到类别概率
   head:

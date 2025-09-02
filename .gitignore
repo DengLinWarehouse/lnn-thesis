@@ -5,7 +5,6 @@ __pycache__/
 life_NN/experiments/
 classic_NN/experiments/
 dataset/
-backups/
 reference_materials/
 
 historical_data_analysis/classic_NN_experiments/

@@ -22,21 +22,21 @@ import torch
 import torch.nn as nn
 
 
-# 导入 LifeLinear 以进行类型提示
-from life_NN.models.life_layers import LifeLinear, LifeSequential
+# 导入生命层类型以进行类型提示
+from life_NN.models.life_layers import LifeLinear, LifeConv2d, LifeSequential
 
-def find_next_linear_indices(model: nn.Module) -> Dict[int, Optional[int]]:
+def find_next_life_indices(model: nn.Module) -> Dict[int, Optional[int]]:
     """
-    为每个LifeLinear层找到其下一个LifeLinear层的索引
+    为每个生命层找到其下一个生命层的索引
     
-    在多层网络中，当一个层的神经元发生变化时，需要同步调整下一层的输入维度。
-    这个函数建立层间的连接关系映射。
+    在多层网络中，当一个层的神经元/通道发生变化时，需要同步调整下一层的输入维度。
+    这个函数建立层间的连接关系映射，支持LifeLinear和LifeConv2d层。
     
     参数:
         model: 包含layers属性的模型（如LifeSequential）
     
     返回:
-        字典，键为层索引，值为下一个LifeLinear层的索引（没有则为None）
+        字典，键为层索引，值为下一个生命层的索引（没有则为None）
     """
     mapping: Dict[int, Optional[int]] = {}
     # 获取模型的层列表
@@ -44,15 +44,18 @@ def find_next_linear_indices(model: nn.Module) -> Dict[int, Optional[int]]:
     
     # 遍历每一层
     for i, m in enumerate(layers):
-        if isinstance(m, LifeLinear):
+        if isinstance(m, (LifeLinear, LifeConv2d)):
             nxt = None
-            # 在后续层中找下一个LifeLinear层
+            # 在后续层中找下一个生命层
             for j in range(i + 1, len(layers)):
-                if isinstance(layers[j], LifeLinear):
+                if isinstance(layers[j], (LifeLinear, LifeConv2d)):
                     nxt = j
                     break
             mapping[i] = nxt
     return mapping
+
+# 保持向后兼容性的别名
+find_next_linear_indices = find_next_life_indices
 
 
 def find_prev_linear_indices(model: nn.Module) -> Dict[int, Optional[int]]:
@@ -273,7 +276,7 @@ def surgery_step(
     # 捕获压缩前 alive_idx 与优化器状态
     compact_logs: Dict[int, torch.Tensor] = {}
     for i, m in enumerate(net.layers):
-        if isinstance(m, LifeLinear):
+        if isinstance(m, (LifeLinear, LifeConv2d)):
             compact_logs[i] = torch.where(m.alive_mask)[0].detach().cpu()
 
     old_state_by_name = None

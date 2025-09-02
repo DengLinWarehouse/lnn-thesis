@@ -24,7 +24,7 @@ from common.metrics import classification_topk
 from common.profiler import step_timer
 
 from life_NN.data.cifar import make_cifar100_loaders
-from life_NN.models.backbones import CnnSmall
+from life_NN.models.backbones import CnnSmall, LifeCnnBackbone
 from life_NN.models.life_layers import LifeSequential, LifeLinear
 from life_NN.utils.surgery_utils import surgery_step # Import surgery_step
 
@@ -80,10 +80,51 @@ def _build_dynamic_head_from_cfg(cfg: Dict, in_features: int, num_classes: int) 
 
 def build_model_from_cfg(cfg: Dict, num_classes: int = 100) -> nn.Module:
     """
-    构建完整模型：CnnSmall 主干 + 配置驱动的 LNN 头部。
+    构建完整模型：支持多种主干网络 + 配置驱动的 LNN 头部。
+    
+    支持的主干网络：
+    - cnn_small: 传统小型CNN主干
+    - life_cnn: 生命卷积CNN主干（支持动态剪枝）
     """
-    backbone = CnnSmall()
-    dynamic_body = _build_dynamic_head_from_cfg(cfg, in_features=512, num_classes=num_classes)
+    # 获取主干网络配置
+    backbone_type = cfg.get("model", {}).get("backbone", "cnn_small")
+    
+    if backbone_type == "cnn_small":
+        # 传统CNN主干
+        backbone = CnnSmall()
+        backbone_out_features = 512
+    elif backbone_type == "life_cnn":
+        # 生命卷积CNN主干
+        life_cnn_cfg = cfg.get("model", {}).get("life_cnn_config", {})
+        
+        # 提取生命机制配置
+        lnn_global_cfg = cfg.get("lnn", {})
+        life_config = life_cnn_cfg.get("life_config", {})
+        
+        # 合并配置：优先使用life_cnn_config中的设置，其次是全局lnn配置
+        merged_life_config = {
+            'life_init': life_config.get('life_init', lnn_global_cfg.get('life_init', 1.0)),
+            'life_decay': life_config.get('life_decay', lnn_global_cfg.get('life_decay', 1e-3)),
+            'death_threshold': life_config.get('death_threshold', lnn_global_cfg.get('death_threshold', 0.1)),
+            'kill_fraction_max': life_config.get('kill_fraction_max', lnn_global_cfg.get('kill_fraction_max', 0.1)),
+            'ema_alpha': life_config.get('ema_alpha', lnn_global_cfg.get('ema_alpha', 0.9)),
+            'ema_input_alpha': life_config.get('ema_input_alpha', lnn_global_cfg.get('ema_input_alpha', 0.95)),
+        }
+        
+        backbone = LifeCnnBackbone(
+            output_dim=life_cnn_cfg.get('output_dim', 512),
+            life_config=merged_life_config,
+            channels=tuple(life_cnn_cfg.get('channels', [64, 128, 256, 512])),
+            use_dropout=life_cnn_cfg.get('use_dropout', True),
+            dropout_rate=life_cnn_cfg.get('dropout_rate', 0.1),
+        )
+        backbone_out_features = backbone.output_dim
+    else:
+        raise ValueError(f"Unsupported backbone type: {backbone_type}")
+    
+    # 构建分类头
+    dynamic_body = _build_dynamic_head_from_cfg(cfg, in_features=backbone_out_features, num_classes=num_classes)
+    
     return nn.Sequential(backbone, dynamic_body)
 
 
@@ -293,10 +334,15 @@ def train(cfg: Dict) -> None:
             scaler.update()
             opt.zero_grad(set_to_none=True)
 
-            # Online life update for the LifeSequential body of the model (model[1])
-            # model[1] is our LifeSequential instance (dynamic_body)
-            if isinstance(model[1], LifeSequential) and epoch + 1 > surgery_warmup_epochs:
-                model[1].step_life()
+            # Online life update for all life layers in the model
+            if epoch + 1 > surgery_warmup_epochs:
+                # 更新backbone中的生命层
+                if isinstance(model[0], LifeCnnBackbone):
+                    model[0].step_all_life()
+                
+                # 更新head中的生命层 (model[1] is our LifeSequential instance)
+                if isinstance(model[1], LifeSequential):
+                    model[1].step_life()
 
             # Periodic surgery window for the LifeSequential body
             global_step = epoch * steps_per_epoch + it + 1
@@ -336,14 +382,41 @@ def train(cfg: Dict) -> None:
                     "lnn_stats": {},
                 }
                 # Collect LNN specific stats
+                lnn_stats = {}
+                
+                # 收集backbone中的生命层统计
+                if isinstance(model[0], LifeCnnBackbone):
+                    backbone_stats = model[0].get_life_stats()
+                    lnn_stats["backbone_total_channels"] = backbone_stats["total_channels"]
+                    lnn_stats["backbone_alive_channels"] = backbone_stats["alive_channels"]
+                    lnn_stats["backbone_alive_ratio"] = backbone_stats["alive_ratio"]
+                    lnn_stats["backbone_avg_life"] = backbone_stats["avg_life_score"]
+                    
+                    # 为每个卷积层添加详细统计
+                    for layer_stat in backbone_stats["layer_stats"]:
+                        layer_name = layer_stat["layer_name"]
+                        lnn_stats[f"{layer_name}_channels"] = layer_stat["total_channels"]
+                        lnn_stats[f"{layer_name}_alive"] = layer_stat["alive_channels"]
+                        lnn_stats[f"{layer_name}_life_mean"] = layer_stat["avg_life_score"]
+                
+                # 收集head中的生命层统计
                 if isinstance(model[1], LifeSequential):
-                    lnn_stats = {}
-                    for idx, layer in enumerate(model[1].layers):
-                        if isinstance(layer, LifeLinear):
-                            lnn_stats[f"fc{idx//2 + 1}_out_features"] = layer.out_features
-                            lnn_stats[f"fc{idx//2 + 1}_life_mean"] = layer.life.mean().item()
-                            lnn_stats[f"fc{idx//2 + 1}_life_std"] = layer.life.std().item()
-                    log_entry["lnn_stats"] = lnn_stats
+                    head_stats = model[1].get_lnn_stats()
+                    lnn_stats["head_total_neurons"] = head_stats["total_neurons"]
+                    lnn_stats["head_alive_neurons"] = head_stats["alive_neurons"]
+                    lnn_stats["head_alive_ratio"] = head_stats.get("global_alive_ratio", 0.0)
+                    lnn_stats["head_avg_life"] = head_stats["avg_life_score"]
+                    
+                    # 为每个线性层添加详细统计（保持向后兼容）
+                    fc_count = 0
+                    for layer_detail in head_stats["layer_details"]:
+                        if layer_detail["layer_type"] == "LifeLinear":
+                            fc_count += 1
+                            lnn_stats[f"fc{fc_count}_out_features"] = layer_detail["total_neurons"]
+                            lnn_stats[f"fc{fc_count}_alive_neurons"] = layer_detail["alive_neurons"]
+                            lnn_stats[f"fc{fc_count}_life_mean"] = layer_detail["avg_life_score"]
+                
+                log_entry["lnn_stats"] = lnn_stats
                 log_data.append(log_entry)
 
             # 固定时间上限检查
