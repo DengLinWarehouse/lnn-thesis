@@ -10,7 +10,7 @@
 - 支持多种训练模式（从头训练、恢复训练）
 
 使用示例：
-    python life_NN/run_experiment.py --config life_NN/configs/cifar100.yaml --mode train_from_scratch
+    python life_NN/run_experiment.py --config life_NN/configs/tasks/cifar100.yaml --mode train_from_scratch
 """
 from __future__ import annotations
 

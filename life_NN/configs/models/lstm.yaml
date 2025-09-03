@@ -1,0 +1,86 @@
+# ===================================================================
+# LSTM架构配置
+# 适用于序列建模任务如PTB语言模型等
+# ===================================================================
+
+# LSTM主干网络配置
+lstm_backbone:
+  # 主干类型：小型LSTM（使用标准LSTM层）
+  type: LstmSmall
+  
+  # 词嵌入配置
+  embedding_dim: 256          # 词嵌入维度
+  
+  # LSTM配置
+  hidden_dim: 256             # LSTM隐藏层维度
+  num_layers: 2               # LSTM层数
+  dropout: 0.2                # LSTM层间dropout
+  
+  # 输出配置
+  output_dim: 256             # 输出特征维度（通常等于hidden_dim）
+
+# LSTM分类头配置（用于语言模型）
+lstm_head:
+  # 头部类型：线性投影层
+  type: Linear
+  
+  # 投影到词汇表大小
+  # 注意：实际词汇表大小会在任务配置中指定
+  vocab_size_placeholder: 10000  # 占位符，实际值在任务配置中覆盖
+  
+  # 是否使用权重绑定（embedding和输出层共享权重）
+  tie_weights: true
+
+# ===================================================================
+# LSTM训练特定配置
+# ===================================================================
+lstm_train:
+  # 批次大小：序列数据通常使用较小批次
+  batch_size: 64
+  
+  # 训练轮数：语言模型通常需要较多轮次
+  epochs: 200
+  
+  # 优化器配置：LSTM适用的学习率
+  optimizer:
+    lr: 1.0e-3                # LSTM通常使用较低学习率
+    weight_decay: 1.0e-6      # 较小的权重衰减
+  
+  # 学习率调度：LSTM通常使用阶梯式衰减
+  scheduler:
+    name: step
+    step_size: 50             # 每50轮衰减一次
+    gamma: 0.5                # 衰减因子
+  
+  # 梯度裁剪：防止梯度爆炸
+  grad_clip: 5.0
+
+# 序列数据特定配置
+lstm_sequence:
+  # 序列长度配置
+  sequence_length: 70         # BPTT序列长度
+  
+  # 数据处理配置
+  batch_first: true           # 批次维度在前
+  
+  # 填充配置
+  pad_token_id: 0             # 填充token ID
+
+# ===================================================================
+# 使用说明
+# ===================================================================
+# 
+# 这个配置文件定义了LSTM架构的通用参数。
+# 在具体任务配置中，可以通过以下方式使用：
+#
+# model:
+#   backbone: LstmSmall
+#   backbone_config: !include models/lstm.yaml#lstm_backbone
+#   head: Linear
+#   head_config:
+#     vocab_size: 10000  # 覆盖占位符，设置实际词汇表大小
+#
+# train: !include models/lstm.yaml#lstm_train
+# sequence: !include models/lstm.yaml#lstm_sequence
+#
+# ===================================================================

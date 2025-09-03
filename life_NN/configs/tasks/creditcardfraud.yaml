@@ -51,23 +51,19 @@ train:
   # 信用卡任务优化的批次大小：表格数据可以使用较大批次
   batch_size: 1024
   
-  # 二分类任务优化器配置
+  # 信用卡任务特定的优化器配置（覆盖默认值）
   optimizer:
-    name: AdamW
     lr: 3.0e-3          # 表格数据通常需要较高学习率
     weight_decay: 1.0e-4 # 较小的权重衰减适合表格数据
     
   scheduler:
-    name: cosine
     warmup_epochs: 10   # 较长的预热期适合不平衡数据
   
-  # 训练效率配置
-  amp: true
-  compile: false
-  
-  # 检查点和日志配置
+  # 信用卡任务特定的检查点配置
   checkpoint_interval_epochs: 20
   log_interval_steps: 20
+  
+  # 其他训练配置继承自common/base.yaml的train_defaults
 
 # ===================================================================
 # 信用卡欺诈检测模型架构

@@ -73,26 +73,14 @@ train:
   resume_policy: resume
 
 # ===================================================================
-# CIFAR-100模型架构配置
+# CIFAR-100模型架构配置（继承CNN架构 + 任务特定参数）
 # ===================================================================
 model:
-  # 主干网络：使用生命卷积CNN
+  # 主干网络：使用生命卷积CNN（继承自models/cnn.yaml）
   backbone: life_cnn
   
-  # 生命卷积网络配置（CIFAR-100优化版本）
-  life_cnn_config:
-    output_dim: 512
-    channels: [64, 128, 256, 512]
-    use_dropout: true
-    dropout_rate: 0.1
-    
-    # CIFAR-100生命机制配置
-    life_config:
-      life_init: 1.0
-      life_decay: 1.0e-4
-      death_threshold: 2.0
-      kill_fraction_max: 0.01
-      ema_alpha: 0.9
+  # 大部分life_cnn_config参数继承自models/cnn.yaml的life_cnn_backbone
+  # 这里只定义CIFAR-100特有的覆盖参数
   
   # 分类头配置：针对CIFAR-100的100类分类
   head:
@@ -100,56 +88,46 @@ model:
     # 网络层配置：最后一层必须是100（CIFAR-100类别数）
     layers: [512, 768, 512, 256, 128, 100]
     lnn_last_layer_disabled: true
+    
+    # 其他head配置继承自models/cnn.yaml的cnn_head
 
 # ===================================================================
-# CIFAR-100 LNN特定配置
+# CIFAR-100 LNN特定配置（仅覆盖默认值的参数）
 # ===================================================================
 lnn:
-  # 继承默认LNN配置，针对CIFAR-100优化
-  life_decay: 1.0e-4
-  death_threshold: 2.0
-  kill_fraction_max: 0.01
-  ema_alpha: 0.9
-  ema_input_alpha: 0.95
-  surgery_interval_steps: 1500
+  # 继承common/base.yaml中的默认LNN配置
+  # 这里只定义与默认值不同的参数
   
-  # CIFAR-100再生机制配置
-  regrow:
-    enabled: true
-    per_layer_fraction: 0.03
-    min_new: 1
-    max_new_total: 128
-    strategy: targeted
-    input_bias_gamma: 1.5
-    init_scale: 1.0
-    birth_life: 5.0
+  # CIFAR-100针对性优化：使用较长的手术间隔以保证训练稳定性
+  surgery_interval_steps: 1500  # 覆盖默认值
+  
+  # 其他参数继承自base.yaml的lnn_defaults:
+  # - life_decay: 1.0e-4
+  # - death_threshold: 2.0  
+  # - kill_fraction_max: 0.01
+  # - ema_alpha: 0.9
+  # - ema_input_alpha: 0.95
+  # - regrow: 所有再生参数都使用默认值
 
 # ===================================================================
-# CIFAR-100评估指标
+# CIFAR-100评估指标（继承默认指标 + 任务特定指标）
 # ===================================================================
 metrics:
-  # 性能指标
+  # 继承common/base.yaml中的metrics_defaults
+  # 添加CIFAR-100特有的分类指标
   - top1          # Top-1准确率：CIFAR-100的主要评估指标
   - top5          # Top-5准确率：多类分类的补充指标
-  - loss          # 训练损失
   
-  # 效率指标
-  - step_time
-  - throughput
-  - max_cuda_mem
-  
-  # 模型复杂度指标
-  - params
-  - neurons
-  - flops_eval
+  # 其他指标继承自base.yaml的metrics_defaults:
+  # - loss, step_time, throughput, max_cuda_mem, params, neurons, flops_eval
 
 # ===================================================================
-# 公平性对比配置
+# 公平性对比配置（继承默认配置）
 # ===================================================================
-fairness:
-  align: [fixed_steps, fixed_time]
-  fixed_steps: {epochs: 150}
-  fixed_time: {minutes: 120}
+# fairness配置继承自common/base.yaml的fairness_defaults
+# 如需覆盖，可在此处定义：
+# fairness:
+#   fixed_time: {minutes: 180}  # 例如：CIFAR-100需要更长训练时间
 
 # ===================================================================
 # CIFAR-100参数调优建议

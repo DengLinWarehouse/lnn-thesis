@@ -1,7 +1,11 @@
 # ===================================================================
-# 生命神经网络 Penn Treebank 配置文件 - 详细注释版本
-# 语言建模任务专用配置
+# PTB语言建模任务专用配置
+# 继承公共配置和LSTM架构配置，添加任务特定参数
 # ===================================================================
+
+# 引入公共配置（这里使用YAML注释说明，实际实现时需要代码层面的配置合并）
+# !include: ../common/base.yaml
+# !include: ../models/lstm.yaml
 
 # 实验标识：Penn Treebank语言模型实验
 experiment: ptb_lnn
@@ -10,7 +14,6 @@ experiment: ptb_lnn
 output_dir: life_NN/experiments/ptb
 
 # 随机种子：确保语言模型实验的可重现性
-# seed_list: [0, 1, 2, 3, 4]
 seed_list: [0]
 
 

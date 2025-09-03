@@ -16,6 +16,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 from torch.optim.lr_scheduler import CosineAnnealingLR, _LRScheduler
 import os
+import shutil
 from pathlib import Path
 import json # Import json
 
@@ -214,7 +215,6 @@ def train(cfg: Dict) -> None:
         if latest_checkpoint_path.exists():
             backup_dir = checkpoint_dir / f"backup_{int(torch.randn(1).item() * 1000000)}"
             backup_dir.mkdir(exist_ok=True)
-            import shutil
             for ckpt_file in checkpoint_dir.glob("*.pth"):
                 if ckpt_file.name != "backup":
                     shutil.move(str(ckpt_file), str(backup_dir / ckpt_file.name))
@@ -466,7 +466,6 @@ def train(cfg: Dict) -> None:
             try:
                 os.link(checkpoint_path, checkpoint_dir / "latest.pth")
             except Exception:
-                import shutil
                 shutil.copy2(checkpoint_path, checkpoint_dir / "latest.pth")
 
         if top1 > best_val_top1:

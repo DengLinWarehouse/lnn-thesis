@@ -250,7 +250,7 @@ lnn:
 1. **使用默认配置运行**
    ```bash
    # 生命神经网络
-   python life_NN/run_experiment.py --config life_NN/configs/cifar100.yaml --mode train_from_scratch
+   python life_NN/run_experiment.py --config life_NN/configs/tasks/cifar100.yaml --mode train_from_scratch
    
    # 经典神经网络对照
    python classic_NN/run_experiment.py --config classic_NN/configs/cifar100.yaml --mode train_from_scratch
@@ -558,3 +558,249 @@ study.optimize(objective, n_trials=50)
 5. 验证结果的稳定性和可重现性
 
 记住：**参数调优是一个迭代过程**，需要结合具体的实验现象和性能需求来调整策略。
+
+---
+
+## 📋 配置修改最佳实践
+
+### 🏗️ 分层配置架构说明
+
+项目采用分层配置架构，避免参数重复，提高维护效率：
+
+#### **📊 当前配置文件状态**
+
+| 任务 | LNN配置路径 | Classic NN配置路径 | 状态 |
+|------|-------------|-------------------|------|
+| **CIFAR-100** | `life_NN/configs/tasks/cifar100.yaml` | `classic_NN/configs/cifar100.yaml` | ✅ 已优化 |
+| **信用卡欺诈检测** | `life_NN/configs/tasks/creditcardfraud.yaml` | `classic_NN/configs/creditcardfraud.yaml` | ✅ 已优化 |
+| **PTB语言模型** | `life_NN/configs/tasks/ptb.yaml` | `classic_NN/configs/ptb.yaml` | ✅ 已迁移 |
+
+#### **🗂️ 配置文件架构**
+
+```
+life_NN/configs/
+├── common/base.yaml          # 🔧 全局LNN基础配置
+├── models/                   # 🏛️ 模型架构配置
+│   ├── cnn.yaml             # CNN架构参数
+│   ├── mlp.yaml             # MLP架构参数
+│   └── lstm.yaml            # LSTM架构参数 ✅
+├── tasks/                    # 🎯 任务特定配置
+│   ├── cifar100.yaml        # CIFAR-100图像分类
+│   ├── creditcardfraud.yaml # 信用卡欺诈检测
+│   └── ptb.yaml             # PTB语言模型 ✅
+└── legacy_backup/            # 📦 备份的原始配置
+```
+
+### 🎯 配置修改指南
+
+#### **1. 全局LNN参数修改**
+**文件位置**：`life_NN/configs/common/base.yaml`
+
+**适用场景**：修改所有任务共享的LNN核心参数
+```yaml
+# 修改这些参数会影响所有LNN任务
+lnn_defaults:
+  life_decay: 1.0e-4          # 🔄 生命衰减率
+  death_threshold: 2.0        # ⚰️ 死亡阈值
+  kill_fraction_max: 0.01     # ✂️ 最大剪枝比例
+  ema_alpha: 0.9              # 📊 重要性EMA系数
+  surgery_interval_steps: 1500 # 🏥 手术间隔步数
+  
+  regrow_defaults:
+    per_layer_fraction: 0.03  # 🌱 再生比例
+    strategy: targeted        # 🎯 再生策略
+    max_new_total: 128        # 📈 最大新增数量
+```
+
+#### **2. 模型架构参数修改**
+
+##### **CNN架构参数修改**
+**文件位置**：`life_NN/configs/models/cnn.yaml`
+
+**适用场景**：修改所有CNN任务的架构参数
+```yaml
+# 修改这些参数会影响CIFAR-100等图像分类任务
+life_cnn_backbone:
+  output_dim: 512             # 🔢 输出特征维度
+  channels: [64, 128, 256, 512] # 📺 各阶段通道数
+  use_dropout: true           # 🎲 是否使用Dropout
+  dropout_rate: 0.1           # 📉 Dropout比例
+```
+
+##### **MLP架构参数修改**
+**文件位置**：`life_NN/configs/models/mlp.yaml`
+
+**适用场景**：修改所有表格数据任务的架构参数
+```yaml
+# 修改这些参数会影响信用卡欺诈检测等表格数据任务
+mlp_head:
+  layers_template: [64, 128, 64, 32] # 🏗️ 网络层配置模板
+  activation: ReLU            # ⚡ 激活函数
+  life_config:
+    death_threshold: 1.0      # ⚰️ MLP专用死亡阈值
+    kill_fraction_max: 0.05   # ✂️ MLP专用剪枝比例
+```
+
+#### **3. 任务特定参数修改**
+
+##### **CIFAR-100特定参数**
+**文件位置**：`life_NN/configs/tasks/cifar100.yaml`
+
+**适用场景**：仅修改CIFAR-100任务的特定参数
+```yaml
+# 数据集配置
+dataset:
+  name: CIFAR100
+  num_classes: 100            # 🏷️ 类别数量
+  normalization: imagenet     # 🎨 归一化方案
+
+# 模型配置
+model:
+  backbone: life_cnn          # 🏛️ 使用生命CNN
+  head:
+    layers: [512, 768, 512, 256, 128, 100] # 🔢 分类头层配置
+
+# LNN特定优化
+lnn:
+  surgery_interval_steps: 1500 # 🏥 CIFAR-100专用手术间隔
+```
+
+**常用修改示例**：
+```bash
+# 提升CIFAR-100准确率
+- 增加网络深度：layers: [512, 768, 512, 512, 256, 128, 100]
+- 调整学习率：optimizer.lr: 1.5e-3
+- 减少剪枝激进度：lnn.kill_fraction_max: 0.005
+```
+
+##### **信用卡欺诈检测特定参数**
+**文件位置**：`life_NN/configs/tasks/creditcardfraud.yaml`
+
+**适用场景**：仅修改信用卡欺诈检测任务的特定参数
+```yaml
+# 数据集配置
+dataset:
+  name: CreditCardFraud
+  path: dataset/creditcardfraud # 📁 数据路径
+  target: Class               # 🎯 目标列名
+
+# 训练配置（表格数据优化）
+train:
+  batch_size: 1024            # 📦 大批次适合表格数据
+  epochs: 100                 # 🔄 较少轮数
+  optimizer:
+    lr: 3.0e-3                # 📈 较高学习率
+    weight_decay: 1.0e-4      # 📉 较小权重衰减
+
+# 模型配置
+model:
+  backbone: TabMLPBackbone    # 🏛️ 表格数据MLP
+  head:
+    layers: [64, 128, 64, 32, 1] # 🔢 二分类输出
+```
+
+**常用修改示例**：
+```bash
+# 处理不平衡数据
+- 增加预热轮数：scheduler.warmup_epochs: 15
+- 调整类别权重：loss.class_weight: [0.1, 0.9]
+- 增加正则化：optimizer.weight_decay: 5.0e-4
+```
+
+##### **PTB语言模型特定参数**
+**文件位置**：`life_NN/configs/tasks/ptb.yaml` ✅ **(已迁移并优化)**
+
+**适用场景**：仅修改PTB语言建模任务的特定参数
+```yaml
+# 数据集配置
+dataset:
+  name: PTB
+  path: dataset/PTB           # 📁 数据路径
+  vocab_size: 10000           # 📚 词汇表大小
+  sequence_length: 70         # 📏 序列长度
+
+# 训练配置（序列数据优化）
+train:
+  batch_size: 64              # 📦 序列数据适中批次
+  epochs: 200                 # 🔄 较多轮数
+  
+# 模型配置
+model:
+  backbone: LstmSmall         # 🏛️ LSTM架构
+  embedding_dim: 256          # 🔤 词嵌入维度
+  hidden_dim: 256             # 🧠 隐藏层维度
+  num_layers: 2               # 📚 LSTM层数
+```
+
+**常用修改示例**：
+```bash
+# 提升语言模型性能
+- 增加模型容量：hidden_dim: 512, embedding_dim: 512
+- 调整序列长度：dataset.sequence_length: 100
+- 增加LSTM层数：model.num_layers: 3
+```
+
+### 🔄 配置继承机制
+
+配置参数按以下优先级合并：
+1. **任务配置** (`tasks/*.yaml`) - 最高优先级
+2. **模型配置** (`models/*.yaml`) - 中等优先级  
+3. **基础配置** (`common/base.yaml`) - 最低优先级
+
+**示例**：如果在`tasks/cifar100.yaml`中设置了`lnn.surgery_interval_steps: 1500`，它会覆盖`common/base.yaml`中的默认值。
+
+### 🛠️ 实际操作示例
+
+#### **场景1：全局调整LNN激进程度**
+```bash
+# 让所有LNN任务更保守（减少剪枝）
+编辑文件：life_NN/configs/common/base.yaml
+修改参数：
+  kill_fraction_max: 0.005    # 从0.01减少到0.005
+  death_threshold: 3.0        # 从2.0增加到3.0
+影响范围：所有LNN任务（CIFAR-100、信用卡检测等）
+```
+
+#### **场景2：优化CIFAR-100性能**
+```bash
+# 仅针对CIFAR-100提升准确率
+编辑文件：life_NN/configs/tasks/cifar100.yaml
+修改参数：
+  model.head.layers: [512, 768, 512, 512, 256, 128, 100]  # 增加深度
+  train.optimizer.lr: 1.5e-3                              # 调整学习率
+  lnn.surgery_interval_steps: 2000                         # 延长手术间隔
+影响范围：仅CIFAR-100任务
+```
+
+#### **场景3：适配新的CNN任务**
+```bash
+# 为ImageNet等新任务创建配置
+1. 复制：cp life_NN/configs/tasks/cifar100.yaml life_NN/configs/tasks/imagenet.yaml
+2. 修改：
+   - dataset.name: ImageNet
+   - dataset.num_classes: 1000
+   - model.head.layers: [512, 768, 512, 256, 128, 1000]
+3. 其他参数自动继承CNN架构配置
+```
+
+### ⚠️ 注意事项
+
+1. **参数优先级**：任务配置 > 模型配置 > 基础配置
+2. **配置验证**：修改后使用`config_utils.py`验证配置正确性
+3. **备份重要**：重大修改前备份原始配置
+4. **测试必要**：配置修改后进行小规模测试验证
+5. **文档同步**：配置修改后更新相关文档
+
+### 🚀 快速配置检查命令
+
+```bash
+# 验证配置文件语法和继承
+cd life_NN/configs
+python -c "from config_utils import load_cifar100_config; print('✅ CIFAR-100配置正常')"
+python -c "from config_utils import load_creditcard_config; print('✅ 信用卡配置正常')"
+
+# 查看最终合并后的配置
+python -c "from config_utils import load_cifar100_config; import yaml; print(yaml.dump(load_cifar100_config(), default_flow_style=False))"
+```
+
+通过这种分层配置架构，您可以高效地管理复杂的实验配置，避免重复代码，提高维护效率！🎯

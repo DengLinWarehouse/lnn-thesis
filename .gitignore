@@ -10,3 +10,5 @@ reference_materials/
 historical_data_analysis/classic_NN_experiments/
 historical_data_analysis/cleaned/
 historical_data_analysis/life_NN_experiments/
+
+life_NN/configs/legacy_backup/
