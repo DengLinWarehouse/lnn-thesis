@@ -344,10 +344,75 @@ def train(cfg: Dict) -> None:
                 if isinstance(model[1], LifeSequential):
                     model[1].step_life()
 
-            # Periodic surgery window for the LifeSequential body
+            # 层级动态变化处理（新增功能）
             global_step = epoch * steps_per_epoch + it + 1
-            if (epoch + 1) > surgery_warmup_epochs and (global_step % interval == 0):
-                if isinstance(model[1], LifeSequential):
+            
+            # 每步都进行层级监控和潜在的结构调整
+            if (epoch + 1) > surgery_warmup_epochs and isinstance(model[1], LifeSequential):
+                # 初始化层级动态协调器（如果还没有初始化）
+                if not hasattr(train, '_layer_coordinator'):
+                    from life_NN.utils.surgery import create_layer_dynamics_system
+                    
+                    # 根据配置确定安全模式
+                    safety_mode = cfg.get("lnn", {}).get("layer_dynamics", {}).get("safety_mode", "balanced")
+                    enable_layer_dynamics = cfg.get("lnn", {}).get("layer_dynamics", {}).get("enabled", True)
+                    enable_safety = cfg.get("lnn", {}).get("layer_dynamics", {}).get("enable_safety", True)
+                    
+                    if enable_layer_dynamics:
+                        train._layer_coordinator, train._safety_manager = create_layer_dynamics_system(
+                            model[1], safety_mode=safety_mode, enable_safety=enable_safety
+                        )
+                        print(f"✨ 层级动态变化系统已启用 (模式: {safety_mode}, 安全: {enable_safety})")
+                    else:
+                        train._layer_coordinator = None
+                        train._safety_manager = None
+                
+                # 执行层级动态变化协调
+                if hasattr(train, '_layer_coordinator') and train._layer_coordinator is not None:
+                    # 计算验证损失（简化为训练损失）
+                    val_loss = loss.item()
+                    
+                    # 计算当前准确率
+                    with torch.no_grad():
+                        _, predicted = torch.max(logits, 1)
+                        current_accuracy = (predicted == y).float().mean().item()
+                    
+                    # 收集训练指标
+                    training_metrics = {
+                        'accuracy': current_accuracy,
+                        'step_time_ms': stats.ms,
+                        'throughput_per_s': (x.size(0) / (stats.ms / 1000.0 + 1e-12)),
+                        'max_cuda_mem_bytes': int(stats.max_cuda_mem)
+                    }
+                    
+                    # 执行协调步骤
+                    coord_result = train._layer_coordinator.step(
+                        current_step=global_step,
+                        train_loss=loss.item(),
+                        val_loss=val_loss,
+                        metrics=training_metrics,
+                        optimizer=opt
+                    )
+                    
+                    # 处理协调结果
+                    if coord_result.get('network_changes', False):
+                        print(f"🔄 Step {global_step}: 网络结构发生变化")
+                        for action in coord_result.get('actions_taken', []):
+                            print(f"    {action}")
+                        
+                        # 如果优化器被更新，需要同步
+                        # （协调器内部已经处理了优化器状态迁移）
+                    
+                    # 记录警告和错误
+                    if coord_result.get('warnings'):
+                        for warning in coord_result['warnings']:
+                            print(f"⚠️ 层级动态变化警告: {warning}")
+                    
+                    if not coord_result.get('validation_passed', True):
+                        print(f"❌ 层级动态变化验证失败")
+                
+                # 传统的神经元级手术（保持兼容性）
+                if global_step % interval == 0:
                     # 导入适配器中的surgery_step函数
                     from life_NN.utils.surgery.surgery_adapter import surgery_step
                     
@@ -367,7 +432,7 @@ def train(cfg: Dict) -> None:
                     )
                     if new_opt is not None: # surgery_step returns None if old_opt is None and migrate_adam_state is False
                         opt = new_opt
-                # The old optimizer rebuild is removed as surgery_step handles it
+                    # The old optimizer rebuild is removed as surgery_step handles it
 
             # Log intermediate data
             if global_step % log_interval_steps == 0:

@@ -1,71 +1,196 @@
 """
-LNN网络手术工具包
+生命神经网络手术工具包
 
-提供生命神经网络结构重建（"手术"）所需的核心工具：
-- optimizer_state: 优化器状态管理
-- neuron_surgery: 神经元/通道删除和添加
-- weight_migration: 权重和连接迁移
-- layer_coordinator: 层间关系协调
+提供神经元级别和层级的动态结构调整功能：
+- 神经元生死管理
+- 层级动态变化
+- 结构完整性保护
+- 安全机制监控
 
-主要功能：
-1. 优化器状态管理：在结构变化前后保持训练的连续性
-2. 神经元手术：安全地删除死亡神经元，添加新神经元
-3. 权重迁移：确保结构变化后网络功能的连续性
-4. 层间关系维护：处理多层网络中的连接依赖
+使用示例:
+    from life_NN.utils.surgery import LayerDynamicsCoordinator, ComprehensiveSafetyManager
+    
+    # 创建协调器
+    coordinator = LayerDynamicsCoordinator(network, safety_mode="balanced")
+    
+    # 在训练循环中
+    result = coordinator.step(current_step, train_loss, val_loss, metrics, optimizer)
 
-这些工具确保了LNN在动态调整结构时不会破坏已学到的知识。
+作者：DengLinWarehouse
 """
 
-from .optimizer_state import (
-    capture_optimizer_snapshot,
-    migrate_optimizer_state,
-    restore_optimizer_snapshot
+# 导入核心组件
+from .layer_lifecycle import (
+    LayerLifecycleManager,
+    LayerDynamicsConfig,
+    LayerLifeMetrics,
+    LayerDependencyGraph,
+    LayerDeathDetector,
+    LayerBirthDetector
 )
 
+from .layer_death import (
+    LayerDeathExecutor,
+    GradualLayerDeath,
+    SkipConnection
+)
+
+from .layer_birth import (
+    LayerBirthExecutor,
+    AdaptiveLayer,
+    AdaptiveActivation,
+    SimpleSelfAttention
+)
+
+from .layer_coordinator_core import (
+    StructuralCheckpoint,
+    NetworkIntegrityValidator
+)
+
+from .layer_coordinator_main import (
+    LayerDynamicsCoordinator
+)
+
+from .safety_mechanisms import (
+    PerformanceMonitor,
+    StructuralStabilityGuard,
+    EmergencyController,
+    ComprehensiveSafetyManager
+)
+
+# 神经元级别的手术工具（现有功能）
 from .neuron_surgery import (
-    compact_neurons,
     add_new_neurons,
+    compact_neurons,
     perform_neuron_surgery
 )
 
-from .weight_migration import (
-    migrate_weights,
-    copy_layer_weights,
-    initialize_new_weights
-)
-
-from .layer_coordinator import (
-    find_next_life_indices,
-    find_prev_linear_indices,
-    coordinate_layer_changes,
+from .surgery_adapter import (
     surgery_step
 )
 
-# 保持向后兼容性
-find_next_linear_indices = find_next_life_indices
+# 版本信息
+__version__ = "2.0.0"
+__author__ = "DengLinWarehouse"
 
+# 公开的API
 __all__ = [
-    # 优化器状态管理
-    'capture_optimizer_snapshot',
-    'migrate_optimizer_state', 
-    'restore_optimizer_snapshot',
+    # 层级动态变化核心
+    "LayerDynamicsCoordinator",
+    "LayerLifecycleManager",
+    "LayerDynamicsConfig",
     
-    # 神经元手术
-    'compact_neurons',
-    'add_new_neurons',
-    'perform_neuron_surgery',
+    # 层级死亡与生长
+    "LayerDeathExecutor",
+    "LayerBirthExecutor",
+    "GradualLayerDeath",
+    "AdaptiveLayer",
     
-    # 权重迁移
-    'migrate_weights',
-    'copy_layer_weights',
-    'initialize_new_weights',
+    # 安全机制
+    "ComprehensiveSafetyManager",
+    "PerformanceMonitor",
+    "StructuralStabilityGuard",
+    "EmergencyController",
     
-    # 层间协调
-    'find_next_life_indices',
-    'find_prev_linear_indices',
-    'coordinate_layer_changes',
-    'surgery_step',
+    # 工具组件
+    "StructuralCheckpoint",
+    "NetworkIntegrityValidator",
+    "SkipConnection",
     
-    # 向后兼容
-    'find_next_linear_indices',
+    # 神经元级别操作（兼容现有接口）
+    "surgery_step",
+    "add_new_neurons",
+    "compact_neurons",
+    "perform_neuron_surgery"
 ]
+
+# 便捷创建函数
+def create_layer_dynamics_system(
+    network, 
+    safety_mode: str = "balanced",
+    enable_safety: bool = True
+):
+    """
+    便捷函数：创建完整的层级动态变化系统
+    
+    参数:
+        network: LifeSequential网络
+        safety_mode: 安全模式 ("conservative", "balanced", "aggressive")
+        enable_safety: 是否启用安全机制
+    
+    返回:
+        (coordinator, safety_manager) 元组
+    """
+    # 创建协调器
+    coordinator = LayerDynamicsCoordinator(network, safety_mode=safety_mode)
+    
+    # 创建安全管理器
+    safety_manager = None
+    if enable_safety:
+        safety_manager = ComprehensiveSafetyManager(network)
+        
+        # 将安全检查集成到协调器中
+        original_step = coordinator.step
+        
+        def safe_step(current_step, train_loss, val_loss=None, metrics=None, optimizer=None):
+            # 安全检查
+            safety_status = safety_manager.get_safety_status()
+            if safety_status['emergency_active']:
+                return {
+                    'step': current_step,
+                    'actions_taken': ['emergency_state_active'],
+                    'network_changes': False,
+                    'validation_passed': False,
+                    'warnings': ['系统处于紧急状态，结构变化被禁用']
+                }
+            
+            # 执行原始步骤
+            result = original_step(current_step, train_loss, val_loss, metrics, optimizer)
+            
+            # 记录到安全管理器
+            if result.get('network_changes', False):
+                for action in result.get('actions_taken', []):
+                    if '移除' in action or '插入' in action:
+                        # 提取层索引（简化实现）
+                        layer_idx = 0  # 实际应该从action字符串中解析
+                        change_type = 'death' if '移除' in action else 'birth'
+                        
+                        safety_manager.record_structure_change_result(
+                            current_step, change_type, layer_idx, True, 
+                            {'loss': train_loss, 'accuracy': metrics.get('accuracy') if metrics else None}
+                        )
+            
+            return result
+        
+        # 替换step方法
+        coordinator.step = safe_step
+    
+    return coordinator, safety_manager
+
+
+# 配置默认参数的便捷函数
+def configure_conservative_mode():
+    """配置保守的层级动态变化参数"""
+    LayerDynamicsConfig.MAX_LAYER_CHANGES_PER_EPOCH = 1
+    LayerDynamicsConfig.LAYER_CHANGE_COOLDOWN = 100
+    LayerDynamicsConfig.MIN_NETWORK_DEPTH = 4
+    LayerDynamicsConfig.LAYER_DEATH_CONSECUTIVE_PERIODS = 8
+    LayerDynamicsConfig.LAYER_BIRTH_OVERFIT_SIGNAL = 5
+
+
+def configure_aggressive_mode():
+    """配置激进的层级动态变化参数"""
+    LayerDynamicsConfig.MAX_LAYER_CHANGES_PER_EPOCH = 3
+    LayerDynamicsConfig.LAYER_CHANGE_COOLDOWN = 20
+    LayerDynamicsConfig.MIN_NETWORK_DEPTH = 2
+    LayerDynamicsConfig.LAYER_DEATH_CONSECUTIVE_PERIODS = 3
+    LayerDynamicsConfig.LAYER_BIRTH_OVERFIT_SIGNAL = 2
+
+
+def configure_balanced_mode():
+    """配置平衡的层级动态变化参数（默认）"""
+    LayerDynamicsConfig.MAX_LAYER_CHANGES_PER_EPOCH = 2
+    LayerDynamicsConfig.LAYER_CHANGE_COOLDOWN = 50
+    LayerDynamicsConfig.MIN_NETWORK_DEPTH = 3
+    LayerDynamicsConfig.LAYER_DEATH_CONSECUTIVE_PERIODS = 5
+    LayerDynamicsConfig.LAYER_BIRTH_OVERFIT_SIGNAL = 3

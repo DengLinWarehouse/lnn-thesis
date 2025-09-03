@@ -862,7 +862,367 @@ def surgery_step(
 
 ---
 
-### 5. 评测与安全落地建议
+### 5. 网络层级的生长与死亡：深度结构自适应机制
+
+#### 5.1 层级生命周期管理的理论基础
+
+在神经元级别的生死机制基础上，生命神经网络进一步扩展到**层级生命周期管理**，实现网络深度的动态自适应。这一机制模拟了生物神经系统中新皮层发育和退化的过程，通过层级的动态增删实现网络表达能力的智能调节。
+
+##### 5.1.1 层级重要性度量
+
+层级重要性评估基于以下多维指标的综合评分：
+
+**层级活跃度指标：**
+```
+Layer_Activity(l) = mean(alive_neurons(l)) / total_neurons(l)
+```
+
+**层级信息传递效率：**
+```
+Info_Flow(l) = mean(|activation_l|) × mean(|gradient_l|)
+```
+
+**层级结构贡献度：**
+```
+Structure_Contrib(l) = Σ(life_scores(l)) / count(neurons(l))
+```
+
+**综合层级生命值：**
+```
+Layer_Life(l) = α·Layer_Activity(l) + β·Info_Flow(l) + γ·Structure_Contrib(l)
+```
+
+##### 5.1.2 层级死亡触发条件
+
+层级死亡需要满足以下**严格条件组合**以确保网络稳定性：
+
+1. **神经元大规模死亡**：层内存活神经元比例 < 5%
+2. **持续低活跃度**：连续N个结构手术周期内Layer_Life < death_threshold_layer
+3. **信息流断裂**：前向激活能量 < ε_min 且梯度流 < ε_grad
+4. **网络最小深度保护**：当前网络深度 > min_network_depth（默认3层）
+5. **跳跃连接可行性**：存在可行的跨层连接路径
+
+##### 5.1.3 层级生长触发条件
+
+新层生长在以下情况下被激活：
+
+1. **表达能力不足信号**：验证损失连续上升且训练损失下降（过拟合迹象）
+2. **现有层过载**：多个层的神经元密度接近上限且重要性分数饱和
+3. **梯度消失/爆炸**：梯度范数在特定深度区间出现异常
+4. **任务复杂度提升**：新数据分布的复杂度超出当前网络容量
+
+#### 5.2 层级死亡机制的技术实现
+
+##### 5.2.1 安全层级移除算法
+
+```python
+@torch.no_grad()
+def safe_layer_removal(
+    net: LifeSequential,
+    dead_layer_idx: int,
+    connection_strategy: str = "skip_connection"
+) -> bool:
+    """
+    安全移除死亡层，重构网络连接
+    
+    参数:
+        net: 生命神经网络
+        dead_layer_idx: 要移除的层索引
+        connection_strategy: 连接重构策略
+    
+    返回:
+        是否成功移除
+    """
+    layers = net.layers
+    
+    # 1. 验证移除条件
+    if not _validate_layer_removal(net, dead_layer_idx):
+        return False
+    
+    # 2. 找到前驱和后继层
+    prev_layer_idx = _find_prev_life_layer(layers, dead_layer_idx)
+    next_layer_idx = _find_next_life_layer(layers, dead_layer_idx)
+    
+    if prev_layer_idx is None or next_layer_idx is None:
+        return False  # 无法建立跳跃连接
+    
+    # 3. 执行连接重构
+    if connection_strategy == "skip_connection":
+        success = _create_skip_connection(
+            layers[prev_layer_idx], 
+            layers[next_layer_idx]
+        )
+    elif connection_strategy == "dimension_mapping":
+        success = _create_dimension_mapping(
+            layers[prev_layer_idx], 
+            layers[next_layer_idx]
+        )
+    else:
+        return False
+    
+    if not success:
+        return False
+    
+    # 4. 移除死亡层
+    net.layers.pop(dead_layer_idx)
+    
+    # 5. 更新层索引和元数据
+    _update_layer_metadata(net)
+    
+    return True
+```
+
+##### 5.2.2 跳跃连接重构策略
+
+**直接跳跃连接：**
+- 适用于相同或兼容维度的层
+- 通过恒等映射或简单线性变换建立连接
+
+**维度映射连接：**
+- 处理维度不匹配的情况
+- 使用自适应权重矩阵实现维度转换
+
+**渐进式退化：**
+- 逐步减少死亡层的权重影响
+- 在多个训练周期内平滑过渡
+
+#### 5.3 层级生长机制的技术实现
+
+##### 5.3.1 智能层级插入算法
+
+```python
+@torch.no_grad()
+def intelligent_layer_insertion(
+    net: LifeSequential,
+    insertion_position: int,
+    layer_type: str = "adaptive",
+    initial_neurons: int = None
+) -> bool:
+    """
+    智能插入新层，增强网络表达能力
+    
+    参数:
+        net: 生命神经网络
+        insertion_position: 插入位置
+        layer_type: 层类型（adaptive/residual/attention）
+        initial_neurons: 初始神经元数量
+    
+    返回:
+        是否成功插入
+    """
+    # 1. 分析插入位置的数据流特征
+    flow_analysis = _analyze_data_flow(net, insertion_position)
+    
+    # 2. 确定新层的最优配置
+    layer_config = _determine_layer_config(
+        flow_analysis, 
+        layer_type, 
+        initial_neurons
+    )
+    
+    # 3. 创建新层
+    new_layer = _create_adaptive_layer(layer_config)
+    
+    # 4. 配置层间连接
+    prev_layer = net.layers[insertion_position - 1]
+    next_layer = net.layers[insertion_position]
+    
+    # 设置输入连接
+    _configure_input_connection(new_layer, prev_layer)
+    
+    # 设置输出连接
+    _configure_output_connection(new_layer, next_layer)
+    
+    # 5. 插入新层
+    net.layers.insert(insertion_position, new_layer)
+    
+    # 6. 初始化新层的生命机制
+    _initialize_layer_life_system(new_layer)
+    
+    return True
+```
+
+##### 5.3.2 自适应层设计
+
+**残差连接层（Residual Layer）：**
+- 适用于深度网络的梯度流优化
+- 自动学习是否启用跳跃连接
+
+**注意力增强层（Attention Layer）：**
+- 针对复杂特征关系的建模
+- 动态调整不同特征维度的重要性
+
+**自适应激活层（Adaptive Activation Layer）：**
+- 根据数据分布自动选择激活函数
+- 支持混合激活模式
+
+#### 5.4 层级协调器：全局结构管理
+
+##### 5.4.1 层级依赖图构建
+
+```python
+class LayerDependencyGraph:
+    """
+    层级依赖关系图，管理层间连接和约束
+    """
+    def __init__(self, network: LifeSequential):
+        self.network = network
+        self.dependency_matrix = self._build_dependency_matrix()
+        self.critical_paths = self._identify_critical_paths()
+    
+    def _build_dependency_matrix(self) -> torch.Tensor:
+        """构建层间依赖矩阵"""
+        n_layers = len(self.network.layers)
+        deps = torch.zeros(n_layers, n_layers, dtype=torch.bool)
+        
+        for i in range(n_layers - 1):
+            deps[i, i + 1] = True  # 直接连接
+            
+        # 检测跳跃连接
+        for i, layer in enumerate(self.network.layers):
+            if hasattr(layer, 'skip_connections'):
+                for target_idx in layer.skip_connections:
+                    deps[i, target_idx] = True
+                    
+        return deps
+    
+    def validate_removal(self, layer_idx: int) -> bool:
+        """验证移除特定层是否会破坏关键路径"""
+        # 临时移除该层，检查连通性
+        temp_deps = self.dependency_matrix.clone()
+        temp_deps[layer_idx, :] = False
+        temp_deps[:, layer_idx] = False
+        
+        return self._check_connectivity(temp_deps)
+    
+    def suggest_insertion_points(self) -> List[int]:
+        """建议新层插入位置"""
+        bottlenecks = self._identify_bottlenecks()
+        gradient_anomalies = self._detect_gradient_anomalies()
+        
+        candidates = list(set(bottlenecks + gradient_anomalies))
+        return sorted(candidates, key=lambda x: self._score_insertion_point(x), reverse=True)
+```
+
+##### 5.4.2 全局结构优化策略
+
+**保守策略（Conservative）：**
+- 较低的层级变化频率
+- 严格的安全检查
+- 适用于关键应用场景
+
+**平衡策略（Balanced）：**
+- 适中的变化频率
+- 基于性能反馈的动态调整
+- 默认推荐策略
+
+**激进策略（Aggressive）：**
+- 积极的结构探索
+- 快速响应性能瓶颈
+- 适用于研究和实验环境
+
+#### 5.5 安全机制与约束条件
+
+##### 5.5.1 结构完整性保护
+
+**最小网络深度约束：**
+```python
+MIN_NETWORK_DEPTH = 3  # 至少保持3层
+MAX_LAYER_CHANGES_PER_EPOCH = 1  # 每个epoch最多1次层级变化
+LAYER_CHANGE_COOLDOWN = 50  # 层级变化后的冷却期（步数）
+```
+
+**关键路径保护：**
+- 输入到输出的至少一条完整路径必须保持连通
+- 梯度反向传播路径的完整性检查
+- 参数共享层的特殊处理
+
+**训练稳定性监控：**
+- 层级变化前后的损失波动监控
+- 梯度范数的连续性检查
+- 学习率自适应调整
+
+##### 5.5.2 错误恢复机制
+
+**回滚机制：**
+```python
+class StructuralCheckpoint:
+    """结构检查点，支持层级变化的回滚"""
+    def __init__(self, network: LifeSequential):
+        self.layer_configs = self._capture_layer_configs(network)
+        self.connection_map = self._capture_connections(network)
+        
+    def rollback(self, network: LifeSequential) -> bool:
+        """回滚到检查点状态"""
+        try:
+            self._restore_layers(network)
+            self._restore_connections(network)
+            return True
+        except Exception as e:
+            print(f"回滚失败: {e}")
+            return False
+```
+
+#### 5.6 层级动态性的实验验证
+
+##### 5.6.1 验证指标
+
+**结构稳定性指标：**
+- 层级变化前后的性能保持率
+- 训练收敛性的影响评估
+- 内存使用效率的改善程度
+
+**自适应能力指标：**
+- 对数据分布变化的响应速度
+- 复杂任务的表达能力提升
+- 网络深度的自动优化效果
+
+##### 5.6.2 实验设计
+
+**渐进复杂度实验：**
+- 从简单任务开始，逐步增加复杂度
+- 观察网络深度的自动调整过程
+- 验证层级生长的时机和效果
+
+**对抗鲁棒性实验：**
+- 在训练过程中引入干扰
+- 测试层级死亡机制的容错能力
+- 验证网络的自我修复能力
+
+**长期训练稳定性：**
+- 超长周期的训练实验
+- 层级变化频率的统计分析
+- 最终网络架构的合理性评估
+
+#### 5.7 工程实现注意事项
+
+##### 5.7.1 性能优化
+
+**缓存机制：**
+- 层级依赖关系的缓存
+- 连接权重的懒加载
+- 结构变化的批处理
+
+**并行处理：**
+- 层级分析的并行计算
+- 多线程的安全检查
+- GPU加速的结构操作
+
+##### 5.7.2 调试和监控
+
+**可视化工具：**
+- 网络结构的动态可视化
+- 层级生命周期的时间线图
+- 性能指标的实时监控
+
+**日志记录：**
+- 详细的结构变化日志
+- 性能影响的量化记录
+- 异常情况的自动报告
+
+---
+
+### 6. 评测与安全落地建议
 
 #### 5.1 评测指标
 - 压缩曲线：参数量/显存 vs 步数；吞吐与延迟随训练阶段的变化

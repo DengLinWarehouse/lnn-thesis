@@ -150,6 +150,39 @@ metrics:
   # - loss, step_time, throughput, max_cuda_mem, params, neurons, flops_eval
 
 # ===================================================================
+# 层级动态变化配置（新增功能）
+# ===================================================================
+lnn:
+  layer_dynamics:
+    enabled: true  # 是否启用层级动态变化
+    safety_mode: "balanced"  # 安全模式：conservative, balanced, aggressive
+    enable_safety: true  # 是否启用安全机制
+    layer_change_interval: 100  # 层级变化检查间隔（步数）
+    
+    # 层级死亡配置
+    death:
+      neuron_ratio_threshold: 0.05  # 存活神经元比例阈值
+      life_threshold: 0.02  # 层级生命值阈值
+      consecutive_periods: 5  # 连续低生命值周期数
+      activation_threshold: 1.0e-6  # 激活能量阈值
+      gradient_threshold: 1.0e-8  # 梯度流阈值
+    
+    # 层级生长配置
+    birth:
+      overfit_signal_periods: 3  # 过拟合信号周期数
+      gradient_anomaly_threshold: 1.0e-3  # 梯度异常阈值
+      capacity_threshold: 0.9  # 容量饱和阈值
+      max_new_layers_per_epoch: 1  # 每个epoch最多新增层数
+    
+    # 安全约束
+    safety:
+      min_network_depth: 3  # 最小网络深度
+      max_layer_changes_per_epoch: 2  # 每个epoch最大层级变化次数
+      layer_change_cooldown: 50  # 层级变化后冷却期（步数）
+      performance_degradation_threshold: 0.1  # 性能退化阈值
+      max_consecutive_degradations: 5  # 最大连续退化次数
+
+# ===================================================================
 # 公平性对比配置（继承默认配置）
 # ===================================================================
 # fairness配置继承自common/base.yaml的fairness_defaults
