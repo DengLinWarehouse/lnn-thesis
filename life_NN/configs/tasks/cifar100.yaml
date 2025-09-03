@@ -72,16 +72,28 @@ train:
   checkpoint_interval_epochs: 10
   log_interval_steps: 10
 
-  # 指定继续训练的检查点路径
+  # 指定继续训练的检查点路径（可选）
   resume_from: life_NN/experiments/cifar100/checkpoints/best_model.pth
+  
+  # 继续训练策略配置
+  # 可选值：
+  #   - resume: 完全恢复训练（恢复模型权重、优化器状态、学习率调度器、训练轮数等）
+  #   - finetune: 仅加载模型权重进行微调（重置优化器状态和训练轮数，从epoch 0开始）
+  #   - weights_only: 仅加载权重，不恢复任何训练状态（适用于推理或迁移学习）
+  # 推荐：
+  #   - 中断后继续训练使用 resume
+  #   - 预训练模型微调使用 finetune
+  #   - 模型评估或推理使用 weights_only
   resume_policy: resume
 
 # ===================================================================
 # CIFAR-100模型架构配置（继承CNN架构 + 任务特定参数）
 # ===================================================================
 model:
-  # 主干网络：使用与经典NN相同的CNN架构确保公平对比
-  backbone: cnn_small
+  # 主干网络
+  # cnn_small 标准小型CNN，使用普通卷积层
+  # life_cnn  生命卷积CNN，支持动态剪枝
+  backbone: life_cnn
   
   # 大部分life_cnn_config参数继承自models/cnn.yaml的life_cnn_backbone
   # 这里只定义CIFAR-100特有的覆盖参数
@@ -114,8 +126,12 @@ lnn:
   regrow:
     enabled: true
     per_layer_fraction: 0.04  # 适中的再生比例
+    min_new: 1                # 最小新增神经元数量
     max_new_total: 128        # 控制总再生数量
-    birth_life: 3.0          # 新生神经元初始寿命
+    strategy: targeted        # 再生策略：目标化再生
+    input_bias_gamma: 1.5     # 输入偏置伽马：定向初始化参数
+    init_scale: 1.0           # 初始化缩放因子
+    birth_life: 3.0           # 新生神经元初始寿命
     
   # EMA参数优化
   ema_alpha: 0.9

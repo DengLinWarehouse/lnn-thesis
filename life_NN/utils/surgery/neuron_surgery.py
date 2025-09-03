@@ -123,6 +123,11 @@ def _compact_linear_layer(
     # 更新life相关张量
     if hasattr(layer, 'life'):
         layer.life = layer.life[alive_mask]
+    if hasattr(layer, 'alive_mask'):
+        # 重要：更新alive_mask的大小以匹配新的输出维度
+        layer.alive_mask = torch.ones(new_out_features, dtype=torch.bool, device=device)
+    if hasattr(layer, 'ema_importance'):
+        layer.ema_importance = layer.ema_importance[alive_mask]
     if hasattr(layer, 'importance'):
         layer.importance = layer.importance[alive_mask]
     
@@ -135,6 +140,11 @@ def _compact_linear_layer(
         # 更新下一层
         next_layer.in_features = new_out_features
         next_layer.weight = nn.Parameter(new_next_weight)
+        
+        # 重要：同时更新下一层的输入相关EMA统计信息
+        if hasattr(next_layer, 'ema_input_magnitude'):
+            # 选择对应的输入特征EMA统计
+            next_layer.ema_input_magnitude = next_layer.ema_input_magnitude[alive_mask]
         
         next_in_mask = alive_mask
     
@@ -170,6 +180,11 @@ def _compact_conv_layer(
     # 更新life相关张量
     if hasattr(layer, 'life'):
         layer.life = layer.life[alive_mask]
+    if hasattr(layer, 'alive_mask'):
+        # 重要：更新alive_mask的大小以匹配新的输出通道数
+        layer.alive_mask = torch.ones(new_out_channels, dtype=torch.bool, device=device)
+    if hasattr(layer, 'ema_importance'):
+        layer.ema_importance = layer.ema_importance[alive_mask]
     if hasattr(layer, 'importance'):
         layer.importance = layer.importance[alive_mask]
     
@@ -226,9 +241,20 @@ def _add_linear_neurons(
     
     # 扩展life相关张量
     if hasattr(layer, 'life'):
-        new_life = torch.ones(num_new, device=device) * layer.life_config.get('birth_life', 1.0)
+        # 使用默认的新生神经元生命值
+        birth_life = getattr(layer, 'life_init', 1.0)  # 使用life_init作为默认值
+        new_life = torch.ones(num_new, device=device) * birth_life
         layer.life = torch.cat([layer.life, new_life], dim=0)
     
+    if hasattr(layer, 'alive_mask'):
+        # 扩展alive_mask以匹配新的输出维度
+        new_alive = torch.ones(num_new, dtype=torch.bool, device=device)
+        layer.alive_mask = torch.cat([layer.alive_mask, new_alive], dim=0)
+    
+    if hasattr(layer, 'ema_importance'):
+        new_importance = torch.zeros(num_new, device=device)
+        layer.ema_importance = torch.cat([layer.ema_importance, new_importance], dim=0)
+        
     if hasattr(layer, 'importance'):
         new_importance = torch.zeros(num_new, device=device)
         layer.importance = torch.cat([layer.importance, new_importance], dim=0)
@@ -243,6 +269,12 @@ def _add_linear_neurons(
         
         next_layer.in_features = new_out
         next_layer.weight = nn.Parameter(next_new_weight)
+        
+        # 重要：同时扩展下一层的输入相关EMA统计信息
+        if hasattr(next_layer, 'ema_input_magnitude'):
+            # 为新的输入特征添加零值EMA统计
+            new_input_ema = torch.zeros(num_new, device=device)
+            next_layer.ema_input_magnitude = torch.cat([next_layer.ema_input_magnitude, new_input_ema], dim=0)
 
 
 def _add_conv_channels(
@@ -277,9 +309,20 @@ def _add_conv_channels(
     
     # 扩展life相关张量
     if hasattr(layer, 'life'):
-        new_life = torch.ones(num_new, device=device) * layer.life_config.get('birth_life', 1.0)
+        # 使用默认的新生通道生命值
+        birth_life = getattr(layer, 'life_init', 1.0)  # 使用life_init作为默认值
+        new_life = torch.ones(num_new, device=device) * birth_life
         layer.life = torch.cat([layer.life, new_life], dim=0)
     
+    if hasattr(layer, 'alive_mask'):
+        # 扩展alive_mask以匹配新的输出通道数
+        new_alive = torch.ones(num_new, dtype=torch.bool, device=device)
+        layer.alive_mask = torch.cat([layer.alive_mask, new_alive], dim=0)
+    
+    if hasattr(layer, 'ema_importance'):
+        new_importance = torch.zeros(num_new, device=device)
+        layer.ema_importance = torch.cat([layer.ema_importance, new_importance], dim=0)
+        
     if hasattr(layer, 'importance'):
         new_importance = torch.zeros(num_new, device=device)
         layer.importance = torch.cat([layer.importance, new_importance], dim=0)
@@ -316,6 +359,14 @@ def _initialize_weights(shape: Tuple[int, ...], strategy: str, device: torch.dev
         return torch.zeros(shape, device=device)
     elif strategy == "small_random":
         return torch.empty(shape, device=device).normal_(0, 0.01)
+    elif strategy == "targeted":
+        # 目标化初始化：基于输入特征统计的智能初始化
+        # 这里使用改进的Xavier初始化，考虑了网络的深度和宽度
+        fan_in = shape[1] if len(shape) > 1 else shape[0]
+        fan_out = shape[0]
+        # 使用适应性的标准差
+        std = (2.0 / (fan_in + fan_out)) ** 0.5 * 0.8  # 稍微保守一点
+        return torch.empty(shape, device=device).normal_(0, std)
     else:
         raise ValueError(f"未知的初始化策略: {strategy}")
 

@@ -23,7 +23,7 @@ from pathlib import Path
 import math
 
 from life_NN.models.backbones import LstmSmall
-from life_NN.models.layers import LifeLinear
+from life_NN.models.layers import LifeLinear, LifeSequential
 from common.config import get_device
 from common.metrics import perplexity
 from common.profiler import step_timer
@@ -31,9 +31,13 @@ from common.profiler import step_timer
 
 
 class LMHead(nn.Module):
-    def __init__(self, hidden: int, vocab_size: int) -> None:
+    def __init__(self, hidden: int, vocab_size: int, use_life_linear: bool = True) -> None:
         super().__init__()
-        self.proj = nn.Linear(hidden, vocab_size)
+        if use_life_linear:
+            # 使用LifeLinear实现生命神经网络机制
+            self.proj = LifeLinear(hidden, vocab_size, kill_fraction_max=0.1)
+        else:
+            self.proj = nn.Linear(hidden, vocab_size)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         return self.proj(x)
@@ -60,9 +64,19 @@ def build_model(vocab_size: int, cfg: Dict) -> nn.Module:
     
     # 创建LSTM核心，传入配置参数
     core = LstmSmall(vocab_size, emb=emb_dim, hidden=hidden_dim, num_layers=num_layers)
-    # 中间可插入 LifeLinear 以示例（此处使用线性映射保持简洁）
-    head = LMHead(core.hidden, vocab_size)
-    model = nn.Sequential(core, head)
+    
+    # 检查是否启用生命神经网络头部
+    use_life_head = cfg.get("model", {}).get("head", {}).get("type") == "LifeLinear"
+    head = LMHead(core.hidden, vocab_size, use_life_linear=use_life_head)
+    
+    if use_life_head:
+        # 使用LifeSequential包装以支持生命机制
+        model = nn.Sequential(core, LifeSequential([head]))
+        print("使用生命神经网络头部 (LifeLinear)")
+    else:
+        model = nn.Sequential(core, head)
+        print("使用标准线性头部")
+    
     return model
 
 
@@ -306,6 +320,9 @@ def train(cfg: Dict) -> None:
 
     # 训练循环
     steps_per_epoch = len(dl_train)
+    interval = int(cfg["lnn"].get("surgery_interval_steps", 999999)) if "lnn" in cfg else 999999
+    surgery_warmup_epochs = int(cfg["lnn"].get("surgery_warmup_epochs", 5)) if "lnn" in cfg else 5
+    
     for epoch in range(start_epoch, int(cfg["train"]["epochs"])):
         model.train()
         for it, (xb, yb) in enumerate(dl_train):
@@ -321,8 +338,34 @@ def train(cfg: Dict) -> None:
             scaler.update()
             opt.zero_grad(set_to_none=True)
             
-            # 记录训练日志
+            # 更新生命值
+            if len(model) > 1 and isinstance(model[1], LifeSequential):
+                model[1].step_life()
+            
+            # 生命神经网络手术机制
             global_step = epoch * steps_per_epoch + it + 1
+            if (epoch + 1) > surgery_warmup_epochs and (global_step % interval == 0):
+                if len(model) > 1 and isinstance(model[1], LifeSequential):
+                    # 导入适配器中的surgery_step函数
+                    from life_NN.utils.surgery.surgery_adapter import surgery_step
+                    
+                    # 执行生命循环：死亡与再生的平衡
+                    new_opt = surgery_step(
+                        net=model[1], 
+                        old_opt=opt,
+                        per_layer_fraction=float(cfg["lnn"]["regrow"]["per_layer_fraction"]),
+                        min_new=int(cfg["lnn"]["regrow"]["min_new"]),
+                        max_new_total=int(cfg["lnn"]["regrow"]["max_new_total"]),
+                        strategy=str(cfg["lnn"]["regrow"]["strategy"]),
+                        input_bias_gamma=float(cfg["lnn"]["regrow"]["input_bias_gamma"]),
+                        init_scale=float(cfg["lnn"]["regrow"]["init_scale"]),
+                        birth_life=None if str(cfg["lnn"]["regrow"]["birth_life"]).lower() == "auto" else float(cfg["lnn"]["regrow"]["birth_life"]),
+                        migrate_adam_state=True
+                    )
+                    if new_opt is not None:
+                        opt = new_opt
+            
+            # 记录训练日志
             if global_step % log_interval_steps == 0:
                 log_entry = {
                     "epoch": epoch,
@@ -334,8 +377,17 @@ def train(cfg: Dict) -> None:
                         "throughput_per_s": (xb.size(0) / (stats.ms / 1000.0 + 1e-12)),
                         "max_cuda_mem_bytes": int(stats.max_cuda_mem),
                     },
-                    "lnn_stats": {},  # PTB任务暂时没有LNN层，保持格式一致
+                    "lnn_stats": {},  # 收集LNN统计信息
                 }
+                # 收集LNN特定统计信息
+                if len(model) > 1 and isinstance(model[1], LifeSequential):
+                    lnn_stats = {}
+                    for idx, layer in enumerate(model[1].layers):
+                        if isinstance(layer, LifeLinear):
+                            lnn_stats[f"lm_head_out_features"] = layer.out_features
+                            lnn_stats[f"lm_head_life_mean"] = layer.life.mean().item()
+                            lnn_stats[f"lm_head_life_std"] = layer.life.std().item()
+                    log_entry["lnn_stats"] = lnn_stats
                 log_data.append(log_entry)
 
         # 学习率调度

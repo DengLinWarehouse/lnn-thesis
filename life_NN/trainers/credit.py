@@ -317,6 +317,9 @@ def train(cfg: Dict, feature_dim: int | None = None) -> None:
 
     # 训练循环
     steps_per_epoch = len(dl_train)
+    interval = int(cfg["lnn"].get("surgery_interval_steps", 999999)) if "lnn" in cfg else 999999
+    surgery_warmup_epochs = int(cfg["lnn"].get("surgery_warmup_epochs", 5)) if "lnn" in cfg else 5
+    
     best_auc = best_val_auc
     for epoch in range(start_epoch, int(cfg["train"]["epochs"])):
         model.train()
@@ -335,8 +338,34 @@ def train(cfg: Dict, feature_dim: int | None = None) -> None:
             scaler.update()
             opt.zero_grad(set_to_none=True)
             
-            # 记录训练日志
+            # 更新生命值
+            if isinstance(model[1], LifeSequential):
+                model[1].step_life()
+            
+            # 生命神经网络手术机制
             global_step = epoch * steps_per_epoch + it + 1
+            if (epoch + 1) > surgery_warmup_epochs and (global_step % interval == 0):
+                if isinstance(model[1], LifeSequential):
+                    # 导入适配器中的surgery_step函数
+                    from life_NN.utils.surgery.surgery_adapter import surgery_step
+                    
+                    # 执行生命循环：死亡与再生的平衡
+                    new_opt = surgery_step(
+                        net=model[1], 
+                        old_opt=opt,
+                        per_layer_fraction=float(cfg["lnn"]["regrow"]["per_layer_fraction"]),
+                        min_new=int(cfg["lnn"]["regrow"]["min_new"]),
+                        max_new_total=int(cfg["lnn"]["regrow"]["max_new_total"]),
+                        strategy=str(cfg["lnn"]["regrow"]["strategy"]),
+                        input_bias_gamma=float(cfg["lnn"]["regrow"]["input_bias_gamma"]),
+                        init_scale=float(cfg["lnn"]["regrow"]["init_scale"]),
+                        birth_life=None if str(cfg["lnn"]["regrow"]["birth_life"]).lower() == "auto" else float(cfg["lnn"]["regrow"]["birth_life"]),
+                        migrate_adam_state=True
+                    )
+                    if new_opt is not None:
+                        opt = new_opt
+            
+            # 记录训练日志
             if global_step % log_interval_steps == 0:
                 log_entry = {
                     "epoch": epoch,

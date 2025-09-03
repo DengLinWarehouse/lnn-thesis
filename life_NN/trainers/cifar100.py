@@ -348,6 +348,9 @@ def train(cfg: Dict) -> None:
             global_step = epoch * steps_per_epoch + it + 1
             if (epoch + 1) > surgery_warmup_epochs and (global_step % interval == 0):
                 if isinstance(model[1], LifeSequential):
+                    # 导入适配器中的surgery_step函数
+                    from life_NN.utils.surgery.surgery_adapter import surgery_step
+                    
                     # Perform surgery step, which includes compact, regrow, and optimizer state migration
                     # Replace the separate compact, regrow, and optimizer rebuild with a single surgery_step call
                     new_opt = surgery_step(
@@ -477,5 +480,3 @@ def train(cfg: Dict) -> None:
         if stop_training:
             print(f"Reached fixed time budget ({max_minutes} min). Stopping training early.")
             break
-
-
