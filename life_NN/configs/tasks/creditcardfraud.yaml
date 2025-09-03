@@ -53,10 +53,12 @@ train:
   
   # 信用卡任务特定的优化器配置（覆盖默认值）
   optimizer:
+    name: AdamW         # 与经典NN保持一致
     lr: 3.0e-3          # 表格数据通常需要较高学习率
     weight_decay: 1.0e-4 # 较小的权重衰减适合表格数据
     
   scheduler:
+    name: cosine        # 与经典NN保持一致
     warmup_epochs: 10   # 较长的预热期适合不平衡数据
   
   # 信用卡任务特定的检查点配置

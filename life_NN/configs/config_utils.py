@@ -211,7 +211,7 @@ def _ensure_config_consistency(config: Dict[str, Any]) -> None:
 
 def validate_config(config: Dict[str, Any]) -> None:
     """
-    验证配置的有效性
+    验证配置的有效性 - 增强版，支持深度校验
     
     参数:
         config: 要验证的配置字典
@@ -226,31 +226,186 @@ def validate_config(config: Dict[str, Any]) -> None:
             raise ValueError(f"缺少必需的配置键: {key}")
     
     # 检查数据集配置
-    dataset = config['dataset']
-    if 'name' not in dataset:
-        raise ValueError("dataset配置中缺少'name'字段")
+    _validate_dataset_config(config['dataset'])
     
     # 检查模型配置
-    model = config['model']
+    _validate_model_config(config['model'], config['dataset'])
+    
+    # 检查训练配置
+    _validate_train_config(config['train'])
+    
+    # 检查LNN配置（如果存在）
+    if 'lnn' in config:
+        _validate_lnn_config(config['lnn'])
+    
+    # 检查配置间的一致性
+    _validate_cross_config_consistency(config)
+
+
+def _validate_dataset_config(dataset: Dict[str, Any]) -> None:
+    """验证数据集配置的完整性"""
+    required_fields = ['name', 'num_classes']
+    for field in required_fields:
+        if field not in dataset:
+            raise ValueError(f"dataset配置中缺少'{field}'字段")
+    
+    # 验证数据集特定参数
+    if dataset['name'] == 'CIFAR100':
+        if dataset['num_classes'] != 100:
+            raise ValueError("CIFAR100数据集的num_classes必须为100")
+        if 'input_size' in dataset and dataset['input_size'] != [3, 32, 32]:
+            raise ValueError("CIFAR100数据集的input_size必须为[3, 32, 32]")
+    
+    elif dataset['name'] == 'CreditCardFraud':
+        if dataset['num_classes'] != 2:
+            raise ValueError("CreditCardFraud数据集的num_classes必须为2")
+    
+    elif dataset['name'] == 'PTB':
+        if 'vocab_size' not in dataset:
+            raise ValueError("PTB数据集配置中缺少'vocab_size'字段")
+
+
+def _validate_model_config(model: Dict[str, Any], dataset: Dict[str, Any]) -> None:
+    """验证模型配置的完整性和一致性"""
     if 'backbone' not in model:
         raise ValueError("model配置中缺少'backbone'字段")
     if 'head' not in model:
         raise ValueError("model配置中缺少'head'字段")
     
-    # 检查训练配置
-    train = config['train']
-    if 'epochs' not in train:
-        raise ValueError("train配置中缺少'epochs'字段")
-    if 'batch_size' not in train:
-        raise ValueError("train配置中缺少'batch_size'字段")
+    head = model['head']
     
-    # 检查LNN配置（如果存在）
-    if 'lnn' in config:
-        lnn = config['lnn']
-        lnn_required = ['life_decay', 'death_threshold', 'surgery_interval_steps']
-        for key in lnn_required:
-            if key not in lnn:
-                raise ValueError(f"lnn配置中缺少'{key}'字段")
+    # 验证分类头配置
+    if 'type' not in head:
+        raise ValueError("model.head配置中缺少'type'字段")
+    
+    if 'layers' not in head:
+        raise ValueError("model.head配置中缺少'layers'字段")
+    
+    layers = head['layers']
+    if not isinstance(layers, list) or len(layers) == 0:
+        raise ValueError("model.head.layers必须是非空列表")
+    
+    # 验证输出层与数据集类别数的一致性
+    output_dim = layers[-1]
+    expected_classes = dataset['num_classes']
+    if output_dim != expected_classes:
+        raise ValueError(
+            f"模型输出维度({output_dim})与数据集类别数({expected_classes})不匹配"
+        )
+    
+    # 验证层宽度的合理性
+    for i, width in enumerate(layers[:-1]):  # 除了输出层
+        if width <= 0:
+            raise ValueError(f"第{i+1}层的宽度({width})必须大于0")
+        if width > 10000:  # 防止配置错误导致的过大网络
+            raise ValueError(f"第{i+1}层的宽度({width})过大，可能存在配置错误")
+    
+    # 验证LNN特定配置
+    if head['type'] in ['LifeMLP', 'LifeSequential']:
+        if 'life_config' not in head:
+            raise ValueError(f"使用{head['type']}时必须提供life_config配置")
+
+
+def _validate_train_config(train: Dict[str, Any]) -> None:
+    """验证训练配置的合理性"""
+    required_fields = ['epochs', 'batch_size']
+    for field in required_fields:
+        if field not in train:
+            raise ValueError(f"train配置中缺少'{field}'字段")
+    
+    # 验证数值范围
+    if train['epochs'] <= 0:
+        raise ValueError("训练轮数(epochs)必须大于0")
+    if train['epochs'] > 1000:
+        raise ValueError("训练轮数(epochs)过大，可能存在配置错误")
+    
+    if train['batch_size'] <= 0:
+        raise ValueError("批次大小(batch_size)必须大于0")
+    if train['batch_size'] > 2048:
+        raise ValueError("批次大小(batch_size)过大，可能导致内存不足")
+    
+    # 验证优化器配置
+    if 'optimizer' in train:
+        opt = train['optimizer']
+        if 'lr' in opt and (opt['lr'] <= 0 or opt['lr'] > 1.0):
+            raise ValueError(f"学习率({opt['lr']})超出合理范围(0, 1.0]")
+        if 'weight_decay' in opt and opt['weight_decay'] < 0:
+            raise ValueError("权重衰减(weight_decay)不能为负数")
+
+
+def _validate_lnn_config(lnn: Dict[str, Any]) -> None:
+    """验证LNN配置的完整性和合理性"""
+    required_fields = ['life_decay', 'death_threshold', 'surgery_interval_steps']
+    for field in required_fields:
+        if field not in lnn:
+            raise ValueError(f"lnn配置中缺少'{field}'字段")
+    
+    # 验证生命机制参数范围
+    if lnn['life_decay'] <= 0 or lnn['life_decay'] > 1.0:
+        raise ValueError(f"life_decay({lnn['life_decay']})必须在(0, 1.0]范围内")
+    
+    if lnn['death_threshold'] <= 0:
+        raise ValueError(f"death_threshold({lnn['death_threshold']})必须大于0")
+    
+    if lnn['surgery_interval_steps'] <= 0:
+        raise ValueError(f"surgery_interval_steps({lnn['surgery_interval_steps']})必须大于0")
+    
+    # 验证可选参数
+    if 'kill_fraction_max' in lnn:
+        if lnn['kill_fraction_max'] <= 0 or lnn['kill_fraction_max'] >= 1.0:
+            raise ValueError(f"kill_fraction_max({lnn['kill_fraction_max']})必须在(0, 1.0)范围内")
+    
+    if 'ema_alpha' in lnn:
+        if lnn['ema_alpha'] <= 0 or lnn['ema_alpha'] > 1.0:
+            raise ValueError(f"ema_alpha({lnn['ema_alpha']})必须在(0, 1.0]范围内")
+    
+    # 验证再生配置
+    if 'regrow' in lnn and lnn['regrow'].get('enabled', False):
+        regrow = lnn['regrow']
+        if 'per_layer_fraction' in regrow:
+            if regrow['per_layer_fraction'] <= 0 or regrow['per_layer_fraction'] > 1.0:
+                raise ValueError(f"regrow.per_layer_fraction({regrow['per_layer_fraction']})必须在(0, 1.0]范围内")
+
+
+def _validate_cross_config_consistency(config: Dict[str, Any]) -> None:
+    """验证配置间的交叉一致性"""
+    # 验证实验名称与任务的一致性
+    experiment = config['experiment']
+    dataset_name = config['dataset']['name'].lower()
+    
+    if 'cifar' in dataset_name and 'cifar' not in experiment.lower():
+        raise ValueError(f"实验名称'{experiment}'与数据集'{dataset_name}'不匹配")
+    elif 'credit' in dataset_name and 'credit' not in experiment.lower():
+        raise ValueError(f"实验名称'{experiment}'与数据集'{dataset_name}'不匹配")
+    elif 'ptb' in dataset_name and 'ptb' not in experiment.lower():
+        raise ValueError(f"实验名称'{experiment}'与数据集'{dataset_name}'不匹配")
+    
+    # 验证backbone与任务的匹配性
+    backbone = config['model']['backbone']
+    if 'cifar' in dataset_name and 'cnn' not in backbone.lower():
+        raise ValueError(f"CIFAR任务应使用CNN backbone，当前为: {backbone}")
+    elif 'credit' in dataset_name and ('mlp' not in backbone.lower() and 'tab' not in backbone.lower()):
+        raise ValueError(f"Credit任务应使用MLP/TabMLP backbone，当前为: {backbone}")
+    elif 'ptb' in dataset_name and 'lstm' not in backbone.lower():
+        raise ValueError(f"PTB任务应使用LSTM backbone，当前为: {backbone}")
+    
+    # 验证LNN参数与模型配置的同步性
+    if 'lnn' in config and 'model' in config:
+        lnn_config = config['lnn']
+        model_config = config['model']
+        
+        # 检查head中的life_config是否与lnn配置同步
+        if 'head' in model_config and 'life_config' in model_config['head']:
+            head_life_config = model_config['head']['life_config']
+            sync_params = ['life_decay', 'death_threshold', 'kill_fraction_max', 'ema_alpha']
+            
+            for param in sync_params:
+                if param in lnn_config and param in head_life_config:
+                    if lnn_config[param] != head_life_config[param]:
+                        raise ValueError(
+                            f"LNN配置中的{param}({lnn_config[param]})与"
+                            f"模型head配置中的{param}({head_life_config[param]})不一致"
+                        )
 
 
 # 便捷函数：用于快速加载任务配置

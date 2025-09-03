@@ -42,9 +42,12 @@ dataset:
   augmentation:
     # 随机裁剪：与LNN相同的参数
     random_crop: {size: 32, padding: 4}
-    
     # 随机翻转：与LNN相同的概率
     random_horizontal_flip: {p: 0.5}
+    # 添加更强的数据增强以提升泛化能力（与LNN保持一致）
+    cutout: {n_holes: 1, length: 16}  # Cutout增强
+    random_erasing: {p: 0.5, scale: [0.02, 0.33], ratio: [0.3, 3.3]}  # RandomErasing
+    color_jitter: {brightness: 0.4, contrast: 0.4, saturation: 0.4, hue: 0.1}  # 颜色抖动
 
 # ===================================================================
 # 训练配置 - 关键对齐参数

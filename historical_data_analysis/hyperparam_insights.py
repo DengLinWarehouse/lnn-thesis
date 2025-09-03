@@ -33,7 +33,7 @@ import numpy as np
 import yaml
 
 
-ROOT = Path("historical_data_analysis")
+ROOT = Path(".")  # 当前目录就是historical_data_analysis
 
 
 def load_frames(model_type: Optional[str], task: Optional[str]) -> List[pd.DataFrame]:
@@ -47,12 +47,13 @@ def load_frames(model_type: Optional[str], task: Optional[str]) -> List[pd.DataF
         targets.append(ROOT / "classic_NN_experiments" / f"{task}_experiments.csv")
     # Fallback merged-all
     targets.append(ROOT / "all_experiments_cleaned.csv")
-
+    
     for p in targets:
         if p.exists():
             try:
                 frames.append(pd.read_csv(p, encoding="utf-8"))
-            except Exception:
+            except Exception as e:
+                print(f"Warning: Failed to load {p}: {e}")
                 continue
     return frames
 

@@ -1,23 +1,24 @@
 experiment: credit_baseline
 output_dir: classic_NN/experiments/credit
 # seed_list: [0, 1, 2, 3, 4]
-seed_list: [0]
+seed_list: [0, 1, 2]  # 与LNN保持一致
 
 
 dataset:
   name: CreditCardFraud
   path: dataset/creditcardfraud
+  num_classes: 2  # 二分类任务
   target: Class
   features: auto
   split: {train: 0.8, val: 0.1, test: 0.1, stratify: true}
 
 train:
   run_mode: resume_training
-  epochs: 50
+  epochs: 100  # 与LNN保持一致
   batch_size: 1024
   class_weighting: true
-  optimizer: {name: AdamW, lr: 1.5e-3, weight_decay: 1.0e-5}
-  scheduler: {name: cosine, warmup_epochs: 2}
+  optimizer: {name: AdamW, lr: 3.0e-3, weight_decay: 1.0e-4}  # 与LNN保持一致
+  scheduler: {name: cosine, warmup_epochs: 10}  # 与LNN保持一致
   amp: true
   compile: false
   checkpoint_interval_epochs: 10
@@ -34,16 +35,17 @@ train:
   resume_policy: resume
 
 model:
-  backbone: tab_mlp
+  backbone: TabMLPBackbone  # 与LNN保持一致
   
   # Backbone参数配置：与LNN保持一致的初始结构
-  backbone:
-    hidden_dims: [128, 64]  # MLP隐藏层维度
-    dropout: 0.1            # Dropout比例
+  backbone_config:
+    in_features: 30      # 输入特征数量
+    hidden: [128, 64]    # 隐藏层配置
+    dropout: 0.1         # Dropout比例
   
   head:
     type: MLP
-    layers: [128, 128, 64, 32, 1]     # 分类头层配置：[输入维度, 隐藏维度, 输出维度]
+    layers: [64, 128, 64, 32, 1]  # 与LNN保持一致的分类头层配置
 
 metrics:
   - auc

@@ -36,10 +36,14 @@ dataset:
   # 归一化方案：使用ImageNet预训练统计通常效果更好
   normalization: imagenet
   
-  # 数据增强配置：CIFAR-100专用增强策略
+  # 数据增强配置：CIFAR-100增强策略 - 提升性能
   augmentation:
     random_crop: {size: 32, padding: 4}
     random_horizontal_flip: {p: 0.5}
+    # 添加更强的数据增强以提升泛化能力
+    cutout: {n_holes: 1, length: 16}  # Cutout增强
+    random_erasing: {p: 0.5, scale: [0.02, 0.33], ratio: [0.3, 3.3]}  # RandomErasing
+    color_jitter: {brightness: 0.4, contrast: 0.4, saturation: 0.4, hue: 0.1}  # 颜色抖动
 
 # ===================================================================
 # CIFAR-100训练配置（覆盖默认配置）
@@ -50,11 +54,11 @@ train:
   epochs: 150
   batch_size: 256
   
-  # CIFAR-100优化器配置
+  # CIFAR-100优化器配置 - 与经典NN对齐
   optimizer:
     name: AdamW
-    lr: 2.0e-3
-    weight_decay: 5.0e-4
+    lr: 5.0e-4  # 与经典NN保持一致，确保公平对比
+    weight_decay: 1.0e-4  # 与经典NN保持一致
     
   scheduler:
     name: cosine
@@ -76,8 +80,8 @@ train:
 # CIFAR-100模型架构配置（继承CNN架构 + 任务特定参数）
 # ===================================================================
 model:
-  # 主干网络：使用生命卷积CNN（继承自models/cnn.yaml）
-  backbone: life_cnn
+  # 主干网络：使用与经典NN相同的CNN架构确保公平对比
+  backbone: cnn_small
   
   # 大部分life_cnn_config参数继承自models/cnn.yaml的life_cnn_backbone
   # 这里只定义CIFAR-100特有的覆盖参数
@@ -96,18 +100,26 @@ model:
 # ===================================================================
 lnn:
   # 继承common/base.yaml中的默认LNN配置
-  # 这里只定义与默认值不同的参数
+  # 基于历史数据分析优化的参数配置
   
-  # CIFAR-100针对性优化：使用较长的手术间隔以保证训练稳定性
-  surgery_interval_steps: 1500  # 覆盖默认值
+  # 生命机制核心参数 - 基于最佳实验结果优化
+  life_decay: 1.0e-4      # 保持默认值，适合CIFAR-100
+  death_threshold: 2.5    # 稍微提高阈值，减少过度剪枝
+  kill_fraction_max: 0.01 # 保守的剪枝比例，确保训练稳定性
   
-  # 其他参数继承自base.yaml的lnn_defaults:
-  # - life_decay: 1.0e-4
-  # - death_threshold: 2.0  
-  # - kill_fraction_max: 0.01
-  # - ema_alpha: 0.9
-  # - ema_input_alpha: 0.95
-  # - regrow: 所有再生参数都使用默认值
+  # 手术间隔优化：平衡性能和稳定性
+  surgery_interval_steps: 1200  # 比之前更频繁，但仍保持稳定性
+  
+  # 再生策略优化
+  regrow:
+    enabled: true
+    per_layer_fraction: 0.04  # 适中的再生比例
+    max_new_total: 128        # 控制总再生数量
+    birth_life: 3.0          # 新生神经元初始寿命
+    
+  # EMA参数优化
+  ema_alpha: 0.9
+  ema_input_alpha: 0.95
 
 # ===================================================================
 # CIFAR-100评估指标（继承默认指标 + 任务特定指标）

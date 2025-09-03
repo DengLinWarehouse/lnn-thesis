@@ -183,8 +183,20 @@ LifeNeuralNetwork/                              # 项目根目录 - 生命神经
 │   ├── 📁 examples/                            # 配置示例文件
 │   │   ├── history_clean_config.yaml         # 历史数据清理配置
 │   │   └── insights_config.yaml              # 数据洞察配置
+│   ├── 📁 config_reports/                     # 配置对比报告 🆕
+│   │   └── config_comparison_*.txt            # 自动生成的配置差异报告
 │   ├── clean_and_merge_history.py            # 历史数据清理和合并工具
-│   └── hyperparam_insights.py                # 超参数洞察分析工具
+│   ├── hyperparam_insights.py                # 超参数洞察分析工具
+│   ├── interactive_dashboard.py              # 交互式实验分析仪表板 🆕
+│   │   ├── InteractiveDashboard类             # 交互式仪表板主类
+│   │   ├── create_performance_comparison()    # 创建性能对比图表
+│   │   ├── create_training_curves()           # 创建训练曲线对比
+│   │   ├── create_hyperparameter_analysis()   # 创建超参数分析图表
+│   │   ├── perform_significance_test()        # 执行统计显著性检验
+│   │   └── run_dashboard()                    # 运行交互式仪表板
+│   └── run_dashboard.py                      # 仪表板启动脚本 🆕
+│       ├── check_dependencies()               # 检查必要依赖包
+│       └── main()                             # 启动Streamlit服务器
 │
 ├── 📁 life_NN/                              # 生命神经网络（LNN）实验模块
 │   ├── 📁 configs/                          # 分层LNN配置文件目录 ✅ 已优化
@@ -202,11 +214,17 @@ LifeNeuralNetwork/                              # 项目根目录 - 生命神经
 │   │   │   ├── cifar100_legacy.yaml        # 原始CIFAR-100配置备份
 │   │   │   ├── creditcardfraud_legacy.yaml # 原始信用卡配置备份
 │   │   │   └── ptb_legacy.yaml             # 原始PTB配置备份
-│   │   └── config_utils.py                  # 配置管理工具（支持分层继承）
-│   │       ├── load_config()                # 加载配置文件
-│   │       ├── deep_merge_dict()            # 深度合并配置字典
-│   │       ├── build_full_config()          # 构建完整配置
-│   │       └── load_cifar100_config()       # 加载CIFAR-100配置
+│   │   ├── config_utils.py                  # 配置管理工具（支持分层继承）
+│   │   │   ├── load_config()                # 加载配置文件
+│   │   │   ├── deep_merge_dict()            # 深度合并配置字典
+│   │   │   ├── build_full_config()          # 构建完整配置
+│   │   │   ├── validate_config()            # 增强配置校验（深度校验）🆕
+│   │   │   └── load_cifar100_config()       # 加载CIFAR-100配置
+│   │   └── config_comparison.py            # 配置对比验证工具 🆕
+│   │       ├── ConfigComparator类           # 配置对比器
+│   │       ├── compare_configs()            # 对比LNN与经典NN配置
+│   │       ├── generate_report()            # 生成配置差异报告
+│   │       └── perform_significance_test()  # 统计显著性检验
 │   │
 │   ├── 📁 data/                             # LNN数据加载模块
 │   │   └── cifar.py                          # CIFAR数据集加载（与classic_NN相同）
@@ -272,6 +290,14 @@ LifeNeuralNetwork/                              # 项目根目录 - 生命神经
 │   │       └── _load_ptb_tokens()            # PTB数据加载（同classic_NN）
 │   │
 │   └── 📁 utils/                            # LNN专用工具
+│       ├── enhanced_logging.py              # 增强日志记录系统 🆕
+│       │   ├── EnhancedLNNLogger类          # 增强LNN日志记录器
+│       │   ├── log_surgery_start()          # 记录手术开始
+│       │   ├── log_surgery_kill_phase()     # 记录剪枝阶段详情
+│       │   ├── log_surgery_regrow_phase()   # 记录再生阶段详情
+│       │   ├── log_extreme_parameter_state() # 记录极端参数状态
+│       │   ├── generate_surgery_report()    # 生成手术报告
+│       │   └── create_enhanced_logger()     # 便捷创建函数
 │       └── 📁 surgery/                      # 模块化网络手术工具包
 │           ├── __init__.py                   # 统一导入接口
 │           ├── optimizer_state.py            # 优化器状态管理
@@ -419,6 +445,12 @@ model:
 - **🆕 `models/lstm.yaml`**: LSTM架构专用配置
 - **🆕 `legacy_backup/`**: 原始配置安全备份目录
 - **🔧 优化 `config_utils.py`**: 支持完整的分层配置继承
+- **🆕 `config_comparison.py`**: 配置对比验证工具，确保LNN与经典NN配置一致性
+
+### 新增工具与系统
+- **🆕 `utils/enhanced_logging.py`**: 增强日志记录系统，支持极端参数监控和异常检测
+- **🆕 `historical_data_analysis/interactive_dashboard.py`**: 交互式实验数据分析仪表板
+- **🆕 `historical_data_analysis/run_dashboard.py`**: 仪表板启动脚本
 
 ### 使用指南
 详见 `YAML参数优化指南.md` 中的"配置修改最佳实践"章节。
