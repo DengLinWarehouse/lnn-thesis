@@ -58,10 +58,31 @@ def surgery_step(
         )
         
         if death_count > 0 or birth_count > 0:
-            print(f"生命循环完成：死亡 {death_count} 个神经元，再生 {birth_count} 个新神经元")
-            print(f"净变化：{birth_count - death_count:+d} 个神经元")
+            print(f"\n🧬 神经元生命循环完成：死亡 {death_count} 个神经元，再生 {birth_count} 个新神经元")
+            print(f"    📈 净变化：{birth_count - death_count:+d} 个神经元")
+            
+            # 显示网络总体状态
+            total_neurons = 0
+            alive_neurons = 0
+            for layer in net.layers:
+                if hasattr(layer, 'out_features'):
+                    total_neurons += layer.out_features
+                    if hasattr(layer, 'alive_mask'):
+                        alive_neurons += layer.alive_mask.sum().item()
+                    else:
+                        alive_neurons += layer.out_features
+                elif hasattr(layer, 'out_channels'):
+                    total_neurons += layer.out_channels
+                    if hasattr(layer, 'alive_mask'):
+                        alive_neurons += layer.alive_mask.sum().item()
+                    else:
+                        alive_neurons += layer.out_channels
+            
+            if total_neurons > 0:
+                alive_ratio = alive_neurons / total_neurons
+                print(f"    🌟 网络活力：{alive_neurons}/{total_neurons} ({alive_ratio:.1%})")
         else:
-            print("网络生命平衡：无需调整")
+            print("🔄 网络生命平衡：无需调整")
         
         # 返回优化器
         return old_opt if migrate_adam_state else None
@@ -133,7 +154,9 @@ def _perform_life_balance(
             
             total_deaths += deaths
             if deaths > 0:
-                print(f"Layer {i}: {deaths} 个神经元自然死亡 (剩余: {layer.alive_mask.sum().item()})")
+                remaining = layer.alive_mask.sum().item()
+                life_mean = layer.life[layer.alive_mask].mean().item() if remaining > 0 else 0.0
+                print(f"💀 Layer {i}: {deaths} 个神经元自然死亡 (剩余: {remaining}, 平均生命值: {life_mean:.3f})")
     
     # 第二阶段：智能再生 - 根据网络需求添加新神经元
     for i, layer in enumerate(layers):
@@ -168,7 +191,7 @@ def _perform_life_balance(
                         break
                 
                 # 添加新神经元
-                print(f"Layer {i}: 再生 {num_to_add} 个新神经元 (当前活跃: {current_active})")
+                print(f"🌱 Layer {i}: 再生 {num_to_add} 个新神经元 (当前活跃: {current_active} -> {current_active + num_to_add})")
                 
                 # 设置新生神经元的生命值
                 if birth_life is not None and hasattr(layer, 'life_init'):

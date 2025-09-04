@@ -130,6 +130,39 @@ lnn:
   # 表格数据更频繁的手术间隔
   surgery_interval_steps: 500
   
+  # 神经元活动监控
+  neuron_report_interval: 300  # 神经元活动统计报告间隔（步数）
+  
+  # 层级动态变化配置 - 不平衡分类特化
+  layer_dynamics:
+    enabled: true  # 启用层级动态变化
+    safety_mode: "aggressive"  # 表格数据可以使用激进模式
+    enable_safety: true  # 启用安全机制
+    layer_change_interval: 50  # 较短的检查间隔适合快速收敛的表格数据
+    
+    # 层级死亡配置 - 不平衡分类特化
+    death:
+      neuron_ratio_threshold: 0.08  # 适中的存活比例（考虑类别不平衡）
+      life_threshold: 0.05  # 适中的生命值阈值
+      consecutive_periods: 3  # 较短的观察期（表格数据模式相对简单）
+      activation_threshold: 1.0e-5  # 适应表格数据的激活模式
+      gradient_threshold: 1.0e-7  # 标准的梯度检测
+    
+    # 层级生长配置 - 不平衡分类特化
+    birth:
+      overfit_signal_periods: 2  # 表格数据过拟合检测更快
+      gradient_anomaly_threshold: 2.0e-3  # 适应MLP的梯度特性
+      capacity_threshold: 0.85  # 较低的容量阈值（允许更早扩展）
+      max_new_layers_per_epoch: 2  # 允许更多的层增长
+    
+    # 安全约束 - 不平衡分类特化
+    safety:
+      min_network_depth: 2  # 表格数据可以使用较浅的网络
+      max_layer_changes_per_epoch: 3  # 允许更频繁的变化
+      layer_change_cooldown: 30  # 较短的冷却期
+      performance_degradation_threshold: 0.15  # 适应不平衡数据的性能波动
+      max_consecutive_degradations: 5  # 标准的紧急响应
+  
   # 针对表格数据的再生配置
   regrow:
     enabled: true

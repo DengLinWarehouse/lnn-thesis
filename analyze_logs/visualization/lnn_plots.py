@@ -12,6 +12,9 @@ import numpy as np
 from typing import List, Dict, Any, Optional
 from pathlib import Path
 
+# 设置matplotlib配置文件，使其支持中文显示
+plt.rcParams['font.sans-serif'] = ['SimHei']  # 指定默认字体为黑体
+plt.rcParams['axes.unicode_minus'] = False  # 正确显示负号
 
 def plot_lnn_stats(lnn_data: List[Dict[str, Any]], save_path: Optional[Path] = None) -> None:
     """

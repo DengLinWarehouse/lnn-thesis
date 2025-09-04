@@ -323,11 +323,20 @@ def train(cfg: Dict) -> None:
     interval = int(cfg["lnn"].get("surgery_interval_steps", 999999)) if "lnn" in cfg else 999999
     surgery_warmup_epochs = int(cfg["lnn"].get("surgery_warmup_epochs", 5)) if "lnn" in cfg else 5
     
+    # Track input shape changes for debugging
+    _prev_xb_shape = None
+    
     for epoch in range(start_epoch, int(cfg["train"]["epochs"])):
         model.train()
         for it, (xb, yb) in enumerate(dl_train):
             xb = xb.to(device)
             yb = yb.to(device)
+            
+            # Only print if shape changes
+            current_xb_shape = xb.shape
+            if current_xb_shape != _prev_xb_shape:
+                print(f"Input xb shape before model: {current_xb_shape}")
+                _prev_xb_shape = current_xb_shape
             
             with step_timer() as stats, autocast(device.type, enabled=scaler.is_enabled()):
                 logits = model(xb)
@@ -342,10 +351,92 @@ def train(cfg: Dict) -> None:
             if len(model) > 1 and isinstance(model[1], LifeSequential):
                 model[1].step_life()
             
-            # 生命神经网络手术机制
+            # 生命神经网络监控和动态调整
             global_step = epoch * steps_per_epoch + it + 1
-            if (epoch + 1) > surgery_warmup_epochs and (global_step % interval == 0):
-                if len(model) > 1 and isinstance(model[1], LifeSequential):
+            
+            # 初始化神经元活动跟踪器（如果还没有初始化）
+            if (epoch + 1) > surgery_warmup_epochs and len(model) > 1 and isinstance(model[1], LifeSequential):
+                if not hasattr(train, '_neuron_tracker'):
+                    from life_NN.utils.neuron_activity_tracker import NeuronActivityTracker
+                    
+                    # 从配置获取报告间隔
+                    report_interval = cfg.get("lnn", {}).get("neuron_report_interval", 800)  # PTB使用更长间隔
+                    train._neuron_tracker = NeuronActivityTracker(report_interval_steps=report_interval)
+                    train._neuron_tracker.initialize_tracking(model[1], global_step)
+                
+                # 更新神经元活动跟踪
+                if hasattr(train, '_neuron_tracker'):
+                    train._neuron_tracker.update_and_check_report(model[1], global_step)
+            
+            # 每步都进行层级监控和潜在的结构调整
+            if (epoch + 1) > surgery_warmup_epochs and len(model) > 1 and isinstance(model[1], LifeSequential):
+                # 初始化层级动态协调器（如果还没有初始化）
+                if not hasattr(train, '_layer_coordinator'):
+                    from life_NN.utils.surgery import create_layer_dynamics_system
+                    
+                    # 根据配置确定安全模式
+                    safety_mode = cfg.get("lnn", {}).get("layer_dynamics", {}).get("safety_mode", "conservative")
+                    enable_layer_dynamics = cfg.get("lnn", {}).get("layer_dynamics", {}).get("enabled", True)
+                    enable_safety = cfg.get("lnn", {}).get("layer_dynamics", {}).get("enable_safety", True)
+                    
+                    if enable_layer_dynamics:
+                        train._layer_coordinator, train._safety_manager = create_layer_dynamics_system(
+                            model[1], safety_mode=safety_mode, enable_safety=enable_safety
+                        )
+                        print(f"✨ 层级动态变化系统已启用 (模式: {safety_mode}, 安全: {enable_safety})")
+                    else:
+                        train._layer_coordinator = None
+                        train._safety_manager = None
+                
+                # 执行层级动态变化协调
+                if hasattr(train, '_layer_coordinator') and train._layer_coordinator is not None:
+                    # 计算验证损失（简化为训练损失）
+                    val_loss = loss.item()
+                    
+                    # 收集训练指标
+                    training_metrics = {
+                        'perplexity': perplexity(loss).item(),
+                        'step_time_ms': stats.ms,
+                        'throughput_per_s': (xb.size(0) / (stats.ms / 1000.0 + 1e-12)),
+                        'max_cuda_mem_bytes': int(stats.max_cuda_mem)
+                    }
+                    
+                    # 执行协调步骤
+                    coord_result = train._layer_coordinator.step(
+                        current_step=global_step,
+                        train_loss=loss.item(),
+                        val_loss=val_loss,
+                        metrics=training_metrics,
+                        optimizer=opt
+                    )
+                    
+                    # 处理协调结果
+                    if coord_result.get('network_changes', False):
+                        print(f"\n🔄 Step {global_step}: 语言模型层级结构发生变化")
+                        for action in coord_result.get('actions_taken', []):
+                            print(f"    ✨ {action}")
+                        
+                        # 显示网络状态摘要
+                        try:
+                            network_summary = train._layer_coordinator.get_network_summary()
+                            if network_summary:
+                                print(f"    📊 网络状态: 深度={network_summary.get('depth', 'N/A')}, "
+                                      f"生命层={network_summary.get('life_layers', 'N/A')}, "
+                                      f"总神经元={network_summary.get('total_neurons', 'N/A')}")
+                                print(f"    📝 当前困惑度: {perplexity(loss):.2f}")
+                        except:
+                            pass
+                    
+                    # 记录警告和错误
+                    if coord_result.get('warnings'):
+                        for warning in coord_result['warnings']:
+                            print(f"⚠️ 层级动态变化警告: {warning}")
+                    
+                    if not coord_result.get('validation_passed', True):
+                        print(f"❌ 层级动态变化验证失败")
+                
+                # 传统的神经元级手术（保持兼容性）
+                if global_step % interval == 0:
                     # 导入适配器中的surgery_step函数
                     from life_NN.utils.surgery.surgery_adapter import surgery_step
                     
@@ -378,6 +469,7 @@ def train(cfg: Dict) -> None:
                         "max_cuda_mem_bytes": int(stats.max_cuda_mem),
                     },
                     "lnn_stats": {},  # 收集LNN统计信息
+                    "layer_dynamics": {},  # 新增：层级动态变化统计
                 }
                 # 收集LNN特定统计信息
                 if len(model) > 1 and isinstance(model[1], LifeSequential):
@@ -388,6 +480,72 @@ def train(cfg: Dict) -> None:
                             lnn_stats[f"lm_head_life_mean"] = layer.life.mean().item()
                             lnn_stats[f"lm_head_life_std"] = layer.life.std().item()
                     log_entry["lnn_stats"] = lnn_stats
+                
+                # 收集层级动态变化统计（复用CIFAR100的逻辑）
+                layer_dynamics_stats = {}
+                
+                # 如果启用了层级动态变化，收集相关统计
+                if hasattr(train, '_layer_coordinator') and train._layer_coordinator is not None:
+                    coordinator_status = train._layer_coordinator.get_status_report()
+                    
+                    # 基本状态信息
+                    layer_dynamics_stats["enabled"] = True
+                    layer_dynamics_stats["safety_mode"] = coordinator_status.get("safety_mode", "unknown")
+                    layer_dynamics_stats["network_depth"] = coordinator_status.get("network_depth", 0)
+                    layer_dynamics_stats["life_layers_count"] = coordinator_status.get("life_layers_count", 0)
+                    layer_dynamics_stats["structure_changes"] = coordinator_status.get("performance_tracker", {}).get("structure_changes", 0)
+                    layer_dynamics_stats["successful_operations"] = coordinator_status.get("performance_tracker", {}).get("successful_operations", 0)
+                    layer_dynamics_stats["failed_operations"] = coordinator_status.get("performance_tracker", {}).get("failed_operations", 0)
+                    layer_dynamics_stats["rollbacks"] = coordinator_status.get("performance_tracker", {}).get("rollbacks", 0)
+                    layer_dynamics_stats["validation_failures"] = coordinator_status.get("performance_tracker", {}).get("validation_failures", 0)
+                    
+                    # 检查点和操作历史
+                    layer_dynamics_stats["checkpoints_count"] = coordinator_status.get("checkpoints_count", 0)
+                    layer_dynamics_stats["operation_history_length"] = coordinator_status.get("operation_history_length", 0)
+                    
+                    # 渐进式死亡状态
+                    gradual_death_status = coordinator_status.get("gradual_death_status", {})
+                    layer_dynamics_stats["dying_layers_count"] = len(gradual_death_status)
+                    if gradual_death_status:
+                        layer_dynamics_stats["dying_layers_progress"] = {
+                            str(layer_idx): status["progress"] for layer_idx, status in gradual_death_status.items()
+                        }
+                    
+                    # 层级状态详情
+                    layer_status = coordinator_status.get("layer_status", {})
+                    if layer_status:
+                        layer_dynamics_stats["layer_life_values"] = {}
+                        layer_dynamics_stats["layer_activity_values"] = {}
+                        for layer_key, status in layer_status.items():
+                            layer_dynamics_stats["layer_life_values"][layer_key] = status.get("life_value", 0.0)
+                            layer_dynamics_stats["layer_activity_values"][layer_key] = status.get("activity", 0.0)
+                
+                # 如果启用了安全管理器，收集安全统计
+                if hasattr(train, '_safety_manager') and train._safety_manager is not None:
+                    safety_status = train._safety_manager.get_safety_status()
+                    
+                    layer_dynamics_stats["safety_enabled"] = safety_status.get("safety_enabled", False)
+                    layer_dynamics_stats["emergency_active"] = safety_status.get("emergency_active", False)
+                    layer_dynamics_stats["performance_degradation"] = safety_status.get("performance_degradation", False)
+                    layer_dynamics_stats["stability_score"] = safety_status.get("stability_score", 1.0)
+                    layer_dynamics_stats["consecutive_degradations"] = safety_status.get("consecutive_degradations", 0)
+                    layer_dynamics_stats["recent_changes"] = safety_status.get("recent_changes", 0)
+                    layer_dynamics_stats["emergency_history_count"] = safety_status.get("emergency_history_count", 0)
+                    
+                    # 性能退化详情
+                    degradation_info = safety_status.get("degradation_info")
+                    if degradation_info:
+                        layer_dynamics_stats["degradation_severity"] = degradation_info.get("severity", "none")
+                        layer_dynamics_stats["loss_degradation"] = degradation_info.get("loss_degradation", False)
+                        layer_dynamics_stats["accuracy_degradation"] = degradation_info.get("accuracy_degradation", False)
+                        layer_dynamics_stats["gradient_anomaly"] = degradation_info.get("gradient_anomaly", False)
+                
+                # 如果没有启用层级动态变化
+                if not layer_dynamics_stats:
+                    layer_dynamics_stats["enabled"] = False
+                    layer_dynamics_stats["reason"] = "layer_dynamics_not_initialized"
+                
+                log_entry["layer_dynamics"] = layer_dynamics_stats
                 log_data.append(log_entry)
 
         # 学习率调度

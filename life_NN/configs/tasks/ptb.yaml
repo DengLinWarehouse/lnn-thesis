@@ -175,6 +175,39 @@ lnn:
   # 计算：400步 ≈ 400 * bptt个token
   surgery_interval_steps: 400
   
+  # 神经元活动监控
+  neuron_report_interval: 800  # 神经元活动统计报告间隔（步数）
+  
+  # 层级动态变化配置 - 语言模型特化
+  layer_dynamics:
+    enabled: true  # 启用层级动态变化
+    safety_mode: "conservative"  # 语言模型使用保守模式确保稳定性
+    enable_safety: true  # 启用安全机制
+    layer_change_interval: 200  # 较长的检查间隔适合语言模型
+    
+    # 层级死亡配置 - 语言模型特化
+    death:
+      neuron_ratio_threshold: 0.03  # 更严格的存活比例（语言模型稀疏性）
+      life_threshold: 0.01  # 更低的生命值阈值
+      consecutive_periods: 8  # 更长的观察期（语言模式需要更多时间确认）
+      activation_threshold: 5.0e-7  # 适应语言模型的激活模式
+      gradient_threshold: 5.0e-9  # 更敏感的梯度检测
+    
+    # 层级生长配置 - 语言模型特化
+    birth:
+      overfit_signal_periods: 5  # 语言模型需要更长时间确认过拟合
+      gradient_anomaly_threshold: 5.0e-4  # 适应LSTM的梯度特性
+      capacity_threshold: 0.95  # 更高的容量阈值
+      max_new_layers_per_epoch: 1  # 保守的层增长策略
+    
+    # 安全约束 - 语言模型特化
+    safety:
+      min_network_depth: 4  # 语言模型需要更多层次
+      max_layer_changes_per_epoch: 1  # 非常保守的变化频率
+      layer_change_cooldown: 100  # 更长的冷却期
+      performance_degradation_threshold: 0.05  # 更敏感的性能监控（困惑度变化）
+      max_consecutive_degradations: 3  # 更快的紧急响应
+  
   # 再生配置：语言模型的容量管理
   regrow:
     enabled: true

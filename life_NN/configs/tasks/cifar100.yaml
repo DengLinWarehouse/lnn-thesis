@@ -116,7 +116,7 @@ lnn:
   
   # 生命机制核心参数 - 基于最佳实验结果优化
   life_decay: 1.0e-4      # 保持默认值，适合CIFAR-100
-  death_threshold: 2.5    # 稍微提高阈值，减少过度剪枝
+  death_threshold: 2.0    # 稍微提高阈值，减少过度剪枝
   kill_fraction_max: 0.01 # 保守的剪枝比例，确保训练稳定性
   
   # 手术间隔优化：平衡性能和稳定性
@@ -153,6 +153,9 @@ metrics:
 # 层级动态变化配置（新增功能）
 # ===================================================================
 lnn:
+  # 神经元活动监控
+  neuron_report_interval: 500  # 神经元活动统计报告间隔（步数）
+  
   layer_dynamics:
     enabled: true  # 是否启用层级动态变化
     safety_mode: "balanced"  # 安全模式：conservative, balanced, aggressive

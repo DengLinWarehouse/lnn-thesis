@@ -32,7 +32,8 @@
 └── LNN特有配置 lnn/（仅生命神经网络）
     ├── 寿命机制参数
     ├── 结构手术参数
-    └── 再生机制参数
+    ├── 再生机制参数
+    └── 层级动态变化参数（新增）
 ```
 
 ### 参数重要性层级
@@ -43,6 +44,8 @@
 - `model.head.layers`（网络架构）
 - `lnn.death_threshold`（LNN死亡阈值）
 - `lnn.surgery_interval_steps`（LNN手术间隔）
+- `lnn.layer_dynamics.enabled`（层级动态变化开关）🆕
+- `lnn.layer_dynamics.safety_mode`（安全模式）🆕
 
 #### 🟡 重要参数（影响稳定性和效率）
 - `train.batch_size`（批次大小）
@@ -803,4 +806,114 @@ python -c "from config_utils import load_creditcard_config; print('✅ 信用卡
 python -c "from config_utils import load_cifar100_config; import yaml; print(yaml.dump(load_cifar100_config(), default_flow_style=False))"
 ```
 
+---
+
+## 层级动态变化参数详解 🆕
+
+### 参数分类与优先级
+
+#### 🔴 核心控制参数
+- `lnn.layer_dynamics.enabled`：是否启用层级动态变化
+- `lnn.layer_dynamics.safety_mode`：安全模式选择
+- `lnn.layer_dynamics.enable_safety`：是否启用安全机制
+
+#### 🟡 层级死亡参数
+- `lnn.layer_dynamics.death.neuron_ratio_threshold`：存活神经元比例阈值
+- `lnn.layer_dynamics.death.life_threshold`：层级生命值阈值
+- `lnn.layer_dynamics.death.consecutive_periods`：连续低生命值周期数
+
+#### 🟡 层级生长参数
+- `lnn.layer_dynamics.birth.overfit_signal_periods`：过拟合信号周期数
+- `lnn.layer_dynamics.birth.gradient_anomaly_threshold`：梯度异常阈值
+- `lnn.layer_dynamics.birth.capacity_threshold`：容量饱和阈值
+
+#### 🟢 安全约束参数
+- `lnn.layer_dynamics.safety.min_network_depth`：最小网络深度
+- `lnn.layer_dynamics.safety.max_layer_changes_per_epoch`：每epoch最大变化次数
+- `lnn.layer_dynamics.safety.layer_change_cooldown`：层级变化冷却期
+
+### 不同任务的推荐配置
+
+#### **CIFAR-100（图像分类）**
+```yaml
+lnn:
+  layer_dynamics:
+    enabled: true
+    safety_mode: "balanced"  # 平衡模式适合图像任务
+    death:
+      neuron_ratio_threshold: 0.05  # 标准阈值
+      consecutive_periods: 5  # 适中观察期
+    birth:
+      overfit_signal_periods: 3  # 较快检测过拟合
+      capacity_threshold: 0.9  # 标准容量阈值
+    safety:
+      min_network_depth: 3  # 图像任务最少3层
+      max_layer_changes_per_epoch: 2  # 适中变化频率
+```
+
+#### **PTB（语言模型）**
+```yaml
+lnn:
+  layer_dynamics:
+    enabled: true
+    safety_mode: "conservative"  # 语言模型需要保守策略
+    death:
+      neuron_ratio_threshold: 0.03  # 更严格的阈值
+      consecutive_periods: 8  # 更长观察期
+    birth:
+      overfit_signal_periods: 5  # 语言模型需要更长确认期
+      capacity_threshold: 0.95  # 更高容量阈值
+    safety:
+      min_network_depth: 4  # 语言模型需要更多层
+      max_layer_changes_per_epoch: 1  # 保守变化频率
+```
+
+#### **CreditCardFraud（表格数据）**
+```yaml
+lnn:
+  layer_dynamics:
+    enabled: true
+    safety_mode: "aggressive"  # 表格数据可以激进
+    death:
+      neuron_ratio_threshold: 0.08  # 适应不平衡数据
+      consecutive_periods: 3  # 快速响应
+    birth:
+      overfit_signal_periods: 2  # 快速检测过拟合
+      capacity_threshold: 0.85  # 较低容量阈值
+    safety:
+      min_network_depth: 2  # 表格数据可以较浅
+      max_layer_changes_per_epoch: 3  # 允许频繁变化
+```
+
+### 常见问题与解决方案
+
+#### **Q: 层级变化过于频繁**
+```yaml
+# 解决方案：增加约束
+safety.max_layer_changes_per_epoch: 1
+safety.layer_change_cooldown: 100
+safety_mode: "conservative"
+```
+
+#### **Q: 网络深度不断减少**
+```yaml
+# 解决方案：保护网络深度
+safety.min_network_depth: 4
+death.neuron_ratio_threshold: 0.03  # 更严格的死亡条件
+death.consecutive_periods: 8         # 更长的观察期
+```
+
+#### **Q: 训练性能下降**
+```yaml
+# 解决方案：暂时禁用或降低激进程度
+enabled: false  # 临时禁用
+# 或者
+safety_mode: "conservative"
+safety.performance_degradation_threshold: 0.05  # 更敏感的监控
+```
+
+---
+
 通过这种分层配置架构，您可以高效地管理复杂的实验配置，避免重复代码，提高维护效率！🎯
+
+**记住：层级动态变化是一个强大但复杂的功能。建议从默认配置开始，根据具体任务和数据特点逐步调优。始终监控训练日志中的结构变化信息，确保网络行为符合预期。**

@@ -246,9 +246,13 @@ class LayerDynamicsCoordinator:
             
             if death_occurred and dead_layers:
                 for layer_idx in dead_layers:
+                    # 获取层的详细信息用于观测
+                    layer_info = self._get_layer_info(layer_idx)
+                    
                     if self.safety_mode == "conservative":
                         # 保守模式：使用渐进式死亡
                         if self.gradual_death.start_gradual_death(self.network, layer_idx):
+                            print(f"🔄 Layer {layer_idx}: 开始渐进式死亡 ({layer_info['type']}, {layer_info['neurons']} 个神经元)")
                             result['actions'].append(f"开始第{layer_idx}层的渐进式死亡")
                             result['changes_made'] = True
                     else:
@@ -257,9 +261,12 @@ class LayerDynamicsCoordinator:
                             self.network, layer_idx
                         )
                         if success:
+                            print(f"💀 Layer {layer_idx}: 层级死亡完成 ({layer_info['type']}, 移除 {layer_info['neurons']} 个神经元)")
+                            print(f"    网络深度: {len(self.network.layers)} -> {len(self.network.layers)-1}")
                             result['actions'].append(f"移除第{layer_idx}层")
                             result['changes_made'] = True
                         else:
+                            print(f"❌ Layer {layer_idx}: 层级死亡失败 ({layer_info['type']})")
                             result['actions'].append(f"尝试移除第{layer_idx}层失败")
             
         except Exception as e:
@@ -286,15 +293,23 @@ class LayerDynamicsCoordinator:
                         insertion_reason="capacity_enhancement"
                     )
                     if success:
+                        # 获取新插入层的信息
+                        new_layer_info = self._get_layer_info(position)
+                        print(f"🌱 Layer {position}: 新层诞生 ({new_layer_info['type']}, {new_layer_info['neurons']} 个神经元)")
+                        print(f"    网络深度: {len(self.network.layers)-1} -> {len(self.network.layers)}")
+                        print(f"    插入原因: {operation_record.get('reason', 'capacity_enhancement')}")
+                        
                         result['actions'].append(f"在位置{position}插入新层")
                         result['changes_made'] = True
                         
                         # 如果是AdaptiveLayer，启动渐进式集成
-                        if isinstance(self.network.layers[position], AdaptiveLayer):
+                        if hasattr(self.network.layers[position], '__class__') and 'Adaptive' in self.network.layers[position].__class__.__name__:
+                            print(f"    🔄 启动渐进式集成 (30步)")
                             self.birth_executor.gradual_layer_integration(
                                 self.network, position, integration_steps=30
                             )
                     else:
+                        print(f"❌ Position {position}: 新层插入失败")
                         result['actions'].append(f"尝试在位置{position}插入新层失败")
             
         except Exception as e:
@@ -354,6 +369,61 @@ class LayerDynamicsCoordinator:
         except Exception as e:
             print(f"回滚失败: {e}")
             return False
+    
+    def _get_layer_info(self, layer_idx: int) -> Dict[str, Any]:
+        """获取层的详细信息用于观测显示"""
+        try:
+            if layer_idx >= len(self.network.layers):
+                return {"type": "Unknown", "neurons": 0, "alive": 0}
+            
+            layer = self.network.layers[layer_idx]
+            layer_type = layer.__class__.__name__
+            
+            # 获取神经元数量
+            if hasattr(layer, 'out_features'):
+                total_neurons = layer.out_features
+            elif hasattr(layer, 'out_channels'):
+                total_neurons = layer.out_channels
+            else:
+                total_neurons = 0
+            
+            # 获取活跃神经元数量
+            if hasattr(layer, 'alive_mask'):
+                alive_neurons = layer.alive_mask.sum().item()
+            else:
+                alive_neurons = total_neurons
+            
+            return {
+                "type": layer_type,
+                "neurons": total_neurons,
+                "alive": alive_neurons
+            }
+        except Exception as e:
+            return {"type": "Error", "neurons": 0, "alive": 0}
+    
+    def get_network_summary(self) -> Dict[str, Any]:
+        """获取网络状态摘要"""
+        try:
+            total_neurons = 0
+            life_layers = 0
+            
+            for layer in self.network.layers:
+                if hasattr(layer, 'out_features'):
+                    total_neurons += layer.out_features
+                elif hasattr(layer, 'out_channels'):
+                    total_neurons += layer.out_channels
+                
+                # 检查是否是生命层
+                if hasattr(layer, 'life') or hasattr(layer, 'alive_mask'):
+                    life_layers += 1
+            
+            return {
+                'depth': len(self.network.layers),
+                'life_layers': life_layers,
+                'total_neurons': total_neurons
+            }
+        except Exception as e:
+            return {'depth': 'Error', 'life_layers': 'Error', 'total_neurons': 'Error'}
     
     def get_status_report(self) -> Dict[str, Any]:
         """获取协调器状态报告"""

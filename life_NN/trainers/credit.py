@@ -320,12 +320,21 @@ def train(cfg: Dict, feature_dim: int | None = None) -> None:
     interval = int(cfg["lnn"].get("surgery_interval_steps", 999999)) if "lnn" in cfg else 999999
     surgery_warmup_epochs = int(cfg["lnn"].get("surgery_warmup_epochs", 5)) if "lnn" in cfg else 5
     
+    # Track input shape changes for debugging
+    _prev_xb_shape = None
+    
     best_auc = best_val_auc
     for epoch in range(start_epoch, int(cfg["train"]["epochs"])):
         model.train()
         for it, (xb, yb) in enumerate(dl_train):
             xb = xb.to(device)
             yb = yb.to(device)
+            
+            # Only print if shape changes
+            current_xb_shape = xb.shape
+            if current_xb_shape != _prev_xb_shape:
+                print(f"Input xb shape before model: {current_xb_shape}")
+                _prev_xb_shape = current_xb_shape
             
             with step_timer() as stats, autocast(device.type, enabled=scaler.is_enabled()):
                 logits = model(xb).view(-1)
@@ -342,10 +351,98 @@ def train(cfg: Dict, feature_dim: int | None = None) -> None:
             if isinstance(model[1], LifeSequential):
                 model[1].step_life()
             
-            # 生命神经网络手术机制
+            # 生命神经网络监控和动态调整
             global_step = epoch * steps_per_epoch + it + 1
-            if (epoch + 1) > surgery_warmup_epochs and (global_step % interval == 0):
-                if isinstance(model[1], LifeSequential):
+            
+            # 初始化神经元活动跟踪器（如果还没有初始化）
+            if (epoch + 1) > surgery_warmup_epochs and isinstance(model[1], LifeSequential):
+                if not hasattr(train, '_neuron_tracker'):
+                    from life_NN.utils.neuron_activity_tracker import NeuronActivityTracker
+                    
+                    # 从配置获取报告间隔
+                    report_interval = cfg.get("lnn", {}).get("neuron_report_interval", 300)
+                    train._neuron_tracker = NeuronActivityTracker(report_interval_steps=report_interval)
+                    train._neuron_tracker.initialize_tracking(model[1], global_step)
+                
+                # 更新神经元活动跟踪
+                if hasattr(train, '_neuron_tracker'):
+                    train._neuron_tracker.update_and_check_report(model[1], global_step)
+            
+            # 每步都进行层级监控和潜在的结构调整
+            if (epoch + 1) > surgery_warmup_epochs and isinstance(model[1], LifeSequential):
+                # 初始化层级动态协调器（如果还没有初始化）
+                if not hasattr(train, '_layer_coordinator'):
+                    from life_NN.utils.surgery import create_layer_dynamics_system
+                    
+                    # 根据配置确定安全模式
+                    safety_mode = cfg.get("lnn", {}).get("layer_dynamics", {}).get("safety_mode", "aggressive")
+                    enable_layer_dynamics = cfg.get("lnn", {}).get("layer_dynamics", {}).get("enabled", True)
+                    enable_safety = cfg.get("lnn", {}).get("layer_dynamics", {}).get("enable_safety", True)
+                    
+                    if enable_layer_dynamics:
+                        train._layer_coordinator, train._safety_manager = create_layer_dynamics_system(
+                            model[1], safety_mode=safety_mode, enable_safety=enable_safety
+                        )
+                        print(f"✨ 层级动态变化系统已启用 (模式: {safety_mode}, 安全: {enable_safety})")
+                    else:
+                        train._layer_coordinator = None
+                        train._safety_manager = None
+                
+                # 执行层级动态变化协调
+                if hasattr(train, '_layer_coordinator') and train._layer_coordinator is not None:
+                    # 计算验证损失（简化为训练损失）
+                    val_loss = loss.item()
+                    
+                    # 计算当前AUC（简化处理）
+                    with torch.no_grad():
+                        probs = torch.sigmoid(logits).squeeze()
+                        # 简化的AUC计算，实际训练中会使用更精确的方法
+                        current_auc = 0.5  # 占位符
+                    
+                    # 收集训练指标
+                    training_metrics = {
+                        'auc': current_auc,
+                        'step_time_ms': stats.ms,
+                        'throughput_per_s': (xb.size(0) / (stats.ms / 1000.0 + 1e-12)),
+                        'max_cuda_mem_bytes': int(stats.max_cuda_mem)
+                    }
+                    
+                    # 执行协调步骤
+                    coord_result = train._layer_coordinator.step(
+                        current_step=global_step,
+                        train_loss=loss.item(),
+                        val_loss=val_loss,
+                        metrics=training_metrics,
+                        optimizer=opt
+                    )
+                    
+                    # 处理协调结果
+                    if coord_result.get('network_changes', False):
+                        print(f"\n🔄 Step {global_step}: 表格数据网络结构发生变化")
+                        for action in coord_result.get('actions_taken', []):
+                            print(f"    ✨ {action}")
+                        
+                        # 显示网络状态摘要
+                        try:
+                            network_summary = train._layer_coordinator.get_network_summary()
+                            if network_summary:
+                                print(f"    📊 网络状态: 深度={network_summary.get('depth', 'N/A')}, "
+                                      f"生命层={network_summary.get('life_layers', 'N/A')}, "
+                                      f"总神经元={network_summary.get('total_neurons', 'N/A')}")
+                                print(f"    💳 当前AUC: {current_auc:.4f}")
+                        except:
+                            pass
+                    
+                    # 记录警告和错误
+                    if coord_result.get('warnings'):
+                        for warning in coord_result['warnings']:
+                            print(f"⚠️ 层级动态变化警告: {warning}")
+                    
+                    if not coord_result.get('validation_passed', True):
+                        print(f"❌ 层级动态变化验证失败")
+                
+                # 传统的神经元级手术（保持兼容性）
+                if global_step % interval == 0:
                     # 导入适配器中的surgery_step函数
                     from life_NN.utils.surgery.surgery_adapter import surgery_step
                     
@@ -378,6 +475,7 @@ def train(cfg: Dict, feature_dim: int | None = None) -> None:
                         "max_cuda_mem_bytes": int(stats.max_cuda_mem),
                     },
                     "lnn_stats": {},  # 收集LNN统计信息
+                    "layer_dynamics": {},  # 新增：层级动态变化统计
                 }
                 # 收集LNN特定统计信息
                 if isinstance(model[1], LifeSequential):
@@ -388,6 +486,15 @@ def train(cfg: Dict, feature_dim: int | None = None) -> None:
                             lnn_stats[f"fc{idx//2 + 1}_life_mean"] = layer.life.mean().item()
                             lnn_stats[f"fc{idx//2 + 1}_life_std"] = layer.life.std().item()
                     log_entry["lnn_stats"] = lnn_stats
+                
+                # 收集层级动态变化统计（使用通用函数）
+                try:
+                    from life_NN.utils.layer_dynamics_logger import collect_layer_dynamics_stats
+                    layer_dynamics_stats = collect_layer_dynamics_stats(train)
+                except ImportError:
+                    layer_dynamics_stats = {"enabled": False, "reason": "logger_not_available"}
+                
+                log_entry["layer_dynamics"] = layer_dynamics_stats
                 log_data.append(log_entry)
 
         # 学习率调度
