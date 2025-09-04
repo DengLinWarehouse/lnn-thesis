@@ -12,9 +12,11 @@ from .core.log_loader import load_log_data, load_multiple_log_files
 from .core.config_inference import load_config_from_path
 from .core.metadata_extractor import extract_experiment_metadata
 from .analysis.performance_analyzer import analyze_training_results
+from .analysis.layer_dynamics_analyzer import analyze_layer_dynamics
 from .storage.csv_manager import save_to_historical_csv
 from .visualization.training_plots import plot_training_curves
 from .visualization.lnn_plots import plot_lnn_stats
+from .visualization.layer_dynamics_plots import plot_layer_dynamics_overview, plot_detailed_layer_dynamics
 from .visualization.comparison_plots import plot_model_comparison
 
 
@@ -202,6 +204,18 @@ def generate_visualizations(lnn_files: List[Path], classic_files: List[Path]) ->
         # 绘制LNN特有统计
         plot_lnn_stats(lnn_data_first)
         
+        # 🆕 分析和绘制层级动态变化
+        print("分析层级动态变化...")
+        layer_dynamics_analysis = analyze_layer_dynamics(lnn_data_first)
+        if layer_dynamics_analysis.get('enabled', False):
+            print("生成层级动态变化可视化...")
+            save_dir = lnn_files[0].parent
+            plot_layer_dynamics_overview(layer_dynamics_analysis, save_path=save_dir)
+            plot_detailed_layer_dynamics(layer_dynamics_analysis, save_path=save_dir)
+            print("层级动态变化可视化完成！")
+        else:
+            print(f"层级动态变化未启用: {layer_dynamics_analysis.get('reason', 'unknown')}")
+        
     except Exception as e:
         print(f"可视化生成失败: {e}")
 
@@ -223,6 +237,9 @@ def generate_analysis_summary(lnn_file: Path) -> None:
         metadata = extract_experiment_metadata(str(lnn_file), config, model_type)
         results = analyze_training_results(lnn_data, metadata, model_type)
         
+        # 🆕 分析层级动态变化
+        layer_dynamics_analysis = analyze_layer_dynamics(lnn_data) if model_type == "life_NN" else {}
+        
         # 创建摘要
         summary_data = {
             "experiment_info": {
@@ -233,6 +250,7 @@ def generate_analysis_summary(lnn_file: Path) -> None:
             },
             "performance_summary": extract_performance_summary(results, metadata.get("task")),
             "lnn_specific": extract_lnn_summary(results) if model_type == "life_NN" else {},
+            "layer_dynamics_summary": extract_layer_dynamics_summary(layer_dynamics_analysis) if layer_dynamics_analysis.get('enabled', False) else {},
             "efficiency_summary": extract_efficiency_summary(results),
         }
         
@@ -301,6 +319,7 @@ def print_summary(summary_data: Dict[str, Any]) -> None:
     exp_info = summary_data["experiment_info"]
     perf_summary = summary_data["performance_summary"]
     lnn_summary = summary_data["lnn_specific"]
+    layer_dynamics_summary = summary_data.get("layer_dynamics_summary", {})
     eff_summary = summary_data["efficiency_summary"]
     
     print(f"实验: {exp_info['name']}")
@@ -316,6 +335,27 @@ def print_summary(summary_data: Dict[str, Any]) -> None:
         print(f"\nLNN特有指标:")
         for key, value in lnn_summary.items():
             print(f"  {key}: {value}")
+    
+    if layer_dynamics_summary:
+        print(f"\n🆕 层级动态变化指标:")
+        print(f"  安全模式: {layer_dynamics_summary.get('safety_mode', 'unknown')}")
+        
+        depth_changes = layer_dynamics_summary.get('network_depth_changes', {})
+        print(f"  网络深度: {depth_changes.get('initial_depth', 0)} → {depth_changes.get('final_depth', 0)}")
+        print(f"  深度变化次数: {depth_changes.get('total_changes', 0)} (生长: {depth_changes.get('growth_events', 0)}, 死亡: {depth_changes.get('death_events', 0)})")
+        print(f"  深度稳定性: {depth_changes.get('depth_stability', 0):.3f}")
+        
+        operations = layer_dynamics_summary.get('structure_operations', {})
+        print(f"  结构操作成功率: {operations.get('success_rate', 0):.1%}")
+        print(f"  回滚次数: {operations.get('rollbacks', 0)}")
+        
+        safety = layer_dynamics_summary.get('safety_mechanisms', {})
+        print(f"  安全机制有效性: {safety.get('safety_effectiveness', 0):.3f}")
+        print(f"  紧急激活率: {safety.get('emergency_activation_rate', 0):.1%}")
+        
+        impact = layer_dynamics_summary.get('performance_impact', {})
+        print(f"  性能影响评估: {impact.get('overall_assessment', 'neutral')}")
+        print(f"  平均准确率影响: {impact.get('average_accuracy_impact', 0):+.4f}")
     
     print(f"\n效率指标:")
     for key, value in eff_summary.items():
@@ -337,3 +377,62 @@ def infer_task_from_path(log_path: str) -> str:
         return 'creditcardfraud'
     else:
         return 'unknown'
+
+
+def find_corresponding_classic_file(lnn_file: Path, classic_files: List[Path]) -> Optional[Path]:
+    """为LNN文件找到对应的经典NN文件"""
+    # 简单匹配：相同任务类型
+    lnn_task = infer_task_from_path(str(lnn_file))
+    
+    for classic_file in classic_files:
+        classic_task = infer_task_from_path(str(classic_file))
+        if classic_task == lnn_task:
+            return classic_file
+    
+    return None
+
+
+def extract_layer_dynamics_summary(layer_dynamics_analysis: Dict[str, Any]) -> Dict[str, Any]:
+    """提取层级动态变化摘要"""
+    if not layer_dynamics_analysis.get('enabled', False):
+        return {}
+    
+    basic_stats = layer_dynamics_analysis.get('basic_stats', {})
+    depth_analysis = layer_dynamics_analysis.get('depth_analysis', {})
+    structure_events = layer_dynamics_analysis.get('structure_events', {})
+    safety_analysis = layer_dynamics_analysis.get('safety_analysis', {})
+    performance_impact = layer_dynamics_analysis.get('performance_impact', {})
+    
+    return {
+        "enabled": True,
+        "safety_mode": basic_stats.get('safety_mode', 'unknown'),
+        "network_depth_changes": {
+            "initial_depth": depth_analysis.get('network_depth', {}).get('initial', 0),
+            "final_depth": depth_analysis.get('network_depth', {}).get('final', 0),
+            "total_changes": depth_analysis.get('total_changes', 0),
+            "growth_events": depth_analysis.get('growth_events', 0),
+            "death_events": depth_analysis.get('death_events', 0),
+            "depth_stability": depth_analysis.get('depth_stability', 0)
+        },
+        "structure_operations": {
+            "total_structure_changes": basic_stats.get('operations_summary', {}).get('total_structure_changes', 0),
+            "successful_operations": basic_stats.get('operations_summary', {}).get('total_successful_operations', 0),
+            "failed_operations": basic_stats.get('operations_summary', {}).get('total_failed_operations', 0),
+            "rollbacks": basic_stats.get('operations_summary', {}).get('total_rollbacks', 0),
+            "success_rate": basic_stats.get('operations_summary', {}).get('success_rate', 0)
+        },
+        "safety_mechanisms": {
+            "safety_enabled_ratio": safety_analysis.get('safety_enabled_ratio', 0),
+            "emergency_activation_rate": safety_analysis.get('emergency_activation_rate', 0),
+            "performance_degradation_rate": safety_analysis.get('performance_degradation_rate', 0),
+            "safety_effectiveness": safety_analysis.get('safety_effectiveness', 0),
+            "stability_score_mean": safety_analysis.get('stability_score_stats', {}).get('mean', 0)
+        },
+        "performance_impact": {
+            "total_structure_changes": len(performance_impact.get('structure_change_impacts', [])),
+            "average_accuracy_impact": performance_impact.get('impact_summary', {}).get('average_accuracy_impact', 0),
+            "positive_changes": performance_impact.get('impact_summary', {}).get('positive_accuracy_changes', 0),
+            "negative_changes": performance_impact.get('impact_summary', {}).get('negative_accuracy_changes', 0),
+            "overall_assessment": performance_impact.get('impact_summary', {}).get('overall_impact_assessment', 'neutral')
+        }
+    }

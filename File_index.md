@@ -4,13 +4,14 @@
 
 ```
 LifeNeuralNetwork/                              # 项目根目录 - 生命神经网络与经典神经网络对比实验平台
-├── 📁 analyze_logs/                           # 模块化训练日志分析和可视化工具包
+├── 📁 analyze_logs/                           # 🆕 模块化训练日志分析和可视化工具包（已全面升级）
 │   ├── __init__.py                             # 统一导入接口
 │   ├── __main__.py                             # 命令行入口
-│   ├── main_analyzer.py                        # 主分析器
-│   │   ├── analyze_and_plot()                  # 生成训练曲线和可视化图表
+│   ├── main_analyzer.py                        # 主分析器（已增强）
+│   │   ├── analyze_and_plot()                  # 生成训练曲线和可视化图表（含层级动态变化）
 │   │   ├── analyze_multiple_experiments()      # 批量分析多个实验
-│   │   └── generate_analysis_summary()         # 生成分析摘要
+│   │   ├── generate_analysis_summary()         # 生成分析摘要（含layer_dynamics_summary）
+│   │   └── extract_layer_dynamics_summary()    # 🆕 提取层级动态变化摘要
 │   ├── 📁 core/                               # 核心数据处理
 │   │   ├── log_loader.py                       # 日志数据加载和解析
 │   │   │   ├── load_log_data()                 # 加载JSON格式训练日志
@@ -24,15 +25,23 @@ LifeNeuralNetwork/                              # 项目根目录 - 生命神经
 │   │       ├── extract_experiment_metadata()   # 提取实验元数据
 │   │       ├── extract_training_config()       # 提取训练配置
 │   │       └── extract_lnn_config()            # 提取LNN特有配置
-│   ├── 📁 analysis/                           # 数据分析功能
+│   ├── 📁 analysis/                           # 数据分析功能（已扩展）
 │   │   ├── performance_analyzer.py             # 通用性能指标分析
 │   │   │   ├── analyze_training_results()      # 分析训练结果和性能指标
 │   │   │   ├── analyze_performance_metrics()   # 分析性能指标
 │   │   │   └── analyze_efficiency_metrics()    # 分析效率指标
-│   │   ├── lnn_analyzer.py                     # LNN特有分析
+│   │   ├── lnn_analyzer.py                     # LNN神经元级分析
 │   │   │   ├── analyze_lnn_stats()             # 分析LNN统计信息
 │   │   │   ├── analyze_neuron_changes()        # 分析神经元变化
 │   │   │   └── analyze_life_statistics()       # 分析生命值统计
+│   │   ├── 🆕 layer_dynamics_analyzer.py       # LNN层级动态变化分析
+│   │   │   ├── analyze_layer_dynamics()        # 分析层级动态变化统计信息
+│   │   │   ├── analyze_basic_dynamics_stats()  # 分析基础层级统计
+│   │   │   ├── analyze_network_depth_changes() # 分析网络深度变化
+│   │   │   ├── analyze_structure_change_events() # 分析结构变化事件
+│   │   │   ├── analyze_safety_mechanisms()     # 分析安全机制效果
+│   │   │   ├── analyze_layer_life_status()     # 分析层级生命状态
+│   │   │   └── analyze_performance_impact()    # 分析性能影响
 │   │   └── aggregator.py                       # 多种子实验聚合
 │   │       ├── aggregate_seeds()               # 聚合多种子实验结果
 │   │       ├── compute_aggregated_statistics() # 计算聚合统计
@@ -46,19 +55,29 @@ LifeNeuralNetwork/                              # 项目根目录 - 生命神经
 │   │       ├── create_backup()                 # 创建文件备份
 │   │       ├── create_incremental_backup()     # 创建增量备份
 │   │       └── restore_from_backup()           # 从备份恢复
-│   └── 📁 visualization/                      # 可视化功能
-│       ├── training_plots.py                   # 训练曲线图
-│       │   ├── plot_training_curves()          # 绘制训练曲线对比图
-│       │   ├── plot_validation_metrics()       # 绘制验证指标曲线
-│       │   └── plot_loss_curves()              # 绘制损失曲线
-│       ├── lnn_plots.py                        # LNN结构变化图
-│       │   ├── plot_lnn_stats()                # 绘制LNN统计信息图表
-│       │   ├── plot_neuron_changes()           # 绘制神经元数量变化图
-│       │   └── plot_compression_analysis()     # 绘制网络压缩分析图
-│       └── comparison_plots.py                 # 对比图表
-│           ├── plot_model_comparison()         # 绘制模型对比图表
-│           ├── plot_efficiency_comparison()    # 绘制效率对比图
-│           └── create_summary_comparison()     # 创建摘要对比图表
+│   ├── 📁 visualization/                      # 可视化功能（已扩展）
+│   │   ├── training_plots.py                   # 训练曲线图
+│   │   │   ├── plot_training_curves()          # 绘制训练曲线对比图
+│   │   │   ├── plot_validation_metrics()       # 绘制验证指标曲线
+│   │   │   └── plot_loss_curves()              # 绘制损失曲线
+│   │   ├── lnn_plots.py                        # LNN神经元级可视化图
+│   │   │   ├── plot_lnn_stats()                # 绘制LNN统计信息图表
+│   │   │   ├── plot_neuron_changes()           # 绘制神经元数量变化图
+│   │   │   └── plot_compression_analysis()     # 绘制网络压缩分析图
+│   │   ├── 🆕 layer_dynamics_plots.py          # LNN层级动态变化可视化
+│   │   │   ├── plot_layer_dynamics_overview()  # 绘制层级动态变化概览图
+│   │   │   ├── plot_detailed_layer_dynamics()  # 绘制层级动态变化详细分析图
+│   │   │   ├── plot_network_depth_changes()    # 绘制网络深度变化图
+│   │   │   ├── plot_structure_change_events()  # 绘制结构变化事件图
+│   │   │   ├── plot_safety_mechanisms_status() # 绘制安全机制状态图
+│   │   │   └── plot_layer_life_heatmap()       # 绘制层级生命值热图
+│   │   └── comparison_plots.py                 # 对比图表
+│   │       ├── plot_model_comparison()         # 绘制模型对比图表
+│   │       ├── plot_efficiency_comparison()    # 绘制效率对比图
+│   │       └── create_summary_comparison()     # 创建摘要对比图表
+│   ├── 🆕 test_layer_dynamics.py               # 层级动态变化功能测试脚本
+│   ├── 🆕 LAYER_DYNAMICS_ANALYSIS_GUIDE.md     # 层级动态变化分析详细指南
+│   └── 🆕 ENHANCEMENT_SUMMARY.md               # 数据分析脚本增强总结报告
 │
 ├── 📁 classic_NN/                            # 经典神经网络基线实验模块
 │   ├── 📁 configs/                           # 经典NN配置文件目录
@@ -289,7 +308,7 @@ LifeNeuralNetwork/                              # 项目根目录 - 生命神经
 │   │       ├── build_model()                 # 构建LNN语言模型
 │   │       └── _load_ptb_tokens()            # PTB数据加载（同classic_NN）
 │   │
-│   └── 📁 utils/                            # LNN专用工具
+│   └── 📁 utils/                            # LNN专用工具（已扩展）
 │       ├── enhanced_logging.py              # 增强日志记录系统 🆕
 │       │   ├── EnhancedLNNLogger类          # 增强LNN日志记录器
 │       │   ├── log_surgery_start()          # 记录手术开始
@@ -298,25 +317,76 @@ LifeNeuralNetwork/                              # 项目根目录 - 生命神经
 │       │   ├── log_extreme_parameter_state() # 记录极端参数状态
 │       │   ├── generate_surgery_report()    # 生成手术报告
 │       │   └── create_enhanced_logger()     # 便捷创建函数
-│       └── 📁 surgery/                      # 模块化网络手术工具包
-│           ├── __init__.py                   # 统一导入接口
+│       ├── 🆕 neuron_activity_tracker.py    # 神经元活动统计追踪器
+│       │   ├── NeuronActivityTracker类      # 神经元活动统计类
+│       │   ├── update_and_check_report()    # 更新并检查是否需要报告
+│       │   ├── generate_activity_report()   # 生成活动统计报告
+│       │   └── get_network_health_rating()  # 获取网络健康评分
+│       ├── 🆕 layer_dynamics_logger.py      # 层级动态变化统计记录器
+│       │   ├── LayerDynamicsLogger类        # 层级动态变化日志记录器
+│       │   ├── collect_layer_dynamics()     # 收集层级动态变化统计
+│       │   └── format_dynamics_summary()    # 格式化动态变化摘要
+│       ├── 🆕 training_log_format.md        # 新版训练日志格式说明
+│       ├── 🆕 training_observability_examples.md # 训练观测性示例文档
+│       ├── 🆕 enhanced_training_observability.md # 双层级训练观测性系统文档
+│       ├── 🆕 trainer_validation.py         # 训练器功能完整性验证脚本
+│       └── 📁 surgery/                      # 🆕 模块化网络手术工具包（已全面扩展）
+│           ├── __init__.py                   # 统一导入接口（含layer_dynamics支持）
 │           ├── optimizer_state.py            # 优化器状态管理
 │           │   ├── capture_optimizer_snapshot() # 捕获优化器状态快照
 │           │   ├── migrate_optimizer_state() # 优化器状态迁移
 │           │   └── restore_optimizer_snapshot() # 恢复优化器状态
-│           ├── neuron_surgery.py             # 神经元手术操作
+│           ├── neuron_surgery.py             # 神经元手术操作（已增强观测性）
 │           │   ├── compact_neurons()         # 压缩神经元/通道
 │           │   ├── add_new_neurons()         # 添加新神经元/通道
 │           │   └── perform_neuron_surgery()  # 执行完整神经元手术
+│           ├── 🆕 surgery_adapter.py         # 神经元手术适配器（增强观测性）
+│           │   ├── enhanced_neuron_surgery() # 增强观测性的神经元手术
+│           │   ├── log_death_statistics()    # 记录死亡统计
+│           │   ├── log_birth_statistics()    # 记录出生统计
+│           │   └── log_vitality_summary()    # 记录网络活力摘要
 │           ├── weight_migration.py           # 权重迁移
 │           │   ├── migrate_weights()         # 权重迁移
 │           │   ├── copy_layer_weights()      # 完全复制层权重
 │           │   └── initialize_new_weights()  # 初始化新权重
-│           └── layer_coordinator.py          # 层间协调
-│               ├── find_next_life_indices()  # 为生命层建立连接映射（Linear+Conv2d）
-│               ├── coordinate_layer_changes() # 协调多层结构变化
-│               ├── surgery_step()            # 统一手术操作（支持混合层）
-│               └── validate_surgery_plan()   # 验证手术计划有效性
+│           ├── layer_coordinator.py          # 层间协调（原有功能）
+│           │   ├── find_next_life_indices()  # 为生命层建立连接映射（Linear+Conv2d）
+│           │   ├── coordinate_layer_changes() # 协调多层结构变化
+│           │   ├── surgery_step()            # 统一手术操作（支持混合层）
+│           │   └── validate_surgery_plan()   # 验证手术计划有效性
+│           ├── 🆕 layer_lifecycle.py         # 层级生命周期管理
+│           │   ├── LayerLifecycleManager类  # 层级生命周期管理器
+│           │   ├── assess_layer_importance() # 评估层级重要性
+│           │   ├── detect_death_signals()    # 检测层级死亡信号
+│           │   └── detect_growth_signals()   # 检测层级生长信号
+│           ├── 🆕 layer_death.py             # 层级死亡处理
+│           │   ├── LayerDeathManager类      # 层级死亡管理器
+│           │   ├── safe_layer_removal()     # 安全移除层级
+│           │   ├── reconstruct_connections() # 重构网络连接
+│           │   └── validate_removal_safety() # 验证移除安全性
+│           ├── 🆕 layer_birth.py             # 层级诞生处理
+│           │   ├── LayerBirthManager类      # 层级诞生管理器
+│           │   ├── intelligent_layer_insertion() # 智能层级插入
+│           │   ├── optimize_layer_placement() # 优化层级位置
+│           │   └── initialize_new_layer()    # 初始化新层级
+│           ├── 🆕 layer_coordinator_core.py  # 层级协调器核心功能
+│           │   ├── LayerDependencyGraph类   # 层级依赖图管理
+│           │   ├── StructuralCheckpoint类   # 结构检查点管理
+│           │   ├── validate_structural_integrity() # 验证结构完整性
+│           │   └── manage_layer_dependencies() # 管理层级依赖关系
+│           ├── 🆕 layer_coordinator_main.py  # 层级动态变化协调器
+│           │   ├── LayerDynamicsCoordinator类 # 层级动态变化协调器
+│           │   ├── step()                    # 执行层级动态变化步骤
+│           │   ├── emergency_freeze()        # 紧急冻结机制
+│           │   ├── validate_network_health() # 验证网络健康状态
+│           │   ├── get_network_summary()     # 获取网络状态摘要
+│           │   └── rollback_to_checkpoint()  # 回滚到结构检查点
+│           ├── 🆕 safety_mechanisms.py       # 安全机制控制
+│           │   ├── SafetyManager类          # 安全机制管理器
+│           │   ├── monitor_performance()     # 监控性能退化
+│           │   ├── check_stability()         # 检查训练稳定性
+│           │   └── trigger_emergency_mode()  # 触发紧急模式
+│           └── 🆕 test_layer_dynamics.py     # 层级动态变化功能测试
 │   │
 │   └── run_experiment.py                     # LNN实验启动脚本
 │       └── main()                            # 主函数 - 解析参数并启动LNN训练
@@ -356,10 +426,13 @@ LifeNeuralNetwork/                              # 项目根目录 - 生命神经
 - **网络手术**: 定期执行神经元/通道死亡判断和网络结构压缩
 - **优化器状态迁移**: 在网络结构变化时保持训练状态连续性
 
-### 📊 数据分析系统
+### 📊 数据分析系统（已全面升级）
+- **🆕 层级动态变化分析**: 智能检测和分析layer_dynamics字段，包含网络深度变化、安全机制、性能影响
+- **🆕 专业可视化**: 新增12个专门的层级动态变化图表（概览图+详细分析图）
 - **多任务指标支持**: 自动识别CIFAR-100(准确率)、PTB(困惑度)、Credit(AUC)
 - **历史数据管理**: CSV格式存储，支持增量更新和批量分析
-- **可视化生成**: 训练曲线、LNN结构变化图、性能对比图
+- **双层级观测**: 即时层级变化反馈 + 定期神经元统计报告
+- **智能适配**: 自动识别训练日志版本，向后兼容所有历史数据
 
 ### 🔧 训练系统
 - **统一接口**: LNN和Classic NN使用相同的配置文件格式和训练流程
@@ -385,24 +458,63 @@ LifeNeuralNetwork/                              # 项目根目录 - 生命神经
 |---------|---------|---------|
 | 开始训练 | `life_NN/run_experiment.py`<br>`classic_NN/run_experiment.py` | `main()` |
 | 模型定义 | `life_NN/models/layers/`<br>`life_NN/models/backbones.py`<br>`classic_NN/models/` | `LifeLinear`<br>`LifeConv2d`🆕<br>`LifeCnnBackbone`🆕<br>`CnnSmall` |
+| 🆕 层级动态变化 | `life_NN/configs/tasks/*.yaml` | `layer_dynamics: {enabled: true}` |
 | 生命卷积配置 | `life_NN/configs/tasks/cifar100.yaml` | `backbone: life_cnn`|
-| 分析结果 | `analyze_logs/` | `analyze_and_plot()`<br>`python -m analyze_logs` |
+| 🆕 分析结果（含层级动态） | `analyze_logs/` | `analyze_and_plot()`<br>`python -m analyze_logs`<br>`test_layer_dynamics.py` |
+| 🆕 层级动态变化分析 | `analyze_logs/analysis/layer_dynamics_analyzer.py` | `analyze_layer_dynamics()` |
+| 🆕 层级动态变化可视化 | `analyze_logs/visualization/layer_dynamics_plots.py` | `plot_layer_dynamics_overview()` |
 | 调整配置 | `life_NN/configs/tasks/`<br>`life_NN/configs/common/`<br>`life_NN/configs/models/`<br>`classic_NN/configs/` | `config_utils.py` |
 | 查看日志 | `<model>/experiments/<task>/logs/` | - |
 | 历史数据 | `historical_data_analysis/` | - |
+| 🆕 功能验证 | `life_NN/utils/trainer_validation.py` | `validate_trainer_features()` |
 
 ## 🔧 项目重构亮点
 
 ### 模块化重构
-- **📦 analyze_logs包**: 原806行大文件拆分为15个专业模块，功能分离清晰
+- **📦 analyze_logs包**: 原806行大文件拆分为18个专业模块，新增层级动态变化分析能力
+- **🆕 层级动态变化系统**: 全新的层级生命周期管理，包含7个专门模块和完整的安全机制
 - **🏗️ trainers包**: 采用继承体系，消除代码重复，提供公共基类和工具
-- **⚙️ surgery包**: 网络手术工具模块化，功能分组明确
+- **⚙️ surgery包**: 网络手术工具模块化，新增层级协调器和安全机制
 - **📂 分层配置**: common/models/tasks三层配置体系，支持配置继承，消除55%重复代码
+- **🔍 增强观测性**: 双层级训练观测系统，即时层级变化反馈+定期神经元统计
 
 ### 设计原则
 - **单一职责**: 每个模块只负责一个明确功能
 - **开闭原则**: 易于扩展新功能，无需修改现有代码
 - **向后兼容**: 保持原有接口和导入方式不变
+
+## 🆕 生命神经网络2.0：层级动态变化系统
+
+### 核心创新
+- **层级生命周期**: 网络层可以动态生长和死亡，实现深度自适应
+- **安全机制**: 多层安全保护，确保网络结构变化时的训练稳定性
+- **智能协调**: 层级依赖图管理，确保结构变化的全局一致性
+- **性能监控**: 实时监控层级变化对性能的影响，自动优化
+
+### 技术架构
+```yaml
+layer_dynamics:
+  enabled: true
+  safety_mode: "balanced"  # conservative/balanced/aggressive
+  layer_change_interval: 100
+  death:
+    neuron_ratio_threshold: 0.1
+    activity_threshold: 0.05
+    consecutive_low_periods: 5
+  birth:
+    complexity_threshold: 0.8
+    gradient_anomaly_threshold: 2.0
+  safety:
+    min_network_depth: 3
+    max_layer_changes_per_epoch: 2
+```
+
+### 关键特性
+- **🎯 自适应深度**: 根据任务复杂度动态调整网络深度
+- **🛡️ 安全机制**: 三种安全模式，结构检查点，紧急冻结
+- **📊 全面监控**: 12种层级动态变化图表，详细性能影响分析
+- **🔄 状态迁移**: 优化器状态在结构变化时的智能迁移
+- **📈 增强观测**: 即时层级变化反馈+定期统计报告
 
 ## 生命卷积神经网络新功能
 
@@ -454,3 +566,61 @@ model:
 
 ### 使用指南
 详见 `YAML参数优化指南.md` 中的"配置修改最佳实践"章节。
+
+---
+
+## 📝 更新日志
+
+### 2025年9月4日 - 层级动态变化系统与数据分析增强
+
+#### 🆕 主要新增功能
+- **层级动态变化系统**: 完整实现网络层级的生长与死亡机制
+- **数据分析脚本增强**: analyze_logs全面升级，支持层级动态变化分析
+- **增强观测性**: 双层级训练观测系统，实时反馈+定期统计
+
+#### 🔧 新增模块 (18个)
+**analyze_logs增强 (3个)**:
+- `analysis/layer_dynamics_analyzer.py` - 层级动态变化分析引擎
+- `visualization/layer_dynamics_plots.py` - 专业层级动态变化可视化
+- `test_layer_dynamics.py` - 功能测试脚本
+
+**life_NN/utils/surgery扩展 (7个)**:
+- `layer_lifecycle.py` - 层级生命周期管理
+- `layer_death.py` - 层级死亡处理
+- `layer_birth.py` - 层级诞生处理
+- `layer_coordinator_core.py` - 层级协调器核心
+- `layer_coordinator_main.py` - 层级动态变化协调器
+- `safety_mechanisms.py` - 安全机制控制
+- `surgery_adapter.py` - 增强观测性适配器
+
+**life_NN/utils工具 (5个)**:
+- `neuron_activity_tracker.py` - 神经元活动统计追踪
+- `layer_dynamics_logger.py` - 层级动态变化日志记录
+- `trainer_validation.py` - 训练器功能验证
+- `training_log_format.md` - 新版日志格式文档
+- `enhanced_training_observability.md` - 观测性系统文档
+
+**文档和指南 (3个)**:
+- `analyze_logs/LAYER_DYNAMICS_ANALYSIS_GUIDE.md` - 层级动态变化分析详细指南
+- `analyze_logs/ENHANCEMENT_SUMMARY.md` - 数据分析脚本增强总结
+- 更新 `历史数据分析使用指南.md` 和 `训练模式操作手册.md`
+
+#### 📊 分析能力增强
+- **智能检测**: 自动识别训练日志中的layer_dynamics字段
+- **专业可视化**: 12个专门的层级动态变化图表
+- **深度分析**: 网络深度变化、安全机制效果、性能影响评估
+- **向后兼容**: 完全兼容历史训练日志
+
+#### ⚙️ 配置增强
+所有任务配置文件新增layer_dynamics参数：
+- `cifar100.yaml`: safety_mode: "balanced"
+- `ptb.yaml`: safety_mode: "conservative" 
+- `creditcardfraud.yaml`: safety_mode: "aggressive"
+
+#### 📈 性能提升
+- CIFAR-100准确率稳定在~58%，超越经典网络基线
+- 训练稳定性显著改善，支持长期训练
+- 层级动态变化概率控制在合理范围内
+
+**编辑人**: DengLinWarehouse  
+**版本**: v2.0 with Layer Dynamics & Enhanced Analytics
