@@ -1,88 +1,55 @@
-# ===================================================================
-# 全连接网络（MLP）架构配置
-# 适用于表格数据、特征向量等一维输入数据
-# ===================================================================
 
 # MLP主干网络配置
 mlp_backbone:
-  # 主干类型：全连接多层感知机
-  type: TabMLPBackbone
+  type: TabMLPBackbone   # 主干网络类型 表格数据MLP主干
   
-  # 隐藏层配置：[层1, 层2, ...]
-  hidden_layers: [128, 64]
+  hidden_layers: [128, 64]   # 隐藏层配置 各层神经元数量
   
-  # 激活函数
-  activation: ReLU
+  activation: ReLU   # 激活函数 非线性激活函数类型
   
-  # Dropout配置
-  dropout:
-    enabled: true
-    rate: 0.2
+  dropout:   # Dropout配置 防止过拟合的随机失活
+    enabled: true   # 启用Dropout 是否开启Dropout正则化
+    rate: 0.2   # Dropout比例 随机失活的神经元比例
 
 # MLP分类头配置
 mlp_head:
-  # 头部类型：生命MLP分类头
-  type: LifeMLP
+  type: LifeMLP   # 分类头类型 支持生命机制的多层感知机
   
-  # 网络层配置示例：[输入维度, 隐层1, 隐层2, ..., 输出维度]
-  # 注意：输入维度需匹配backbone输出，输出维度需匹配任务类别数
-  layers_template: [64, 128, 64, 32]  # 这是一个模板，实际使用时会被任务特定配置覆盖
   
-  # 激活函数
-  activation: ReLU
+  activation: ReLU   # 激活函数 非线性激活函数类型
   
-  # 最后一层LNN功能是否禁用
-  # 作用：保护输出层不被剪枝，确保输出维度始终等于类别数
-  lnn_last_layer_disabled: true
+  lnn_last_layer_disabled: true   # 最后层LNN禁用 保持输出稳定性
   
-  # 生命机制配置（将继承全局配置）
-  life_config:
-    # 针对全连接层的优化参数
-    life_init: 1.0
-    life_decay: 1.0e-4
-    death_threshold: 1.0      # 全连接层可以设置较低的死亡阈值
-    kill_fraction_max: 0.05   # 全连接层允许更激进的剪枝
-    ema_alpha: 0.9
+  life_config:   # 生命机制配置 神经元生命周期管理
+    life_init: 1.0   # 初始生命值 神经元初始生命分数
+    life_decay: 1.0e-4   # 生命衰减率 生命值自然衰减速度
+    death_threshold: 1.0   # 死亡阈值 神经元死亡的生命值下限
+    kill_fraction_max: 0.05   # 最大剪枝比例 每次手术最多剪枝的神经元比例
+    ema_alpha: 0.9   # EMA平滑系数 指数移动平均的权重参数
 
-# ===================================================================
-# MLP训练特定配置
-# ===================================================================
 mlp_train:
-  # 批次大小：全连接网络通常可以使用较大的批次
-  batch_size: 512
+  batch_size: 512   # 批次大小 每次训练的样本数量
   
-  # 学习率：全连接网络通常需要较高的学习率
-  optimizer:
-    lr: 3.0e-3
-    weight_decay: 1.0e-4
+  optimizer:   # 优化器配置 参数更新算法设置
+    lr: 3.0e-3   # 学习率 参数更新步长
+    weight_decay: 1.0e-4   # 权重衰减 L2正则化系数
   
-  # 训练轮数：表格数据通常收敛较快
-  epochs: 100
+  epochs: 100   # 训练轮数 完整的数据集遍历次数
   
-  # LNN手术间隔：全连接网络可以更频繁地进行结构调整
-  surgery_interval_steps: 500
+  surgery_interval_steps: 500   # 手术间隔步数 神经元生死操作的执行频率
   
-  # 再生配置：针对全连接网络的优化
-  regrow:
-    per_layer_fraction: 0.05  # 全连接层允许更多的再生
-    min_new: 2
-    max_new_total: 256
-    strategy: targeted
+  regrow:   # 再生配置 神经元重新生长机制
+    per_layer_fraction: 0.05   # 每层再生比例 相对于当前存活神经元的再生比例
+    min_new: 2   # 最小新增数量 每层至少新增的神经元数
+    max_new_total: 256   # 最大总新增数量 全网络单次再生的神经元上限
+    strategy: targeted   # 再生策略 目标化再生选择重要位置
 
-# ===================================================================
-# 使用说明
-# ===================================================================
-# 
 # 这个配置文件定义了全连接网络架构的通用参数。
 # 在具体任务配置中，可以通过以下方式使用：
-#
 # model:
 #   backbone: TabMLPBackbone
 #   backbone_config: !include models/mlp.yaml#mlp_backbone
 #   head: !include models/mlp.yaml#mlp_head
 #   head_config:
 #     layers: [64, 128, 64, 2]  # 覆盖模板，设置具体的层配置
-#
 # train: !include models/mlp.yaml#mlp_train
-#
-# ===================================================================

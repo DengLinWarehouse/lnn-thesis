@@ -348,28 +348,30 @@ def train(cfg: Dict, feature_dim: int | None = None) -> None:
             opt.zero_grad(set_to_none=True)
             
             # 更新生命值
-            if isinstance(model[1], LifeSequential):
-                model[1].step_life()
+            if hasattr(model[1], 'net') and isinstance(model[1].net, LifeSequential):
+                model[1].net.step_life()
             
             # 生命神经网络监控和动态调整
             global_step = epoch * steps_per_epoch + it + 1
             
             # 初始化神经元活动跟踪器（如果还没有初始化）
-            if (epoch + 1) > surgery_warmup_epochs and isinstance(model[1], LifeSequential):
+            if (epoch + 1) > surgery_warmup_epochs and hasattr(model[1], 'net') and isinstance(model[1].net, LifeSequential):
                 if not hasattr(train, '_neuron_tracker'):
                     from life_NN.utils.neuron_activity_tracker import NeuronActivityTracker
                     
                     # 从配置获取报告间隔
                     report_interval = cfg.get("lnn", {}).get("neuron_report_interval", 300)
                     train._neuron_tracker = NeuronActivityTracker(report_interval_steps=report_interval)
-                    train._neuron_tracker.initialize_tracking(model[1], global_step)
+                    train._neuron_tracker.initialize_tracking(model[1].net, global_step)
+                    print(f"🔍 神经元活动跟踪器已启动")
+                    print(f"    ⏰ 报告间隔: 每 {report_interval} 步")
                 
                 # 更新神经元活动跟踪
                 if hasattr(train, '_neuron_tracker'):
-                    train._neuron_tracker.update_and_check_report(model[1], global_step)
+                    train._neuron_tracker.update_and_check_report(model[1].net, global_step)
             
             # 每步都进行层级监控和潜在的结构调整
-            if (epoch + 1) > surgery_warmup_epochs and isinstance(model[1], LifeSequential):
+            if (epoch + 1) > surgery_warmup_epochs and hasattr(model[1], 'net') and isinstance(model[1].net, LifeSequential):
                 # 初始化层级动态协调器（如果还没有初始化）
                 if not hasattr(train, '_layer_coordinator'):
                     from life_NN.utils.surgery import create_layer_dynamics_system
@@ -381,7 +383,7 @@ def train(cfg: Dict, feature_dim: int | None = None) -> None:
                     
                     if enable_layer_dynamics:
                         train._layer_coordinator, train._safety_manager = create_layer_dynamics_system(
-                            model[1], safety_mode=safety_mode, enable_safety=enable_safety
+                            model[1].net, safety_mode=safety_mode, enable_safety=enable_safety
                         )
                         print(f"✨ 层级动态变化系统已启用 (模式: {safety_mode}, 安全: {enable_safety})")
                     else:
@@ -448,7 +450,7 @@ def train(cfg: Dict, feature_dim: int | None = None) -> None:
                     
                     # 执行生命循环：死亡与再生的平衡
                     new_opt = surgery_step(
-                        net=model[1], 
+                        net=model[1].net, 
                         old_opt=opt,
                         per_layer_fraction=float(cfg["lnn"]["regrow"]["per_layer_fraction"]),
                         min_new=int(cfg["lnn"]["regrow"]["min_new"]),

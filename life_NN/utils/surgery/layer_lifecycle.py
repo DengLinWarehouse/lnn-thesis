@@ -340,6 +340,7 @@ class LayerBirthDetector:
     def __init__(self):
         self.performance_history: List[Dict[str, float]] = []
         self.gradient_anomalies: Dict[int, int] = {}  # layer_idx -> anomaly_count
+        self.unsuitable_position_warned: set = set()  # 记录已经警告过的层位置
         
     def update_performance_metrics(
         self, 
@@ -379,7 +380,7 @@ class LayerBirthDetector:
         return train_trend < -0.001 and val_trend > 0.001
     
     def check_gradient_anomalies(self, network: LifeSequential) -> List[int]:
-        """检查梯度异常"""
+        """检查梯度异常，只在合适的位置（如全连接层之间）检测"""
         anomaly_layers = []
         
         for i, layer in enumerate(network.layers):
@@ -394,13 +395,44 @@ class LayerBirthDetector:
                         self.gradient_anomalies[i] += 1
                         
                         if self.gradient_anomalies[i] >= 3:  # 连续3次异常
-                            anomaly_layers.append(i)
+                            # 检查是否适合在此位置插入新层
+                            if self._is_suitable_insertion_position(network, i):
+                                anomaly_layers.append(i)
+                            else:
+                                # 只在第一次时显示警告
+                                if i not in self.unsuitable_position_warned:
+                                    print(f"Layer {i} 梯度异常但位置不适合插入新层，跳过")
+                                    self.unsuitable_position_warned.add(i)
                     else:
                         # 重置异常计数
                         if i in self.gradient_anomalies:
                             self.gradient_anomalies[i] = 0
         
         return anomaly_layers
+    
+    def reset_warning_flags(self) -> None:
+        """重置警告标志，当网络结构改变时使用"""
+        self.unsuitable_position_warned.clear()
+    
+    def _is_suitable_insertion_position(self, network: LifeSequential, layer_idx: int) -> bool:
+        """检查是否适合在指定位置插入新层"""
+        if layer_idx >= len(network.layers) - 1:
+            return False  # 不在最后一层之后插入
+        
+        current_layer = network.layers[layer_idx]
+        next_layer = network.layers[layer_idx + 1]
+        
+        # 只允许在两个全连接层之间插入
+        
+        if isinstance(current_layer, LifeLinear) and isinstance(next_layer, LifeLinear):
+            return True
+        
+        # 可以在卷积层之间插入，但要确保它们通道数匹配
+        if isinstance(current_layer, LifeConv2d) and isinstance(next_layer, LifeConv2d):
+            if current_layer.out_channels == next_layer.in_channels:
+                return True
+        
+        return False
     
     def check_capacity_saturation(self, network: LifeSequential) -> List[int]:
         """检查容量饱和"""
@@ -583,6 +615,9 @@ class LayerLifecycleManager:
             # 更新依赖图
             self.dependency_graph = LayerDependencyGraph(self.network)
             
+            # 重置警告标志，因为网络结构已改变
+            self.birth_detector.reset_warning_flags()
+            
             return True
             
         except Exception as e:
@@ -610,6 +645,9 @@ class LayerLifecycleManager:
             
             # 更新依赖图
             self.dependency_graph = LayerDependencyGraph(self.network)
+            
+            # 重置警告标志，因为网络结构已改变
+            self.birth_detector.reset_warning_flags()
             
             return True
             
@@ -643,20 +681,37 @@ class LayerLifecycleManager:
             if prev_layer is None or next_layer is None:
                 return None
             
-            # 获取输入和输出维度
-            input_dim = None
-            output_dim = None
+            # 使用已导入的类型
             
-            if isinstance(prev_layer, LifeLinear):
-                input_dim = prev_layer.out_features
-            elif isinstance(prev_layer, LifeConv2d):
-                # 卷积层到全连接层的转换需要特殊处理
+            # 处理不同类型的层组合
+            # 情况1: 两个都是LifeLinear层
+            if isinstance(prev_layer, LifeLinear) and isinstance(next_layer, LifeLinear):
+                return self._create_linear_between_linear(prev_layer, next_layer)
+            
+            # 情况2: 卷积层之间插入卷积层
+            elif isinstance(prev_layer, LifeConv2d) and isinstance(next_layer, LifeConv2d):
+                return self._create_conv_between_conv(prev_layer, next_layer)
+            
+            # 情况3: 卷积层到全连接层之间（通常不适合插入）
+            elif isinstance(prev_layer, LifeConv2d) and isinstance(next_layer, LifeLinear):
+                print("在卷积层和全连接层之间插入新层不被支持，这会影响特征图的空间维度转换")
                 return None
             
-            if isinstance(next_layer, LifeLinear):
-                output_dim = next_layer.in_features
-            elif isinstance(next_layer, LifeConv2d):
+            # 情况4: 其他不支持的组合
+            else:
+                print(f"不支持的层类型组合: {type(prev_layer).__name__} -> {type(next_layer).__name__}")
                 return None
+                
+        except Exception as e:
+            print(f"创建自适应层失败: {e}")
+            return None
+    
+    def _create_linear_between_linear(self, prev_layer: 'LifeLinear', next_layer: 'LifeLinear') -> Optional['LifeLinear']:
+        """在两个线性层之间创建新的线性层"""
+        try:
+            
+            input_dim = prev_layer.out_features
+            output_dim = next_layer.in_features
             
             if input_dim is None or output_dim is None:
                 return None
@@ -676,17 +731,58 @@ class LayerLifecycleManager:
                 ema_alpha=0.9,
                 death_threshold=0.1,
                 kill_fraction_max=0.1,
-                name=f"adaptive_layer_{int(time.time())}"
+                name=f"adaptive_layer_{hash(tuple(reasons)) % 10000}"
             )
             
             # 调整下一层的输入维度
-            if isinstance(next_layer, LifeLinear):
-                self._adjust_layer_input_dim(next_layer, hidden_dim)
+            self._adjust_layer_input_dim(next_layer, hidden_dim)
             
             return new_layer
             
         except Exception as e:
-            print(f"创建自适应层失败: {e}")
+            print(f"创建线性层失败: {e}")
+            return None
+    
+    def _create_conv_between_conv(self, prev_layer: 'LifeConv2d', next_layer: 'LifeConv2d') -> Optional['LifeConv2d']:
+        """在两个卷积层之间创建新的卷积层"""
+        try:
+            
+            # 获取前层的输出通道数和后层的输入通道数
+            input_channels = prev_layer.out_channels
+            output_channels = next_layer.in_channels
+            
+            if input_channels != output_channels:
+                print(f"卷积层通道数不匹配: {input_channels} != {output_channels}")
+                return None
+            
+            # 创建中间维度的卷积层
+            hidden_channels = max(input_channels, output_channels)
+            
+            # 创建新的LifeConv2d层（1x1卷积，不改变空间维度）
+            new_layer = LifeConv2d(
+                in_channels=input_channels,
+                out_channels=hidden_channels,
+                kernel_size=1,  # 1x1卷积
+                stride=1,
+                padding=0,
+                bias=True,
+                life_init=2.0,
+                life_min=0.0,
+                life_max=10.0,
+                life_decay=0.001,
+                ema_alpha=0.9,
+                death_threshold=0.1,
+                kill_fraction_max=0.1,
+                name=f"adaptive_conv_{hash(tuple(reasons)) % 10000}"
+            )
+            
+            # 调整下一层的输入通道数
+            self._adjust_conv_input_channels(next_layer, hidden_channels)
+            
+            return new_layer
+            
+        except Exception as e:
+            print(f"创建卷积层失败: {e}")
             return None
     
     def _adjust_layer_input_dim(self, layer: LifeLinear, new_input_dim: int) -> None:
@@ -717,6 +813,46 @@ class LayerLifecycleManager:
             new_ema = torch.zeros(new_input_dim, device=old_ema.device, dtype=old_ema.dtype)
             new_ema[:min_dim] = old_ema[:min_dim]
             layer.ema_input_magnitude = new_ema
+    
+    def _adjust_conv_input_channels(self, layer, new_input_channels: int) -> None:
+        """调整卷积层的输入通道数"""
+        try:
+            import torch
+            import torch.nn as nn
+            
+            old_weight = layer.weight.data  # [out_channels, in_channels, k_h, k_w]
+            old_input_channels = layer.in_channels
+            
+            if old_input_channels == new_input_channels:
+                return
+            
+            # 创建新权重张量
+            new_weight = torch.empty(
+                layer.out_channels, 
+                new_input_channels, 
+                layer.kernel_size[0], 
+                layer.kernel_size[1],
+                device=old_weight.device, 
+                dtype=old_weight.dtype
+            )
+            
+            # 保留原有权重的一部分
+            min_channels = min(old_input_channels, new_input_channels)
+            new_weight[:, :min_channels, :, :] = old_weight[:, :min_channels, :, :]
+            
+            # 初始化新增的权重
+            if new_input_channels > old_input_channels:
+                nn.init.kaiming_normal_(new_weight[:, min_channels:, :, :], nonlinearity="relu")
+                new_weight[:, min_channels:, :, :] *= 0.1  # 小初始化
+            
+            # 更新层的配置
+            layer.in_channels = new_input_channels
+            layer.weight = nn.Parameter(new_weight)
+            
+            print(f"调整卷积层输入通道数: {old_input_channels} -> {new_input_channels}")
+            
+        except Exception as e:
+            print(f"调整卷积层输入通道数失败: {e}")
     
     def get_status_report(self) -> Dict[str, Any]:
         """获取状态报告"""

@@ -3,7 +3,6 @@ output_dir: classic_NN/experiments/credit
 # seed_list: [0, 1, 2, 3, 4]
 seed_list: [0, 1, 2]  # 与LNN保持一致
 
-
 dataset:
   name: CreditCardFraud
   path: dataset/creditcardfraud
@@ -23,12 +22,8 @@ train:
   compile: false
   checkpoint_interval_epochs: 10
   
-  # 日志记录间隔：每多少步记录一次训练指标
-  # 作用：控制日志详细程度和存储空间
-  # 优化：10-50步适合大多数情况，表格数据训练快可适当减少
   log_interval_steps: 10
   
-  # 工作进程数：数据加载的并行度
   num_workers: 0
   
   resume_from: classic_NN/experiments/credit/checkpoints/best_model.pth
@@ -65,4 +60,3 @@ fairness:
   align: [fixed_steps, fixed_time]
   fixed_steps: {epochs: 50}
   fixed_time: {minutes: 45}
-

@@ -1,136 +1,91 @@
-# ===================================================================
-# 卷积神经网络（CNN）架构配置
-# 适用于图像分类任务如CIFAR-100、ImageNet等
-# ===================================================================
 
 # 标准CNN主干网络配置
 cnn_backbone:
-  # 主干类型：小型CNN（使用标准卷积层）
-  type: CnnSmall
+  type: CnnSmall   # 主干网络类型 小型卷积神经网络
   
-  # 输出特征维度
-  output_dim: 512
+  output_dim: 512   # 输出维度 主干网络的输出特征维度
 
 # 生命CNN主干网络配置
 life_cnn_backbone:
-  # 主干类型：生命卷积CNN（使用LifeConv2d层）
-  type: LifeCnnBackbone
+  type: LifeCnnBackbone   # 主干网络类型 支持生命机制的卷积神经网络
   
-  # 输出特征维度：分类头的输入维度
-  output_dim: 512
+  output_dim: 512   # 输出维度 主干网络的输出特征维度
   
-  # 各阶段通道数配置：[stage1, stage2, stage3, stage4]
-  # 作用：控制网络容量和计算复杂度
-  # 优化：可根据性能需求调整，更多通道带来更强表达能力但增加计算量
-  channels: [64, 128, 256, 512]
+  channels: [64, 128, 256, 512]   # 各阶段通道数 各卷积阶段的特征通道数量
   
-  # Dropout配置：防止过拟合
-  use_dropout: true
-  dropout_rate: 0.1
+  use_dropout: true   # 启用Dropout 防止过拟合的随机失活
+  dropout_rate: 0.1   # Dropout比例 随机失活的神经元比例
   
-  # 生命机制配置：继承全局LNN配置，也可单独设置
-  life_config:
-    life_init: 1.0        # 初始生命值
-    life_decay: 1.0e-4    # 生命衰减率
-    death_threshold: 2.0  # 死亡阈值（卷积层设置较高，避免过度剪枝）
-    kill_fraction_max: 0.01  # 最大剪枝比例（卷积层较保守）
-    ema_alpha: 0.9        # 重要性EMA系数
+  life_config:   # 生命机制配置 神经元生命周期管理
+    life_init: 1.0   # 初始生命值 神经元初始生命分数
+    life_decay: 1.0e-4   # 生命衰减率 生命值自然衰减速度
+    death_threshold: 2.0   # 死亡阈值 神经元死亡的生命值下限
+    kill_fraction_max: 0.01   # 最大剪枝比例 每次手术最多剪枝的神经元比例
+    ema_alpha: 0.9   # EMA平滑系数 指数移动平均的权重参数
 
 # CNN分类头配置
 cnn_head:
-  # 头部类型：生命MLP分类头
-  type: LifeMLP
+  type: LifeMLP   # 分类头类型 支持生命机制的多层感知机
   
-  # 网络层配置模板：[输入维度, 隐层1, 隐层2, ..., 输出维度]
-  # 注意：输入维度需匹配backbone输出（通常为512）
-  layers_template: [512, 768, 512, 256, 128]  # 这是一个模板，最后会添加类别数
   
-  # 激活函数
-  activation: ReLU
+  activation: ReLU   # 激活函数 非线性激活函数类型
   
-  # 最后一层LNN功能禁用：保护输出层不被剪枝
-  # 作用：确保输出维度始终等于类别数
-  lnn_last_layer_disabled: true
+  lnn_last_layer_disabled: true   # 最后层LNN禁用 保持输出稳定性
   
-  # 生命机制配置（针对分类头优化）
-  life_config:
-    life_init: 1.0
-    life_decay: 1.0e-4
-    death_threshold: 1.5      # 分类头可以设置适中的死亡阈值
-    kill_fraction_max: 0.02   # 分类头允许稍微激进的剪枝
-    ema_alpha: 0.9
+  life_config:   # 生命机制配置 神经元生命周期管理
+    life_init: 1.0   # 初始生命值 神经元初始生命分数
+    life_decay: 1.0e-4   # 生命衰减率 生命值自然衰减速度
+    death_threshold: 1.5   # 死亡阈值 神经元死亡的生命值下限
+    kill_fraction_max: 0.02   # 最大剪枝比例 每次手术最多剪枝的神经元比例
+    ema_alpha: 0.9   # EMA平滑系数 指数移动平均的权重参数
 
-# ===================================================================
-# CNN训练特定配置
-# ===================================================================
 cnn_train:
-  # 批次大小：CNN训练通常受显存限制
-  batch_size: 256
+  batch_size: 256   # 批次大小 每次训练的样本数量
   
-  # 训练轮数：图像分类通常需要较多轮次
-  epochs: 150
+  epochs: 150   # 训练轮数 完整的数据集遍历次数
   
-  # 优化器配置：CNN适用的学习率
-  optimizer:
-    lr: 2.0e-3
-    weight_decay: 5.0e-4
+  optimizer:   # 优化器配置 参数更新算法设置
+    lr: 2.0e-3   # 学习率 参数更新步长
+    weight_decay: 5.0e-4   # 权重衰减 L2正则化系数
   
-  # 学习率调度：CNN通常使用余弦退火
-  scheduler:
-    name: cosine
-    warmup_epochs: 5
+  scheduler:   # 学习率调度器 动态调整学习率
+    name: cosine   # 调度器类型 余弦退火调度
+    warmup_epochs: 5   # 预热轮数 初始阶段学习率逐渐增加
   
-  # LNN手术间隔：CNN需要较长间隔以保证训练稳定性
-  surgery_interval_steps: 1500
+  surgery_interval_steps: 1500   # 手术间隔步数 神经元生死操作的执行频率
   
-  # 再生配置：针对CNN的优化
-  regrow:
-    per_layer_fraction: 0.03  # CNN较保守的再生比例
-    min_new: 1
-    max_new_total: 128
-    strategy: targeted
+  regrow:   # 再生配置 神经元重新生长机制
+    per_layer_fraction: 0.03   # 每层再生比例 相对于当前存活神经元的再生比例
+    min_new: 1   # 最小新增数量 每层至少新增的神经元数
+    max_new_total: 128   # 最大总新增数量 全网络单次再生的神经元上限
+    strategy: targeted   # 再生策略 目标化再生选择重要位置
 
-# 数据增强配置（适用于图像任务）
+# 数据增强配置
 cnn_augmentation:
-  # 随机裁剪：先padding再随机裁剪回原尺寸
-  random_crop: 
-    size: 32      # 最终图像尺寸
-    padding: 4    # 四周填充像素数
+  random_crop:   # 随机裁剪 增加空间变换多样性
+    size: 32   # 最终图像尺寸 裁剪后的图像大小
+    padding: 4   # 四周填充像素数 裁剪前的填充大小
   
-  # 随机水平翻转
-  random_horizontal_flip: 
-    p: 0.5        # 翻转概率
+  random_horizontal_flip:   # 随机水平翻转 增加左右镜像变换
+    p: 0.5   # 翻转概率 水平翻转的执行概率
 
 # 输入归一化配置
 cnn_normalization:
-  # 归一化方案：影响收敛速度和稳定性
-  # 选项：imagenet（ImageNet统计）、cifar（CIFAR专用统计）、none（不归一化）
-  scheme: imagenet
+  scheme: imagenet   # 归一化方案 使用ImageNet预训练统计
 
-# ===================================================================
-# 使用说明
-# ===================================================================
-# 
 # 这个配置文件定义了CNN架构的通用参数。
 # 在具体任务配置中，可以通过以下方式使用：
-#
-# # 使用标准CNN
 # model:
 #   backbone: cnn_small
 #   backbone_config: !include models/cnn.yaml#cnn_backbone
 #   head: !include models/cnn.yaml#cnn_head
 #   head_config:
 #     layers: [512, 768, 512, 256, 128, 100]  # 最后100为CIFAR-100类别数
-#
-# # 使用生命CNN
 # model:
 #   backbone: life_cnn
 #   backbone_config: !include models/cnn.yaml#life_cnn_backbone
 #   head: !include models/cnn.yaml#cnn_head
-#
 # train: !include models/cnn.yaml#cnn_train
 # dataset:
 #   augmentation: !include models/cnn.yaml#cnn_augmentation
 #   normalization: !include models/cnn.yaml#cnn_normalization
-#
-# ===================================================================

@@ -1,132 +1,79 @@
-# ===================================================================
-# LNN基础公共配置 - 所有任务的共同参数
-# ===================================================================
 
 # 实验运行模式配置
 experiment_defaults:
-  # 继续训练策略：resume=载入全部状态并从原 epoch+1 继续；finetune=仅载入权重，从 epoch 0 开始
-  resume_policy: resume
+  resume_policy: resume   # 恢复策略 实验中断后的恢复方式
 
 # 训练通用配置
 train_defaults:
-  # 训练模式：train_from_scratch / resume_training
-  run_mode: resume_training
+  run_mode: resume_training   # 运行模式 训练模式选择
   
-  # 优化器默认配置：AdamW相比Adam添加了正确的权重衰减
-  optimizer:
-    name: AdamW
-    lr: 2.0e-3              # 学习率：LNN由于结构动态变化，使用相对保守的学习率
-    weight_decay: 5.0e-4    # 权重衰减：L2正则化强度，防止过拟合
+  optimizer:   # 优化器默认配置 参数更新算法设置
+    name: AdamW   # 优化器名称 带权重衰减的自适应优化器
+    lr: 2.0e-3   # 学习率 参数更新步长
+    weight_decay: 5.0e-4   # 权重衰减 L2正则化系数
     
-  # 学习率调度器默认配置
-  scheduler:
-    name: cosine            # 余弦退火调度，平滑降低学习率
-    warmup_epochs: 5        # 预热轮数：避免训练初期大梯度导致的不稳定
+  scheduler:   # 学习率调度器默认配置 动态调整学习率
+    name: cosine   # 调度器类型 余弦退火调度
+    warmup_epochs: 5   # 预热轮数 初始阶段学习率逐渐增加
   
-  # 训练效率配置
-  amp: true                 # 自动混合精度：使用float16加速训练，节省显存
-  compile: false            # PyTorch编译：LNN的动态结构可能与编译冲突，建议保持false
+  amp: true   # 自动混合精度 使用float16加速训练节省显存
+  compile: false   # PyTorch编译 模型编译优化功能
   
-  # 日志和检查点配置
-  checkpoint_interval_epochs: 10  # 检查点保存间隔：每多少轮保存一次模型
-  log_interval_steps: 10          # 日志记录间隔：每多少步记录一次训练指标
+  checkpoint_interval_epochs: 10   # 检查点保存间隔 定期保存模型状态
+  log_interval_steps: 10   # 日志记录间隔 训练过程监控频率
 
-# ===================================================================
-# 生命神经网络核心配置 - LNN特有参数
-# ===================================================================
 lnn_defaults:
-  # 寿命自然衰减率：每次更新时寿命的衰减比例
-  # 作用：模拟神经元的自然老化过程
-  # 优化：[1e-4, 1e-2]，值越大衰减越快，神经元更容易死亡
-  life_decay: 1.0e-4
+  life_decay: 1.0e-4   # 生命衰减率 神经元生命值自然衰减速度
   
-  # 死亡阈值：神经元寿命低于此值时标记为死亡
-  # 作用：控制剪枝的激进程度
-  # 优化策略：训练初期设为较高值避免过度剪枝，训练后期可降低增强压缩效果
-  death_threshold: 2.0
+  death_threshold: 2.0   # 死亡阈值 神经元死亡的生命值下限
   
-  # 单次最大剪枝比例：限制每次结构手术的激进程度
-  # 作用：防止雪崩式剪枝导致的性能急剧下降
-  kill_fraction_max: 0.01
+  kill_fraction_max: 0.01   # 最大剪枝比例 每次手术最多剪枝的神经元比例
   
-  # 重要性指数移动平均系数：平滑重要性度量
-  # 作用：避免重要性评估的剧烈波动
-  ema_alpha: 0.9
+  ema_alpha: 0.9   # EMA平滑系数 指数移动平均的权重参数
   
-  # 输入统计EMA系数：用于定向再生的输入幅度统计
-  # 作用：统计输入特征的分布，指导新神经元初始化
-  ema_input_alpha: 0.95
+  ema_input_alpha: 0.95   # 输入EMA平滑系数 输入重要性的指数移动平均权重
   
-  # 结构手术间隔步数：每多少步执行一次剪枝和再生
-  # 作用：平衡结构优化和训练稳定性
-  surgery_interval_steps: 1500
+  surgery_interval_steps: 1500   # 手术间隔步数 神经元生死操作的执行频率
   
-  # 再生机制配置：神经元增长和结构扩展
-  regrow_defaults:
-    # 是否启用再生：false时只剪枝不增长
-    enabled: true
+  regrow_defaults:   # 再生机制默认配置 神经元增长和结构扩展
+    enabled: true   # 启用再生 是否允许神经元再生
     
-    # 每层再生比例：基于当前层宽度的再生比例
-    per_layer_fraction: 0.03
+    per_layer_fraction: 0.03   # 每层再生比例 相对于当前存活神经元的再生比例
     
-    # 最小新增数：即使按比例计算很少也要保证的最小增长
-    min_new: 1
+    min_new: 1   # 最小新增数量 每层至少新增的神经元数
     
-    # 单次最大总增长：限制一次手术的总再生数量
-    max_new_total: 128
+    max_new_total: 128   # 最大总新增数量 全网络单次再生的神经元上限
     
-    # 再生策略：新神经元的初始化方法
-    # 选项："random"（随机初始化）、"targeted"（基于输入统计的定向初始化，推荐）
-    strategy: targeted
+    strategy: targeted   # 再生策略 目标化再生选择重要位置
     
-    # 输入偏置伽马：定向初始化时对高方差输入的偏向程度
-    input_bias_gamma: 1.5
+    input_bias_gamma: 1.5   # 输入偏置伽马 新神经元输入连接初始化参数
     
-    # 初始化缩放：新神经元权重的整体缩放因子
-    init_scale: 1.0
+    init_scale: 1.0   # 初始化缩放因子 新神经元权重初始化规模
     
-    # 新生寿命：新神经元的初始寿命值
-    birth_life: 5.0
+    birth_life: 5.0   # 新生神经元初始寿命 防止过早死亡
 
-# ===================================================================
-# 模型架构默认配置
-# ===================================================================
 model_defaults:
-  # 生命机制核心配置（应用到所有生命层）
-  life_config:
-    life_init: 1.0        # 初始生命值
-    life_decay: 1.0e-4    # 生命衰减率（继承自lnn_defaults）
-    death_threshold: 2.0  # 死亡阈值（继承自lnn_defaults）
-    kill_fraction_max: 0.01  # 最大剪枝比例（继承自lnn_defaults）
-    ema_alpha: 0.9        # 重要性EMA系数（继承自lnn_defaults）
+  life_config:   # 生命机制核心配置 应用到所有生命层的默认参数
+    life_init: 1.0   # 初始生命值 神经元初始生命分数
+    life_decay: 1.0e-4   # 生命衰减率 生命值自然衰减速度
+    death_threshold: 2.0   # 死亡阈值 神经元死亡的生命值下限
+    kill_fraction_max: 0.01   # 最大剪枝比例 每次手术最多剪枝的神经元比例
+    ema_alpha: 0.9   # EMA平滑系数 指数移动平均的权重参数
 
-# ===================================================================
-# 评估指标通用配置
-# ===================================================================
 metrics_defaults:
-  # 性能指标
-  - loss          # 训练损失：交叉熵损失值
+  - loss   # 训练损失 交叉熵损失值
   
-  # 效率指标
-  - step_time     # 步均时间：每个训练步骤的平均用时
-  - throughput    # 吞吐量：每秒处理的样本数
-  - max_cuda_mem  # 峰值GPU内存：训练过程中的最大显存使用
+  - step_time   # 步均时间 每个训练步骤的平均用时
+  - throughput   # 吞吐量 每秒处理的样本数
+  - max_cuda_mem   # 峰值GPU内存 训练过程中的最大显存使用
   
-  # 模型复杂度指标
-  - params        # 参数量：模型总参数数（LNN会动态变化）
-  - neurons       # 神经元数：各层神经元总数（LNN特有）
-  - flops_eval    # 浮点运算数：推理时的计算复杂度
+  - params   # 参数量 模型总参数数
+  - neurons   # 神经元数 各层神经元总数
+  - flops_eval   # 浮点运算数 推理时的计算复杂度
 
-# ===================================================================
-# 公平性对比通用配置
-# ===================================================================
 fairness_defaults:
-  # 对齐方式：确保LNN与经典NN的公平对比
-  align: [fixed_steps, fixed_time]
+  align: [fixed_steps, fixed_time]   # 对齐方式 公平性对比的对齐策略
   
-  # 固定步数对齐：相同的训练轮数
-  fixed_steps: {epochs: 150}
+  fixed_steps: {epochs: 150}   # 固定步数 相同的训练轮数
   
-  # 固定时间对齐：相同的训练时长（分钟）
-  # 作用：消除计算复杂度差异的影响
-  fixed_time: {minutes: 120}
+  fixed_time: {minutes: 120}   # 固定时间 相同的训练时长

@@ -1,216 +1,109 @@
-# ===================================================================
-# CIFAR-100 图像分类任务专用配置
-# 继承公共配置和CNN架构配置，添加任务特定参数
-# ===================================================================
+# CIFAR-100 图像分类任务配置
 
-# 引入公共配置（这里使用YAML注释说明，实际实现时需要代码层面的配置合并）
-# !include: ../common/base.yaml
-# !include: ../models/cnn.yaml
+experiment: cifar100_lnn   # 实验标识符 区分不同的实验配置
 
-# 实验标识符：用于区分不同的实验配置
-experiment: cifar100_lnn
+output_dir: life_NN/experiments/cifar100   # 输出目录 存储模型日志检查点的根路径
 
-# 输出目录：存储模型、日志、检查点的根路径
-output_dir: life_NN/experiments/cifar100
+seed_list: [0]   # 随机种子列表 确保实验可重现性的多次运行
 
-# 随机种子列表：确保实验可重现性，用于多次运行统计分析
-# 作用：每个种子对应一次独立实验，用于计算均值和标准差
-seed_list: [0]
-
-# ===================================================================
-# CIFAR-100数据集特定配置
-# ===================================================================
 dataset:
-  # 数据集名称：必须与代码中的数据加载器匹配
-  name: CIFAR100
+  name: CIFAR100   # 数据集名称 与代码中的数据加载器匹配
   
-  # 数据集存储路径：相对于项目根目录
-  path: dataset/CIFAR-100
+  path: dataset/CIFAR-100   # 数据集存储路径 相对于项目根目录
   
-  # 类别数量：CIFAR-100有100个类别
-  num_classes: 100
+  num_classes: 100   # 类别数量 CIFAR-100的分类类别总数
   
-  # 输入图像尺寸：[通道数, 高度, 宽度]
-  input_size: [3, 32, 32]
+  input_size: [3, 32, 32]   # 输入图像尺寸 通道数高度宽度
   
-  # 归一化方案：使用ImageNet预训练统计通常效果更好
-  normalization: imagenet
+  normalization: imagenet   # 归一化方案 使用ImageNet预训练统计
   
-  # 数据增强配置：CIFAR-100增强策略 - 提升性能
-  augmentation:
-    random_crop: {size: 32, padding: 4}
-    random_horizontal_flip: {p: 0.5}
-    # 添加更强的数据增强以提升泛化能力
-    cutout: {n_holes: 1, length: 16}  # Cutout增强
-    random_erasing: {p: 0.5, scale: [0.02, 0.33], ratio: [0.3, 3.3]}  # RandomErasing
-    color_jitter: {brightness: 0.4, contrast: 0.4, saturation: 0.4, hue: 0.1}  # 颜色抖动
+  augmentation:   # 数据增强配置 提升模型泛化能力
+    random_crop: {size: 32, padding: 4}   # 随机裁剪 增加空间变换多样性
+    random_horizontal_flip: {p: 0.5}   # 随机水平翻转 增加左右镜像变换
+    cutout: {n_holes: 1, length: 16}   # 图像遮挡 增强鲁棒性
+    random_erasing: {p: 0.5, scale: [0.02, 0.33], ratio: [0.3, 3.3]}   # 随机擦除 防止过拟合
+    color_jitter: {brightness: 0.4, contrast: 0.4, saturation: 0.4, hue: 0.1}   # 颜色抖动 增加颜色变换多样性
 
-# ===================================================================
-# CIFAR-100训练配置（覆盖默认配置）
-# ===================================================================
 train:
-  # 继承训练默认配置，并覆盖特定参数
-  run_mode: resume_training
-  epochs: 150
-  batch_size: 256
+  run_mode: resume_training   # 训练模式 恢复训练状态继续训练
+  epochs: 150   # 训练轮数 完整的数据集遍历次数
+  batch_size: 256   # 批次大小 每次训练的样本数量
   
-  # CIFAR-100优化器配置 - 与经典NN对齐
-  optimizer:
-    name: AdamW
-    lr: 5.0e-4  # 与经典NN保持一致，确保公平对比
-    weight_decay: 1.0e-4  # 与经典NN保持一致
+  optimizer:   # 优化器配置 参数更新算法设置
+    name: AdamW   # 优化器名称 自适应学习率优化器
+    lr: 5.0e-4   # 学习率 参数更新步长
+    weight_decay: 1.0e-4   # 权重衰减 L2正则化系数
     
-  scheduler:
-    name: cosine
-    warmup_epochs: 5
+  scheduler:   # 学习率调度器 动态调整学习率
+    name: cosine   # 调度器类型 余弦退火调度
+    warmup_epochs: 5   # 预热轮数 初始阶段学习率逐渐增加
   
-  # 训练效率配置
-  amp: true
-  compile: false
+  amp: true   # 混合精度训练 减少显存占用加速训练
+  compile: false   # 模型编译优化 PyTorch2.0编译加速
   
-  # 检查点和日志配置
-  checkpoint_interval_epochs: 10
-  log_interval_steps: 10
+  checkpoint_interval_epochs: 10   # 检查点保存间隔 定期保存模型状态
+  log_interval_steps: 10   # 日志记录间隔 训练过程监控频率
 
-  # 指定继续训练的检查点路径（可选）
-  resume_from: life_NN/experiments/cifar100/checkpoints/best_model.pth
+  resume_from: life_NN/experiments/cifar100/checkpoints/best_model.pth   # 恢复训练路径 指定检查点文件位置
   
-  # 继续训练策略配置
-  # 可选值：
-  #   - resume: 完全恢复训练（恢复模型权重、优化器状态、学习率调度器、训练轮数等）
-  #   - finetune: 仅加载模型权重进行微调（重置优化器状态和训练轮数，从epoch 0开始）
-  #   - weights_only: 仅加载权重，不恢复任何训练状态（适用于推理或迁移学习）
-  # 推荐：
-  #   - 中断后继续训练使用 resume
-  #   - 预训练模型微调使用 finetune
-  #   - 模型评估或推理使用 weights_only
-  resume_policy: resume
+  resume_policy: resume   # 恢复训练策略 完全恢复训练状态或仅加载权重
 
-# ===================================================================
-# CIFAR-100模型架构配置（继承CNN架构 + 任务特定参数）
-# ===================================================================
 model:
-  # 主干网络
-  # cnn_small 标准小型CNN，使用普通卷积层
-  # life_cnn  生命卷积CNN，支持动态剪枝
-  backbone: life_cnn
+  backbone: life_cnn   # 主干网络类型 支持动态剪枝的生命卷积CNN
   
-  # 大部分life_cnn_config参数继承自models/cnn.yaml的life_cnn_backbone
-  # 这里只定义CIFAR-100特有的覆盖参数
-  
-  # 分类头配置：针对CIFAR-100的100类分类
-  head:
-    type: LifeMLP
-    # 网络层配置：最后一层必须是100（CIFAR-100类别数）
-    layers: [512, 768, 512, 256, 128, 100]
-    lnn_last_layer_disabled: true
-    
-    # 其他head配置继承自models/cnn.yaml的cnn_head
+  head:   # 分类头配置 针对CIFAR-100的100类分类
+    type: LifeMLP   # 分类头类型 生命多层感知机
+    layers: [512, 768, 512, 256, 128]   # 网络层配置 各层神经元数量(第一层输入维度需与主干网络输出维度一致512，最后一层输出维度需与类别数量一致100)
+    lnn_last_layer_disabled: true   # 最后层LNN禁用 保持输出稳定性
 
-# ===================================================================
-# CIFAR-100 LNN特定配置（仅覆盖默认值的参数）
-# ===================================================================
 lnn:
-  # 继承common/base.yaml中的默认LNN配置
-  # 基于历史数据分析优化的参数配置
+  life_decay: 1.0e-4   # 生命衰减率 神经元生命值自然衰减速度
+  death_threshold: 2.0   # 死亡阈值 神经元生命值低于此值时死亡
+  kill_fraction_max: 0.01   # 最大剪枝比例 每次手术最多剪枝的神经元比例
   
-  # 生命机制核心参数 - 基于最佳实验结果优化
-  life_decay: 1.0e-4      # 保持默认值，适合CIFAR-100
-  death_threshold: 2.0    # 稍微提高阈值，减少过度剪枝
-  kill_fraction_max: 0.01 # 保守的剪枝比例，确保训练稳定性
+  surgery_interval_steps: 1200   # 手术间隔步数 神经元生死操作的执行频率
   
-  # 手术间隔优化：平衡性能和稳定性
-  surgery_interval_steps: 1200  # 比之前更频繁，但仍保持稳定性
-  
-  # 再生策略优化
-  regrow:
-    enabled: true
-    per_layer_fraction: 0.04  # 适中的再生比例
-    min_new: 1                # 最小新增神经元数量
-    max_new_total: 128        # 控制总再生数量
-    strategy: targeted        # 再生策略：目标化再生
-    input_bias_gamma: 1.5     # 输入偏置伽马：定向初始化参数
-    init_scale: 1.0           # 初始化缩放因子
-    birth_life: 3.0           # 新生神经元初始寿命
+  regrow:   # 再生配置 神经元重新生长机制
+    enabled: true   # 启用再生 是否允许神经元再生
+    per_layer_fraction: 0.04   # 每层再生比例 相对于当前存活神经元的再生比例
+    min_new: 1   # 最小新增数量 每层至少新增的神经元数
+    max_new_total: 128   # 最大总新增数量 全网络单次再生的神经元上限
+    strategy: targeted   # 再生策略 目标化再生选择重要位置
+    input_bias_gamma: 1.5   # 输入偏置伽马 新神经元输入连接初始化参数
+    init_scale: 1.0   # 初始化缩放因子 新神经元权重初始化规模
+    birth_life: 3.0   # 新生神经元初始寿命 防止过早死亡
     
-  # EMA参数优化
-  ema_alpha: 0.9
-  ema_input_alpha: 0.95
-
-# ===================================================================
-# CIFAR-100评估指标（继承默认指标 + 任务特定指标）
-# ===================================================================
-metrics:
-  # 继承common/base.yaml中的metrics_defaults
-  # 添加CIFAR-100特有的分类指标
-  - top1          # Top-1准确率：CIFAR-100的主要评估指标
-  - top5          # Top-5准确率：多类分类的补充指标
+  ema_alpha: 0.9   # EMA平滑系数 指数移动平均的权重参数
+  ema_input_alpha: 0.95   # 输入EMA平滑系数 输入重要性的指数移动平均权重
   
-  # 其他指标继承自base.yaml的metrics_defaults:
-  # - loss, step_time, throughput, max_cuda_mem, params, neurons, flops_eval
-
-# ===================================================================
-# 层级动态变化配置（新增功能）
-# ===================================================================
-lnn:
-  # 神经元活动监控
-  neuron_report_interval: 500  # 神经元活动统计报告间隔（步数）
+  neuron_report_interval: 1000   # 神经元报告间隔 神经元活动统计的输出频率
   
-  layer_dynamics:
-    enabled: true  # 是否启用层级动态变化
-    safety_mode: "balanced"  # 安全模式：conservative, balanced, aggressive
-    enable_safety: true  # 是否启用安全机制
-    layer_change_interval: 100  # 层级变化检查间隔（步数）
+  layer_dynamics:   # 层级动态变化 网络层级的生长死亡机制
+    enabled: true   # 启用层级动态变化 是否允许网络层级变化
+    safety_mode: "balanced"   # 安全模式 层级变化的保守程度设置
+    enable_safety: true   # 启用安全机制 是否开启安全保护措施
+    layer_change_interval: 1000   # 层级变化检查间隔 检测层级状态的步数频率
     
-    # 层级死亡配置
-    death:
-      neuron_ratio_threshold: 0.05  # 存活神经元比例阈值
-      life_threshold: 0.02  # 层级生命值阈值
-      consecutive_periods: 5  # 连续低生命值周期数
-      activation_threshold: 1.0e-6  # 激活能量阈值
-      gradient_threshold: 1.0e-8  # 梯度流阈值
+    death:   # 层级死亡配置 层级移除的触发条件
+      neuron_ratio_threshold: 0.05   # 神经元比例阈值 存活神经元比例下限
+      life_threshold: 0.02   # 生命值阈值 层级生命值下限
+      consecutive_periods: 5   # 连续周期数 持续低生命值的检测周期
+      activation_threshold: 1.0e-6   # 激活阈值 层级激活能量下限
+      gradient_threshold: 1.0e-8   # 梯度阈值 层级梯度流下限
     
-    # 层级生长配置
-    birth:
-      overfit_signal_periods: 3  # 过拟合信号周期数
-      gradient_anomaly_threshold: 1.0e-3  # 梯度异常阈值
-      capacity_threshold: 0.9  # 容量饱和阈值
-      max_new_layers_per_epoch: 1  # 每个epoch最多新增层数
+    birth:   # 层级生长配置 层级添加的触发条件
+      overfit_signal_periods: 5   # 过拟合信号周期 检测过拟合的连续周期
+      gradient_anomaly_threshold: 5.0e-3   # 梯度异常阈值 梯度异常的检测阈值
+      capacity_threshold: 0.95   # 容量阈值 网络容量饱和度上限
+      max_new_layers_per_epoch: 1   # 每轮最大新增层数 控制层级增长速度
     
-    # 安全约束
-    safety:
-      min_network_depth: 3  # 最小网络深度
-      max_layer_changes_per_epoch: 2  # 每个epoch最大层级变化次数
-      layer_change_cooldown: 50  # 层级变化后冷却期（步数）
-      performance_degradation_threshold: 0.1  # 性能退化阈值
-      max_consecutive_degradations: 5  # 最大连续退化次数
+    safety:   # 安全约束 层级变化的安全限制
+      min_network_depth: 3   # 最小网络深度 网络结构的最小层数保护
+      max_layer_changes_per_epoch: 2   # 每轮最大变化次数 限制层级变化频率
+      layer_change_cooldown: 200   # 层级变化冷却期 变化后的等待步数
+      performance_degradation_threshold: 0.1   # 性能退化阈值 性能下降的警戒线
+      max_consecutive_degradations: 5   # 最大连续退化次数 触发安全机制的阈值
 
-# ===================================================================
-# 公平性对比配置（继承默认配置）
-# ===================================================================
-# fairness配置继承自common/base.yaml的fairness_defaults
-# 如需覆盖，可在此处定义：
-# fairness:
-#   fixed_time: {minutes: 180}  # 例如：CIFAR-100需要更长训练时间
-
-# ===================================================================
-# CIFAR-100参数调优建议
-# ===================================================================
-# 
-# 1. 提升准确率：
-#    - 增加网络深度：layers: [512, 768, 512, 512, 256, 128, 100]
-#    - 调整学习率：lr: 1.5e-3
-#    - 增加训练轮数：epochs: 200
-#    - 减少剪枝激进度：kill_fraction_max: 0.005
-#
-# 2. 加速训练：
-#    - 增加批次大小：batch_size: 512（需要更大显存）
-#    - 减少手术间隔：surgery_interval_steps: 1000
-#    - 启用编译：compile: true（需要测试兼容性）
-#
-# 3. 压缩模型：
-#    - 降低死亡阈值：death_threshold: 1.0
-#    - 增加剪枝激进度：kill_fraction_max: 0.02
-#    - 减少再生比例：per_layer_fraction: 0.02
-#
-# ===================================================================
+metrics:   # 评估指标 模型性能评估的量化标准
+  - top1   # Top-1准确率 预测概率最高的类别命中率
+  - top5   # Top-5准确率 预测概率前5的类别命中率
