@@ -1,0 +1,232 @@
+# 准确率指导生命神经网络配置模块
+# 该配置定义了准确率敏感性分析和多目标优化的相关参数
+
+# 🎯 准确率指导核心配置
+accuracy_guidance_core:
+  enabled: true              # 🎯 总开关：启用准确率指导进化
+  
+  # 📊 重要性权重配置 (多目标优化)
+  weights:
+    accuracy_weight: 0.4     # 准确率指导权重 (0.0-1.0，推荐0.3-0.5)
+    gradient_weight: 0.6     # 梯度指导权重 (应满足 accuracy_weight + gradient_weight = 1.0)
+    
+  # 🔬 敏感性分析配置
+  sensitivity_analysis:
+    enabled: true                           # 启用敏感性分析
+    analysis_interval: 200                  # 分析间隔步数 (推荐100-500)
+    max_samples: 100                        # 最大分析样本数 (推荐50-200)
+    enable_batch_analysis: true             # 启用批量分析 (提高效率)
+    enable_smart_sampling: true             # 启用智能采样 (自动选择代表性样本)
+    sensitivity_ema_alpha: 0.8              # 敏感性EMA系数 (历史平滑参数)
+    
+  # 🎛️ 自适应权重调整
+  adaptive_weights:
+    enabled: true                           # 启用自适应权重调整
+    min_accuracy_weight: 0.2               # 最小准确率权重
+    max_accuracy_weight: 0.7               # 最大准确率权重
+    adaptation_interval: 1000               # 权重调整间隔步数
+    
+  # ⚙️ 训练集成配置
+  training_integration:
+    guidance_interval: 50                   # 准确率指导间隔步数
+    full_analysis_interval: 1000           # 完整分析间隔步数
+    enable_adaptive_guidance: true         # 启用自适应指导策略
+
+# 🚀 准确率指导高级配置 (高级用户)
+accuracy_guidance_advanced:
+  # 并行处理配置
+  parallel_processing:
+    enabled: true                         # 启用并行处理
+    max_workers: 2                       # 最大工作线程数
+    timeout: 60.0                        # 分析超时时间（秒）
+    
+  # 自适应优化配置
+  adaptive_optimization:
+    enabled: true                         # 启用自适应优化
+    min_interval: 100                    # 最小间隔步数
+    max_interval: 500                    # 最大间隔步数
+    
+  # 分析器详细配置
+  analyzer_settings:
+    max_analysis_time: 300.0             # 最大分析时间（秒）
+    save_detailed_reports: true          # 保存详细分析报告
+    report_directory: "./accuracy_analysis_reports"  # 报告保存目录
+    
+    # 多目标分析配置
+    multi_objective_analysis:
+      enabled: true                       # 启用多目标分析
+      efficiency_weight: 0.3             # 效率权重
+      generalization_weight: 0.2         # 泛化权重
+
+# 🎚️ 准确率指导预设配置
+accuracy_guidance_presets:
+  # 🐣 新手模式：计算开销小，训练稳定
+  beginner:
+    enabled: true
+    weights:
+      accuracy_weight: 0.3
+      gradient_weight: 0.7
+    sensitivity_analysis:
+      enabled: true
+      analysis_interval: 1000            # 较长间隔，减少计算开销
+      max_samples: 50                    # 较少样本，提高速度
+      enable_batch_analysis: true
+      enable_smart_sampling: true
+    adaptive_weights:
+      enabled: true
+      min_accuracy_weight: 0.2
+      max_accuracy_weight: 0.5
+    training_integration:
+      guidance_interval: 100
+      full_analysis_interval: 2000
+      enable_adaptive_guidance: true
+      
+  # ⚖️ 平衡模式：推荐设置，性能与稳定性兼顾
+  balanced:
+    enabled: true
+    weights:
+      accuracy_weight: 0.4
+      gradient_weight: 0.6
+    sensitivity_analysis:
+      enabled: true
+      analysis_interval: 200
+      max_samples: 100
+      enable_batch_analysis: true
+      enable_smart_sampling: true
+    adaptive_weights:
+      enabled: true
+      min_accuracy_weight: 0.2
+      max_accuracy_weight: 0.7
+    training_integration:
+      guidance_interval: 50
+      full_analysis_interval: 1000
+      enable_adaptive_guidance: true
+      
+  # 🚀 激进模式：快速进化，需要更多计算资源
+  aggressive:
+    enabled: true
+    weights:
+      accuracy_weight: 0.6
+      gradient_weight: 0.4
+    sensitivity_analysis:
+      enabled: true
+      analysis_interval: 100             # 更频繁的分析
+      max_samples: 200                   # 更多样本，更精确
+      enable_batch_analysis: true
+      enable_smart_sampling: true
+    adaptive_weights:
+      enabled: true
+      min_accuracy_weight: 0.3
+      max_accuracy_weight: 0.8
+    training_integration:
+      guidance_interval: 25
+      full_analysis_interval: 500
+      enable_adaptive_guidance: true
+      
+  # 🎯 保守模式：稳定优先，进化较慢
+  conservative:
+    enabled: true
+    weights:
+      accuracy_weight: 0.3
+      gradient_weight: 0.7
+    sensitivity_analysis:
+      enabled: true
+      analysis_interval: 500
+      max_samples: 100
+      enable_batch_analysis: true
+      enable_smart_sampling: true
+    adaptive_weights:
+      enabled: true
+      min_accuracy_weight: 0.2
+      max_accuracy_weight: 0.5
+    training_integration:
+      guidance_interval: 100
+      full_analysis_interval: 1500
+      enable_adaptive_guidance: true
+
+# 📊 准确率指导监控配置
+accuracy_guidance_monitoring:
+  # TensorBoard日志配置
+  tensorboard:
+    enabled: true
+    log_accuracy_sensitivity: true       # 记录准确率敏感性
+    log_importance_distribution: true    # 记录重要性分布
+    log_adaptive_weights: true           # 记录自适应权重变化
+    log_surgery_effects: true            # 记录手术效果
+    
+  # 指标追踪配置
+  metrics_tracking:
+    track_neuron_sensitivity: true       # 追踪神经元敏感性
+    track_layer_sensitivity: true        # 追踪层级敏感性
+    track_guidance_effectiveness: true   # 追踪指导有效性
+    track_convergence_speed: true        # 追踪收敛速度
+    
+  # 报告生成配置
+  reporting:
+    generate_analysis_reports: true      # 生成分析报告
+    report_interval: 1000               # 报告生成间隔
+    save_sensitivity_plots: true        # 保存敏感性图表
+    save_evolution_timeline: true       # 保存进化时间线
+
+# 🔧 准确率指导训练配置
+accuracy_guided_training:
+  # 模型类型配置
+  model_types:
+    linear: AccuracyGuidedLifeLinear    # 准确率指导线性层
+    sequential: AccuracyGuidedLifeSequential  # 准确率指导序列容器
+    
+  # 训练器配置
+  trainer_config:
+    trainer_class: AccuracyGuidedCIFAR100Trainer
+    enable_sensitivity_logging: true     # 启用敏感性日志
+    enable_guidance_logging: true        # 启用指导日志
+    
+  # 优化器状态管理
+  optimizer_management:
+    preserve_sensitivity_history: true   # 保留敏感性历史
+    adaptive_lr_for_guidance: true       # 自适应学习率调整
+
+# 💡 使用提示和最佳实践
+usage_guidelines:
+  # 新手建议
+  beginner_tips:
+    - "首次使用选择 beginner 预设"
+    - "观察 network_alive_ratio 保持在 0.8-1.0"
+    - "验证准确率应该稳步上升"
+    - "敏感性分析时间应该在合理范围内"
+    
+  # 性能优化建议
+  performance_tips:
+    - "GPU内存不足时减少 max_samples"
+    - "训练太慢时增加 analysis_interval"
+    - "想要更激进优化时增加 accuracy_weight"
+    - "追求稳定时选择 conservative 预设"
+    
+  # 故障排除指南
+  troubleshooting:
+    - "准确率不上升：检查 accuracy_weight 是否过高"
+    - "神经元大量死亡：降低 accuracy_weight 或启用保守模式"
+    - "敏感性分析超时：减少 max_samples 或增加 timeout"
+    - "设备错误：确保所有张量在同一设备上"
+
+# 📝 配置使用示例
+# 在主配置文件中的使用方式：
+# 
+# # 使用默认平衡模式
+# accuracy_guidance: !include models/accuracy_guided.yaml#accuracy_guidance_core
+# 
+# # 使用新手预设
+# accuracy_guidance: !include models/accuracy_guided.yaml#accuracy_guidance_presets.beginner
+# 
+# # 使用高级配置
+# accuracy_guidance: 
+#   <<: !include models/accuracy_guided.yaml#accuracy_guidance_core
+#   advanced: !include models/accuracy_guided.yaml#accuracy_guidance_advanced
+# 
+# # 自定义组合
+# accuracy_guidance:
+#   enabled: true
+#   weights:
+#     accuracy_weight: 0.5  # 自定义权重
+#     gradient_weight: 0.5
+#   sensitivity_analysis: !include models/accuracy_guided.yaml#accuracy_guidance_presets.balanced.sensitivity_analysis

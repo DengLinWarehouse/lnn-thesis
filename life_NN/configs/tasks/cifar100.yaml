@@ -53,7 +53,7 @@ model:
   
   head:   # 分类头配置 针对CIFAR-100的100类分类
     type: LifeMLP   # 分类头类型 生命多层感知机
-    layers: [512, 768, 512, 256, 128]   # 网络层配置 各层神经元数量(第一层输入维度需与主干网络输出维度一致512，最后一层输出维度需与类别数量一致100)
+    layers: [512, 768, 512, 256, 100]   # 网络层配置 各层神经元数量(第一层输入维度需与主干网络输出维度一致512，最后一层输出维度需与类别数量一致100)
     lnn_last_layer_disabled: true   # 最后层LNN禁用 保持输出稳定性
 
 lnn:
@@ -103,6 +103,44 @@ lnn:
       layer_change_cooldown: 200   # 层级变化冷却期 变化后的等待步数
       performance_degradation_threshold: 0.1   # 性能退化阈值 性能下降的警戒线
       max_consecutive_degradations: 5   # 最大连续退化次数 触发安全机制的阈值
+
+# 🎯 准确率指导配置 (可选模块)
+# 启用准确率指导进化功能：将下面的 disabled 改为其他模式
+accuracy_guidance_mode: "disabled"          # 准确率指导模式: disabled/beginner/balanced/aggressive/conservative/custom
+
+# 📋 可用模式说明:
+# - disabled: 禁用准确率指导，使用传统LNN
+# - beginner: 新手模式，计算开销小，训练稳定 (推荐新手)
+# - balanced: 平衡模式，性能与稳定性兼顾 (推荐大多数用户)
+# - aggressive: 激进模式，快速进化，需要更多计算资源 (推荐高性能GPU)
+# - conservative: 保守模式，稳定优先，进化较慢 (推荐重要实验)
+# - custom: 自定义模式，使用下面的自定义配置
+
+# 🔧 自定义准确率指导配置 (仅当 mode 为 custom 时生效)
+# accuracy_guidance:
+#   enabled: true                           # 启用准确率指导
+#   weights:
+#     accuracy_weight: 0.4                   # 准确率权重 (0.0-1.0)
+#     gradient_weight: 0.6                   # 梯度权重 (应满足两者之和为1.0)
+#   sensitivity_analysis:
+#     enabled: true                          # 启用敏感性分析
+#     analysis_interval: 200                 # 分析间隔步数 (越小越频繁)
+#     max_samples: 100                       # 最大分析样本数 (越大越精确但越慢)
+#     enable_batch_analysis: true            # 启用批量分析
+#     enable_smart_sampling: true            # 启用智能采样
+#   adaptive_weights:
+#     enabled: true                          # 启用自适应权重调整
+#     min_accuracy_weight: 0.2               # 最小准确率权重
+#     max_accuracy_weight: 0.7               # 最大准确率权重
+#   training_integration:
+#     guidance_interval: 50                  # 准确率指导间隔步数
+#     full_analysis_interval: 1000          # 完整分析间隔步数
+#     enable_adaptive_guidance: true         # 启用自适应指导策略
+
+# 💡 快速启用方法:
+# 1. 新手用户: 将 accuracy_guidance_mode 改为 "beginner"
+# 2. 一般用户: 将 accuracy_guidance_mode 改为 "balanced"  
+# 3. 高级用户: 将 accuracy_guidance_mode 改为 "aggressive" 或使用 "custom" 模式
 
 metrics:   # 评估指标 模型性能评估的量化标准
   - top1   # Top-1准确率 预测概率最高的类别命中率

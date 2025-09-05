@@ -228,11 +228,18 @@ LifeNeuralNetwork/                              # 项目根目录 - 生命神经
 │   │   ├── 📁 tasks/                        # 任务特定配置（统一位置）
 │   │   │   ├── cifar100.yaml                # CIFAR-100任务配置 ✅
 │   │   │   ├── creditcardfraud.yaml         # 信用卡欺诈检测配置 ✅
-│   │   │   └── ptb.yaml                     # Penn Treebank语言模型配置 🆕 已迁移
+│   │   │   ├── ptb.yaml                     # Penn Treebank语言模型配置 🆕 已迁移
+│   │   │   └── 🆕 accuracy_guided_cifar100.yaml # 准确率指导的CIFAR-100配置
 │   │   ├── 📁 legacy_backup/                # 原始配置备份 🆕
 │   │   │   ├── cifar100_legacy.yaml        # 原始CIFAR-100配置备份
 │   │   │   ├── creditcardfraud_legacy.yaml # 原始信用卡配置备份
 │   │   │   └── ptb_legacy.yaml             # 原始PTB配置备份
+│   │   ├── 📁 models/                      # 模块化配置文件 🆕
+│   │   │   ├── accuracy_guided.yaml        # 准确率指导预设配置
+│   │   │   ├── cnn.yaml                    # CNN模型配置
+│   │   │   ├── lstm.yaml                   # LSTM模型配置
+│   │   │   └── mlp.yaml                    # MLP模型配置
+│   │   ├── config_manager.py               # 🆕 统一配置管理器
 │   │   ├── config_utils.py                  # 配置管理工具（支持分层继承）
 │   │   │   ├── load_config()                # 加载配置文件
 │   │   │   ├── deep_merge_dict()            # 深度合并配置字典
@@ -267,7 +274,7 @@ LifeNeuralNetwork/                              # 项目根目录 - 生命神经
 │   │   │       ├── step_all_life()           # 更新所有卷积层生命状态
 │   │   │       └── _collect_life_layers()    # 收集管理生命卷积层
 │   │   └── 📁 layers/                       # 模块化LNN核心层实现
-│   │       ├── __init__.py                   # 统一导入接口
+│   │       ├── __init__.py                   # 统一导入接口（已扩展）
 │   │       ├── life_conv.py                  # 生命卷积层
 │   │       │   └── LifeConv2d类              # 具有生命机制的2D卷积层
 │   │       │       ├── forward()             # 卷积前向传播（含通道生命值更新）
@@ -285,13 +292,29 @@ LifeNeuralNetwork/                              # 项目根目录 - 生命神经
 │   │       │       ├── shrink_input_inplace() # 就地收缩输入维度
 │   │       │       ├── expand_input_inplace() # 就地扩展输入连接
 │   │       │       └── grow_out()            # 网络扩展（添加新神经元）
-│   │       └── life_sequential.py            # 生命层容器
-│   │           └── LifeSequential类          # LNN层序列容器（支持混合层）
-│   │               ├── forward()             # 序列前向传播
-│   │               ├── step_life()           # 更新所有生命层（Linear+Conv2d）
-│   │               ├── compact()             # 压缩整个网络（支持混合层）
-│   │               ├── regrow()              # 网络重生（支持混合层）
-│   │               └── get_lnn_stats()       # 获取网络级LNN统计信息
+│   │       ├── life_sequential.py            # 生命层容器
+│   │       │   └── LifeSequential类          # LNN层序列容器（支持混合层）
+│   │       │       ├── forward()             # 序列前向传播
+│   │       │       ├── step_life()           # 更新所有生命层（Linear+Conv2d）
+│   │       │       ├── compact()             # 压缩整个网络（支持混合层）
+│   │       │       ├── regrow()              # 网络重生（支持混合层）
+│   │       │       └── get_lnn_stats()       # 获取网络级LNN统计信息
+│   │       ├── 🆕 accuracy_guided_life_linear.py # 准确率指导的生命线性层
+│   │       │   └── AccuracyGuidedLifeLinear类 # 基于准确率敏感性的生命线性层
+│   │       │       ├── compute_accuracy_sensitivity() # 计算准确率敏感性
+│   │       │       ├── step_life_with_accuracy() # 结合准确率的生命值更新
+│   │       │       ├── _compute_individual_sensitivity() # 逐个神经元敏感性分析
+│   │       │       ├── _compute_batch_sensitivity() # 批量敏感性分析
+│   │       │       ├── _update_adaptive_weights() # 自适应权重调整
+│   │       │       └── get_accuracy_guidance_stats() # 获取准确率指导统计
+│   │       └── 🆕 accuracy_guided_life_sequential.py # 准确率指导的顺序容器
+│   │           └── AccuracyGuidedLifeSequential类 # 准确率指导的生命层顺序容器
+│   │               ├── run_accuracy_sensitivity_analysis() # 网络级敏感性分析
+│   │               ├── step_life_with_accuracy() # 多层准确率指导更新
+│   │               ├── _run_parallel_analysis() # 并行敏感性分析
+│   │               ├── _run_serial_analysis() # 串行敏感性分析
+│   │               ├── get_network_accuracy_guidance_stats() # 网络级统计
+│   │               └── set_accuracy_guidance_config() # 动态配置调整
 │   │
 │   ├── 📁 trainers/                         # LNN训练器模块
 │   │   ├── cifar100.py                       # CIFAR-100 LNN训练器
@@ -299,6 +322,16 @@ LifeNeuralNetwork/                              # 项目根目录 - 生命神经
 │   │   │   ├── build_model_from_cfg()        # 构建LNN模型（支持life_cnn选择）
 │   │   │   ├── _build_dynamic_head_from_cfg() # 构建动态LNN分类头
 │   │   │   └── _validate_model()             # LNN模型验证
+│   │   ├── 🆕 accuracy_guided_cifar100.py    # 准确率指导的CIFAR-100训练器
+│   │   │   ├── AccuracyGuidedCIFAR100Trainer类 # 准确率指导训练器
+│   │   │   ├── train()                       # 准确率指导的训练循环
+│   │   │   ├── _train_epoch()                # 单epoch训练（含敏感性分析）
+│   │   │   ├── _update_life_with_accuracy()  # 准确率指导的生命值更新
+│   │   │   ├── _run_sensitivity_analysis()   # 运行敏感性分析
+│   │   │   ├── _perform_surgery()            # 执行结构手术
+│   │   │   ├── build_accuracy_guided_model_from_cfg() # 构建准确率指导模型
+│   │   │   ├── _build_accuracy_guided_head_from_cfg() # 构建准确率指导头部
+│   │   │   └── run_accuracy_guided_training() # 运行准确率指导训练
 │   │   ├── credit.py                         # 信用卡欺诈LNN训练器
 │   │   │   ├── train()                       # 主训练函数（含LNN机制）
 │   │   │   ├── build_model()                 # 构建LNN检测模型
@@ -326,6 +359,26 @@ LifeNeuralNetwork/                              # 项目根目录 - 生命神经
 │       │   ├── LayerDynamicsLogger类        # 层级动态变化日志记录器
 │       │   ├── collect_layer_dynamics()     # 收集层级动态变化统计
 │       │   └── format_dynamics_summary()    # 格式化动态变化摘要
+│       ├── 🆕 accuracy_sensitivity_analyzer.py # 准确率敏感性分析器
+│       │   ├── AccuracySensitivityAnalyzer类 # 准确率敏感性分析器
+│       │   ├── analyze_network_sensitivity() # 网络级敏感性分析
+│       │   ├── _analyze_single_layer()      # 单层敏感性分析
+│       │   ├── _compute_network_accuracy()  # 计算网络准确率
+│       │   ├── _create_smart_sample_loader() # 创建智能采样加载器
+│       │   ├── _generate_recommendations()  # 生成优化建议
+│       │   ├── get_analysis_summary()       # 获取分析摘要
+│       │   └── export_sensitivity_data()    # 导出敏感性数据
+│       ├── 🆕 accuracy_guidance_logger.py   # 准确率指导专用日志记录器
+│       │   ├── AccuracyGuidanceLogger类     # 准确率指导日志记录器
+│       │   ├── log_training_step()          # 记录训练步骤
+│       │   ├── log_sensitivity_analysis()   # 记录敏感性分析
+│       │   ├── log_surgery_operation()      # 记录手术操作
+│       │   ├── log_accuracy_guidance_update() # 记录准确率指导更新
+│       │   ├── _extract_network_stats()     # 提取网络统计信息
+│       │   ├── _log_to_tensorboard()        # 记录到TensorBoard
+│       │   ├── _check_alerts()              # 检查报警条件
+│       │   ├── get_training_summary()       # 获取训练摘要
+│       │   └── export_metrics()             # 导出指标数据
 │       ├── 🆕 training_log_format.md        # 新版训练日志格式说明
 │       ├── 🆕 training_observability_examples.md # 训练观测性示例文档
 │       ├── 🆕 enhanced_training_observability.md # 双层级训练观测性系统文档
@@ -401,19 +454,32 @@ LifeNeuralNetwork/                              # 项目根目录 - 生命神经
 │   │   └── 词汇表文件...                      # 多语言词汇表和分词器
 │   └── 类脑大语言模型 BriLLM.pdf              # 理论文档
 │
+├── 📁 examples/                             # 🆕 使用示例目录
+│   └── accuracy_guided_training_example.py  # 准确率指导LNN训练示例
+│       ├── run_basic_example()               # 基础示例
+│       ├── run_advanced_example()            # 高级示例
+│       ├── run_comparison_example()          # 对比实验示例
+│       ├── create_default_config()           # 创建默认配置
+│       └── main()                            # 主函数
+│
 ├── 📄 文档文件 (Documentation)
 ├── File_index.md                             # 📍本文件 - 项目文件索引
-├── life_neural_network.md                    # LNN技术原理和设计文档
+├── life_neural_network.md                    # LNN技术原理和设计文档（已扩展准确率指导章节）
 ├── log.md                                    # 项目开发日志和问题记录
 ├── prompt.md                                 # 项目提示和说明文档
 ├── requirements.txt                          # Python依赖包列表
-├── 训练模式操作手册.md                        # 训练命令和操作指南
+├── 🆕 run_accuracy_guided_experiment.py      # 准确率指导LNN实验快速运行脚本
+├── 🆕 run_unified_experiment.py              # 统一LNN实验运行脚本 (推荐)
+├── 🆕 quick_config.py                        # 快速配置生成工具
+├── 🆕 ACCURACY_GUIDED_LNN_README.md          # 准确率指导LNN详细使用文档
+├── 🆕 准确率指导LNN新手指南.md                # 新手友好的入门指南
+├── 训练模式操作手册.md                        # 训练命令和操作指南（已更新）
 ├── 历史数据分析使用指南.md                    # 数据分析工具使用说明
 ├── 实验设计总结.md                           # 实验设计方法总结
 ├── YAML参数优化指南.md                       # 配置参数调优指南
 ├── 技术对比要点.md                           # LNN vs Classic NN技术对比
 ├── 生命神经网络.txt                          # LNN概念说明
-└── 常用命令.txt                              # 常用操作命令集合
+└── 常用命令.txt                              # 常用操作命令集合（已更新）
 ```
 
 ## 核心技术模块说明
@@ -425,6 +491,11 @@ LifeNeuralNetwork/                              # 项目根目录 - 生命神经
 - **混合生命层支持**: 同时支持线性层和卷积层的生命机制
 - **网络手术**: 定期执行神经元/通道死亡判断和网络结构压缩
 - **优化器状态迁移**: 在网络结构变化时保持训练状态连续性
+- **🆕 准确率指导进化**: 基于准确率敏感性分析的神经元重要性评估
+- **🆕 多目标优化**: 同时优化准确率、效率和泛化性的进化框架
+- **🆕 自适应权重调整**: 根据训练阶段动态调整指导策略
+- **🆕 智能敏感性分析**: 批量处理、并行分析、智能采样等优化策略
+- **🆕 统一配置管理**: 模块化配置系统，支持一键切换准确率指导模式
 
 ### 📊 数据分析系统（已全面升级）
 - **🆕 层级动态变化分析**: 智能检测和分析layer_dynamics字段，包含网络深度变化、安全机制、性能影响
