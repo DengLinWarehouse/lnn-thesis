@@ -165,7 +165,7 @@ class AccuracyGuidedCIFAR100Trainer:
         self.train_loader, self.val_loader, _ = make_cifar100_loaders(
             path="./dataset/CIFAR-100",
             batch_size=data_cfg.get("batch_size", 128),
-            num_workers=data_cfg.get("num_workers", 4),
+            num_workers=data_cfg.get("num_workers", 0),  # 使用0避免多进程序列化问题
             download=True
         )
         

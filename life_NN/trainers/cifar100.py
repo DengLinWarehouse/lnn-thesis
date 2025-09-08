@@ -148,7 +148,7 @@ def train(cfg: Dict) -> None:
         cfg["dataset"]["path"],
         cfg["train"]["batch_size"],
         download=True,
-        num_workers=int(cfg["train"].get("num_workers", 4)),
+        num_workers=int(cfg["train"].get("num_workers", 0)),  # 使用0避免多进程序列化问题
         normalization=str(cfg["dataset"].get("normalization", "imagenet")),
         seed=int(cfg.get("current_seed", cfg.get("seed_list", [0])[0])),
     )
@@ -365,21 +365,38 @@ def train(cfg: Dict) -> None:
             if (epoch + 1) > surgery_warmup_epochs and isinstance(model[1], LifeSequential):
                 # 初始化层级动态协调器（如果还没有初始化）
                 if not hasattr(train, '_layer_coordinator'):
-                    from life_NN.utils.surgery import create_layer_dynamics_system
+                    from life_NN.utils.surgery import (
+                        create_layer_dynamics_strategy_system, 
+                        parse_layer_dynamics_config
+                    )
                     
-                    # 根据配置确定安全模式
-                    safety_mode = cfg.get("lnn", {}).get("layer_dynamics", {}).get("safety_mode", "balanced")
-                    enable_layer_dynamics = cfg.get("lnn", {}).get("layer_dynamics", {}).get("enabled", True)
-                    enable_safety = cfg.get("lnn", {}).get("layer_dynamics", {}).get("enable_safety", True)
+                    # 解析层级动态配置
+                    layer_config = parse_layer_dynamics_config(cfg)
                     
-                    if enable_layer_dynamics:
-                        train._layer_coordinator, train._safety_manager = create_layer_dynamics_system(
-                            model[1], safety_mode=safety_mode, enable_safety=enable_safety
+                    if layer_config['enabled']:
+                        # 根据策略类型创建相应的系统
+                        result = create_layer_dynamics_strategy_system(
+                            network=model[1],
+                            strategy_type=layer_config['strategy_type'],
+                            safety_mode=layer_config['safety_mode'],
+                            enable_safety=layer_config['enable_safety'],
+                            task_info=layer_config['task_info']
                         )
-                        print(f"✨ 层级动态变化系统已启用 (模式: {safety_mode}, 安全: {enable_safety})")
+                        
+                        # 处理不同策略的返回值
+                        if layer_config['strategy_type'] == "traditional":
+                            train._layer_coordinator, train._safety_manager = result
+                            train._strategy_type = "traditional"
+                        else:  # enhanced
+                            train._layer_coordinator = result
+                            train._safety_manager = None  # 增强策略内部管理安全
+                            train._strategy_type = "enhanced"
+                        
+                        print(f"✨ {layer_config['strategy_type']}层级调整系统已启用 (模式: {layer_config['safety_mode']})")
                     else:
                         train._layer_coordinator = None
                         train._safety_manager = None
+                        train._strategy_type = None
                 
                 # 执行层级动态变化协调
                 if hasattr(train, '_layer_coordinator') and train._layer_coordinator is not None:
@@ -430,7 +447,11 @@ def train(cfg: Dict) -> None:
                     # 记录警告和错误
                     if coord_result.get('warnings'):
                         for warning in coord_result['warnings']:
-                            print(f"⚠️ 层级动态变化警告: {warning}")
+                            # 使用协调器的去重警告方法
+                            if hasattr(train._layer_coordinator, 'print_warning_once'):
+                                train._layer_coordinator.print_warning_once(warning)
+                            else:
+                                print(f"⚠️ 层级动态变化警告: {warning}")
                     
                     if not coord_result.get('validation_passed', True):
                         print(f"❌ 层级动态变化验证失败")
@@ -514,7 +535,19 @@ def train(cfg: Dict) -> None:
                 
                 # 如果启用了层级动态变化，收集相关统计
                 if hasattr(train, '_layer_coordinator') and train._layer_coordinator is not None:
-                    coordinator_status = train._layer_coordinator.get_status_report()
+                    # 添加调试信息
+                    print(f"🔍 调试: 协调器类型 = {type(train._layer_coordinator)}")
+                    print(f"🔍 调试: 协调器是否有get_status_report方法 = {hasattr(train._layer_coordinator, 'get_status_report')}")
+                    
+                    if hasattr(train._layer_coordinator, 'get_status_report'):
+                        coordinator_status = train._layer_coordinator.get_status_report()
+                    else:
+                        print("⚠️ 警告: 协调器缺少get_status_report方法，使用默认状态")
+                        coordinator_status = {
+                            'network_depth': len(model[1].layers) if hasattr(model[1], 'layers') else 0,
+                            'safety_mode': getattr(train._layer_coordinator, '_safety_mode', 'unknown'),
+                            'layer_status': {}
+                        }
                     
                     # 基本状态信息
                     layer_dynamics_stats["enabled"] = True

@@ -1,43 +1,32 @@
 
-# 标准CNN主干网络配置
+# CNN模型架构配置（精简版）
+# 这个文件只包含CNN特有的架构参数，生命机制参数从公共配置继承
+
+# 🏗️ 标准CNN主干网络配置
 cnn_backbone:
-  type: CnnSmall   # 主干网络类型 小型卷积神经网络
-  
-  output_dim: 512   # 输出维度 主干网络的输出特征维度
+  type: CnnSmall                            # 主干网络类型 小型卷积神经网络
+  output_dim: 512                           # 输出维度 主干网络的输出特征维度
 
-# 生命CNN主干网络配置
+# 🧬 生命CNN主干网络配置
 life_cnn_backbone:
-  type: LifeCnnBackbone   # 主干网络类型 支持生命机制的卷积神经网络
+  type: LifeCnnBackbone                     # 主干网络类型 支持生命机制的卷积神经网络
+  output_dim: 512                           # 输出维度 主干网络的输出特征维度
+  channels: [64, 128, 256, 512]             # 各阶段通道数 各卷积阶段的特征通道数量
   
-  output_dim: 512   # 输出维度 主干网络的输出特征维度
+  # CNN特有的正则化配置
+  use_dropout: true                         # 启用Dropout 防止过拟合的随机失活
+  dropout_rate: 0.1                        # Dropout比例 随机失活的神经元比例
   
-  channels: [64, 128, 256, 512]   # 各阶段通道数 各卷积阶段的特征通道数量
-  
-  use_dropout: true   # 启用Dropout 防止过拟合的随机失活
-  dropout_rate: 0.1   # Dropout比例 随机失活的神经元比例
-  
-  life_config:   # 生命机制配置 神经元生命周期管理
-    life_init: 1.0   # 初始生命值 神经元初始生命分数
-    life_decay: 1.0e-4   # 生命衰减率 生命值自然衰减速度
-    death_threshold: 2.0   # 死亡阈值 神经元死亡的生命值下限
-    kill_fraction_max: 0.01   # 最大剪枝比例 每次手术最多剪枝的神经元比例
-    ema_alpha: 0.9   # EMA平滑系数 指数移动平均的权重参数
+  # 生命机制配置继承自 model_life_defaults.yaml 的 conv_life_config
 
-# CNN分类头配置
+# 🎯 CNN分类头配置
 cnn_head:
-  type: LifeMLP   # 分类头类型 支持生命机制的多层感知机
+  type: LifeMLP                             # 分类头类型 支持生命机制的多层感知机
+  activation: ReLU                          # 激活函数 非线性激活函数类型
+  lnn_last_layer_disabled: true            # 最后层LNN禁用 保持输出稳定性
   
-  
-  activation: ReLU   # 激活函数 非线性激活函数类型
-  
-  lnn_last_layer_disabled: true   # 最后层LNN禁用 保持输出稳定性
-  
-  life_config:   # 生命机制配置 神经元生命周期管理
-    life_init: 1.0   # 初始生命值 神经元初始生命分数
-    life_decay: 1.0e-4   # 生命衰减率 生命值自然衰减速度
-    death_threshold: 1.5   # 死亡阈值 神经元死亡的生命值下限
-    kill_fraction_max: 0.02   # 最大剪枝比例 每次手术最多剪枝的神经元比例
-    ema_alpha: 0.9   # EMA平滑系数 指数移动平均的权重参数
+  # 生命机制配置继承自 model_life_defaults.yaml 的 fc_life_config
+  # 分类头使用稍低的死亡阈值以提高剪枝效果
 
 cnn_train:
   batch_size: 256   # 批次大小 每次训练的样本数量

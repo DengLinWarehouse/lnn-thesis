@@ -1,0 +1,165 @@
+# CIFAR-100增强深度调整配置
+# 基于enhanced_depth_adjustment_template.yaml的具体任务配置
+# 针对CIFAR-100数据集优化的增强深度调整参数
+
+# 基础训练配置
+train:
+  epochs: 200                # CIFAR-100需要更多训练轮数
+  batch_size: 128            # 适中的批次大小
+  optimizer:
+    type: "adam"
+    lr: 1.0e-3               # CIFAR-100推荐学习率
+    weight_decay: 5.0e-4     # 防止过拟合
+
+# 数据集配置  
+dataset:
+  name: "cifar100"
+  data_dir: "dataset/CIFAR-100/"
+  num_workers: 4
+  
+# 模型配置 - 针对CIFAR-100优化
+model:
+  backbone:
+    type: "cnn_medium"       # 中等规模CNN适合CIFAR-100
+    
+  head:
+    type: "life_mlp"
+    layers: [1024, 512, 100] # 适合100分类的层配置
+    kill_fraction_max: [0.03, 0.05, 0.0] # 分类层保护
+
+# 传统生命神经网络配置
+lnn:
+  life_init: 2.0             # 较高的初始生命值
+  life_decay: 3.0e-5         # 适中的衰减率
+  death_threshold: 1.5       # 适中的死亡阈值
+  surgery_interval_steps: 300 # 较频繁的手术间隔
+
+# 🚀 增强的深度调整配置 - CIFAR-100专用
+enhanced_depth_adjustment:
+  enabled: true
+  
+  # CIFAR-100任务复杂度配置
+  task_complexity:
+    auto_analyze: true
+    manual_complexity: "moderate"  # CIFAR-100属于中等复杂度任务
+    
+    weights:
+      data_complexity: 0.4         # 图像数据复杂度较重要
+      class_complexity: 0.3        # 100分类相对复杂
+      performance_complexity: 0.2
+      convergence_complexity: 0.1
+  
+  # 健康评估配置 - 针对CNN优化
+  health_evaluation:
+    enabled: true
+    
+    weights:
+      activity_health: 0.25        # 卷积层活跃度重要性稍低
+      info_flow_health: 0.35       # 信息流在CNN中很重要
+      gradient_health: 0.25        # 梯度健康关键
+      stability_health: 0.1
+      generalization_health: 0.05  # CIFAR-100容易过拟合
+    
+    max_history_length: 30   # 图像任务历史长度可以短一些
+  
+  # 智能插入配置 - 支持卷积和全连接混合
+  adaptive_insertion:
+    enabled: true
+    
+    strategies:
+      linear_to_linear: true
+      conv_to_conv: true           # 卷积层间插入很重要
+      conv_to_linear: true         # 支持CNN到MLP的转换
+      attention_enhancement: false # CIFAR-100不需要attention
+      residual_enhancement: true   # 残差连接有助于深层CNN
+    
+    thresholds:
+      gradient_health_min: 0.25    # CNN梯度阈值可以稍低
+      info_flow_health_min: 0.3
+      layer_health_min: 0.15
+  
+  # 渐进式调整 - 针对图像任务优化
+  progressive_adjustment:
+    enabled: true
+    initial_phase: "conservative" # 图像任务初期保守
+    auto_progression: true
+    
+    transition_criteria:
+      conservative_to_balanced:
+        min_training_steps: 1500    # 图像任务需要更多步数
+        stability_threshold: 0.92
+        performance_improvement: 0.015
+        consistency_periods: 8      # 更多一致性检查
+      
+      balanced_to_aggressive:
+        min_training_steps: 3000
+        stability_threshold: 0.88
+        performance_improvement: 0.008
+        consistency_periods: 5
+    
+    emergency_brake:
+      enabled: true
+      stability_threshold: 0.65     # 图像任务稳定性要求
+      success_rate_threshold: 0.25
+      performance_decline_threshold: -0.08
+  
+  # 协调器配置
+  coordinator:
+    check_interval: 15            # 图像任务检查间隔稍长
+    enable_auto_adaptation: true
+    
+    safety:
+      max_changes_per_epoch: 1    # 图像任务更保守
+      min_cooldown_steps: 100
+      validation_required: true
+      
+      enable_rollback: true
+      rollback_conditions:
+        performance_drop: 0.08    # 图像任务容忍度
+        stability_drop: 0.15
+
+# 日志配置
+logging:
+  level: "INFO"
+  save_dir: "logs/cifar100_enhanced/"
+  
+  enhanced_depth:
+    enabled: true
+    log_frequency: 50           # 图像任务日志频率稍低
+    save_health_metrics: true
+    save_insertion_stats: true
+    save_phase_transitions: true
+
+# 实验配置
+experiment:
+  name: "cifar100_enhanced_depth"
+  save_dir: "experiments/cifar100_enhanced/"
+  
+  comparison:
+    enable_baseline: true
+    baseline_config: "life_NN/configs/tasks/cifar100.yaml"
+    
+  ablation:
+    test_components:
+      - "health_evaluation"
+      - "adaptive_insertion"
+      - "progressive_adjustment"
+      - "all_components"
+
+# CIFAR-100特殊配置
+cifar100_specific:
+  data_augmentation: true       # 启用数据增强
+  mixup: false                  # 可选的mixup
+  cutmix: false                 # 可选的cutmix
+  
+  # 学习率调度
+  lr_schedule:
+    type: "cosine_annealing"
+    T_max: 200
+    eta_min: 1.0e-6
+  
+  # 早停配置
+  early_stopping:
+    enabled: true
+    patience: 20
+    min_delta: 0.001

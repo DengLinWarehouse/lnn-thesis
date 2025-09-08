@@ -47,11 +47,38 @@ def collect_layer_dynamics_stats(train_obj: Any) -> Dict[str, Any]:
                 str(layer_idx): status["progress"] for layer_idx, status in gradual_death_status.items()
             }
         
+        # 检测策略类型
+        strategy_type = getattr(train_obj, '_strategy_type', 'unknown')
+        layer_dynamics_stats["strategy_type"] = strategy_type
+        
+        # 增强策略特有信息
+        enhanced_features = coordinator_status.get("enhanced_features", {})
+        if enhanced_features.get("five_dimensional_evaluation", False):
+            layer_dynamics_stats["enhanced_strategy"] = True
+            layer_dynamics_stats["adjustment_phase"] = coordinator_status.get("adjustment_phase", "unknown")
+            layer_dynamics_stats["complexity_level"] = coordinator_status.get("complexity_level", "unknown")
+            layer_dynamics_stats["overall_complexity"] = coordinator_status.get("overall_complexity", 0.5)
+        else:
+            layer_dynamics_stats["enhanced_strategy"] = False
+        
         # 层级状态详情
         layer_status = coordinator_status.get("layer_status", {})
         if layer_status:
             layer_dynamics_stats["layer_life_values"] = {}
             layer_dynamics_stats["layer_activity_values"] = {}
+            
+            # 增强策略的五维健康评估
+            if enhanced_features.get("five_dimensional_evaluation", False):
+                layer_dynamics_stats["layer_health_five_dimensional"] = {}
+                for layer_name, status in layer_status.items():
+                    layer_dynamics_stats["layer_health_five_dimensional"][layer_name] = {
+                        "overall_health": status.get("overall_health", 0.5),
+                        "activity_health": status.get("activity_health", 0.5),
+                        "info_flow_health": status.get("info_flow_health", 0.5),
+                        "gradient_health": status.get("gradient_health", 0.5),
+                        "stability_health": status.get("stability_health", 0.5),
+                        "generalization_health": status.get("generalization_health", 0.5)
+                    }
             for layer_key, status in layer_status.items():
                 layer_dynamics_stats["layer_life_values"][layer_key] = status.get("life_value", 0.0)
                 layer_dynamics_stats["layer_activity_values"][layer_key] = status.get("activity", 0.0)

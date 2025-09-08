@@ -1,0 +1,168 @@
+
+experiment: creditcard_fraud_lnn   # 实验标识符 信用卡欺诈检测LNN实验
+
+output_dir: life_NN/experiments/credit   # 输出目录 存储模型日志检查点的根路径
+
+seed_list: [0, 1, 2]   # 随机种子列表 确保实验可重现性的多次运行
+
+dataset:
+  name: CreditCardFraud   # 数据集名称 信用卡欺诈检测数据集
+  
+  path: dataset/creditcardfraud/creditcardfraud.csv   # 数据集路径 CSV文件位置
+  
+  num_features: 30   # 特征数量 信用卡数据集的输入特征维度
+  
+  num_classes: 2   # 类别数量 二分类任务正常和欺诈
+  
+  preprocessing:   # 数据预处理配置 数据清洗和预处理设置
+    standardize: true   # 特征标准化 对输入特征进行Z-score标准化
+    
+    test_size: 0.2   # 测试集比例 数据集测试部分的比例
+    val_size: 0.1   # 验证集比例 数据集验证部分的比例
+    
+    stratify: true   # 分层抽样 保持类别分布一致性
+
+train:
+  run_mode: train_from_scratch   # 训练模式 从头开始训练或恢复训练
+  epochs: 100   # 训练轮数 完整的数据集遍历次数
+  
+  batch_size: 1024   # 批次大小 每次训练的样本数量
+  
+  # 信用卡任务特定的优化器配置（覆盖默认值）
+  optimizer:
+    name: AdamW         # 与经典NN保持一致
+    lr: 3.0e-3          # 表格数据通常需要较高学习率
+    weight_decay: 1.0e-4 # 较小的权重衰减适合表格数据
+    
+  scheduler:
+    name: cosine        # 与经典NN保持一致
+    warmup_epochs: 10   # 较长的预热期适合不平衡数据
+  
+  # 信用卡任务特定的检查点配置
+  checkpoint_interval_epochs: 20
+  log_interval_steps: 20
+  
+  resume_from: life_NN/experiments/credit/checkpoints/best_model.pth
+  
+  # 继续训练策略配置 - 不平衡数据分类特化说明
+  #   - resume: 完全恢复训练（推荐用于信用卡欺诈检测模型训练中断恢复）
+  #     * 恢复最佳AUC记录和类别权重配置
+  #   - finetune: 仅加载模型权重进行微调（适用于不同数据集的迁移学习）
+  #   - weights_only: 仅加载权重（适用于模型评估或特征提取）
+  resume_policy: resume
+  
+  # 其他训练配置继承自common/base.yaml的train_defaults
+
+model:
+  backbone: TabMLPBackbone
+  
+  # MLP主干配置
+  backbone_config:
+    in_features: 30      # 输入特征数量
+    hidden: [128, 64]    # 隐藏层配置
+  
+  # 分类头配置：二分类头
+  head:
+    type: LifeMLP
+    # 网络层配置：[输入维度, 隐层..., 输出维度]
+    layers: [64, 128, 64, 32, 1]  # 最后一层1表示二分类(sigmoid输出)
+    lnn_last_layer_disabled: true
+    
+    # 针对不平衡数据的生命机制配置
+    life_config:
+      life_init: 1.0
+      life_decay: 2.0e-4      # 稍快的衰减适合快速收敛
+      death_threshold: 1.0    # 较低阈值允许更多剪枝
+      kill_fraction_max: 0.05 # 表格数据允许更激进剪枝
+      ema_alpha: 0.85         # 较快的EMA更新
+
+lnn:
+  # 针对不平衡二分类任务的LNN配置
+  life_decay: 2.0e-4
+  death_threshold: 1.0
+  kill_fraction_max: 0.05
+  ema_alpha: 0.85
+  ema_input_alpha: 0.9
+  
+  surgery_interval_steps: 400   # 神经元生死手术间隔步数 更频繁的手术
+  
+  neuron_report_interval: 400   # 神经元活动统计报告间隔步数 更频繁的报告
+  
+  surgery_warmup_epochs: 5   # 神经元手术预热期 立即开始以观察进化过程
+  
+  # 层级动态变化配置 - 不平衡分类特化
+  layer_dynamics:
+    enabled: true  # 启用层级动态变化
+    safety_mode: "aggressive"  # 表格数据可以使用激进模式
+    enable_safety: true  # 启用安全机制
+    layer_change_interval: 50   # 层级变化检查间隔步数 适合表格数据快速收敛
+    
+    # 层级死亡配置 - 不平衡分类特化
+    death:
+      neuron_ratio_threshold: 0.08  # 适中的存活比例（考虑类别不平衡）
+      life_threshold: 0.05  # 适中的生命值阈值
+      consecutive_periods: 3  # 较短的观察期（表格数据模式相对简单）
+      activation_threshold: 1.0e-5  # 适应表格数据的激活模式
+      gradient_threshold: 1.0e-7  # 标准的梯度检测
+    
+    # 层级生长配置 - 不平衡分类特化
+    birth:
+      overfit_signal_periods: 2  # 表格数据过拟合检测更快
+      gradient_anomaly_threshold: 2.0e-3  # 适应MLP的梯度特性
+      capacity_threshold: 0.85  # 较低的容量阈值（允许更早扩展）
+      max_new_layers_per_epoch: 2  # 允许更多的层增长
+    
+    safety:
+      min_network_depth: 2  # 表格数据可以使用较浅的网络
+      max_layer_changes_per_epoch: 3  # 允许更频繁的变化
+      layer_change_cooldown: 30  # 较短的冷却期
+      performance_degradation_threshold: 0.15  # 适应不平衡数据的性能波动
+      max_consecutive_degradations: 5  # 标准的紧急响应
+  
+  # 针对表格数据的再生配置
+  regrow:
+    enabled: true
+    per_layer_fraction: 0.05    # 更多的再生比例
+    min_new: 2
+    max_new_total: 256
+    strategy: targeted
+    input_bias_gamma: 1.2
+    init_scale: 1.0
+    birth_life: 3.0             # 较低的初始生命值
+
+metrics:
+  - accuracy      # 准确率
+  - precision     # 精确率（重要：减少误报）
+  - recall        # 召回率（重要：捕获更多欺诈）
+  - f1            # F1分数：精确率和召回率的调和平均
+  - roc_auc       # ROC曲线下面积
+  - pr_auc        # PR曲线下面积（不平衡数据更有意义）
+  - loss          # 训练损失
+  
+  - step_time
+  - throughput
+  - max_cuda_mem
+  
+  - params
+  - neurons
+
+loss:
+  type: weighted_cross_entropy
+  
+  class_weights: auto
+  
+  focal_loss:
+    enabled: false
+    alpha: 0.25
+    gamma: 2.0
+
+fairness:
+  align: [fixed_steps, fixed_time]
+  fixed_steps: {epochs: 100}
+  fixed_time: {minutes: 60}    # 表格数据训练较快
+
+#    - 增加网络容量：layers: [64, 256, 128, 64, 32, 2]
+#    - 调整损失函数：focal_loss.enabled: true
+#    - 激进剪枝：kill_fraction_max: 0.1
+#    - 较低死亡阈值：death_threshold: 0.5
+#    - 减少隐藏层：layers: [64, 64, 32, 2]

@@ -69,6 +69,16 @@ from .surgery_adapter import (
     surgery_step
 )
 
+# 增强的深度调整模块（新功能）
+from .enhanced_depth_adjustment import (
+    EnhancedLayerHealthEvaluator,
+    AdaptiveLayerInsertion,
+    ProgressiveDepthAdjustment,
+    TaskComplexityAnalyzer,
+    EnhancedDepthCoordinator,
+    create_enhanced_depth_system
+)
+
 # 版本信息
 __version__ = "2.0.0"
 __author__ = "DengLinWarehouse"
@@ -101,7 +111,19 @@ __all__ = [
     "surgery_step",
     "add_new_neurons",
     "compact_neurons",
-    "perform_neuron_surgery"
+    "perform_neuron_surgery",
+    
+    # 增强的深度调整功能（新功能）
+    "EnhancedLayerHealthEvaluator",
+    "AdaptiveLayerInsertion",
+    "ProgressiveDepthAdjustment",
+    "TaskComplexityAnalyzer",
+    "EnhancedDepthCoordinator",
+    "create_enhanced_depth_system",
+    
+    # 策略工厂函数
+    "create_layer_dynamics_strategy_system",
+    "parse_layer_dynamics_config"
 ]
 
 # 便捷创建函数
@@ -194,3 +216,163 @@ def configure_balanced_mode():
     LayerDynamicsConfig.MIN_NETWORK_DEPTH = 3
     LayerDynamicsConfig.LAYER_DEATH_CONSECUTIVE_PERIODS = 5
     LayerDynamicsConfig.LAYER_BIRTH_OVERFIT_SIGNAL = 3
+
+
+# 增强的深度调整便捷函数
+def create_enhanced_depth_coordinator(
+    network,
+    task_info: dict = None,
+    initial_performance: dict = None,
+    enable_auto_adaptation: bool = True
+):
+    """
+    便捷函数：创建增强的深度调整协调器
+    
+    参数:
+        network: LifeSequential网络
+        task_info: 任务信息字典
+            - input_shape: 输入形状 (tuple)
+            - num_classes: 类别数量 (int)
+            - dataset_size: 数据集大小 (int)
+            - data_type: 数据类型 ('image', 'text', 'tabular')
+        initial_performance: 初始性能字典
+            - initial_accuracy: 初始准确率 (float)
+            - convergence_rate: 收敛速度 (float)
+        enable_auto_adaptation: 是否启用自动适应
+    
+    返回:
+        EnhancedDepthCoordinator实例
+    
+    使用示例:
+        # 创建任务信息
+        task_info = {
+            'input_shape': (3, 32, 32),
+            'num_classes': 100,
+            'dataset_size': 50000,
+            'data_type': 'image'
+        }
+        
+        # 创建协调器
+        coordinator = create_enhanced_depth_coordinator(
+            network=my_network,
+            task_info=task_info,
+            enable_auto_adaptation=True
+        )
+        
+        # 在训练循环中使用
+        result = coordinator.step(step, train_loss, val_loss, metrics, optimizer)
+    """
+    return create_enhanced_depth_system(
+        network=network,
+        task_info=task_info,
+        initial_performance=initial_performance
+    )
+
+
+def create_layer_dynamics_strategy_system(
+    network,
+    strategy_type: str = "traditional",
+    safety_mode: str = "balanced",
+    enable_safety: bool = True,
+    task_info: dict = None,
+    initial_performance: dict = None
+):
+    """
+    策略工厂函数：根据配置选择层级动态调整策略
+    
+    参数:
+        network: LifeSequential网络
+        strategy_type: 策略类型 ("traditional", "enhanced")
+        safety_mode: 安全模式 ("conservative", "balanced", "aggressive")
+        enable_safety: 是否启用安全机制
+        task_info: 任务信息字典（增强策略使用）
+        initial_performance: 初始性能字典（增强策略使用）
+    
+    返回:
+        根据策略类型返回相应的协调器:
+        - traditional: (coordinator, safety_manager) 元组
+        - enhanced: EnhancedDepthCoordinator 实例
+    
+    使用示例:
+        # 传统策略
+        coordinator, safety_manager = create_layer_dynamics_strategy_system(
+            network, strategy_type="traditional", safety_mode="balanced"
+        )
+        
+        # 增强策略
+        enhanced_coordinator = create_layer_dynamics_strategy_system(
+            network, strategy_type="enhanced", task_info=task_info
+        )
+    """
+    if strategy_type == "traditional":
+        print(f"🔧 创建传统层级动态调整系统 (模式: {safety_mode}, 安全: {enable_safety})")
+        return create_layer_dynamics_system(
+            network=network,
+            safety_mode=safety_mode,
+            enable_safety=enable_safety
+        )
+    
+    elif strategy_type == "enhanced":
+        print(f"🚀 创建增强深度调整系统 (模式: {safety_mode}, 安全: {enable_safety})")
+        coordinator = create_enhanced_depth_coordinator(
+            network=network,
+            task_info=task_info,
+            initial_performance=initial_performance,
+            enable_auto_adaptation=enable_safety
+        )
+        # 设置安全模式
+        coordinator._safety_mode = safety_mode
+        return coordinator
+    
+    else:
+        raise ValueError(f"不支持的策略类型: {strategy_type}. 支持的类型: 'traditional', 'enhanced'")
+
+
+def parse_layer_dynamics_config(cfg: dict):
+    """
+    解析层级动态配置并提取策略相关参数
+    
+    参数:
+        cfg: 配置字典
+    
+    返回:
+        解析后的配置参数字典
+    """
+    lnn_config = cfg.get("lnn", {})
+    layer_dynamics_config = lnn_config.get("layer_dynamics", {})
+    
+    # 基本配置
+    strategy_type = layer_dynamics_config.get("strategy_type", "traditional")
+    enabled = layer_dynamics_config.get("enabled", True)
+    safety_mode = layer_dynamics_config.get("safety_mode", "balanced")
+    enable_safety = layer_dynamics_config.get("enable_safety", True)
+    
+    # 任务信息构建（用于增强策略）
+    task_info = None
+    if strategy_type == "enhanced":
+        dataset_config = cfg.get("dataset", {})
+        task_info = {
+            'input_shape': dataset_config.get('input_size', [1]),
+            'num_classes': dataset_config.get('num_classes', 2),
+            'dataset_size': dataset_config.get('dataset_size', 10000),
+            'data_type': _infer_data_type(dataset_config.get('name', 'unknown'))
+        }
+    
+    return {
+        'strategy_type': strategy_type,
+        'enabled': enabled,
+        'safety_mode': safety_mode,
+        'enable_safety': enable_safety,
+        'task_info': task_info
+    }
+
+
+def _infer_data_type(dataset_name: str) -> str:
+    """根据数据集名称推断数据类型"""
+    dataset_name = dataset_name.lower()
+    if 'cifar' in dataset_name or 'imagenet' in dataset_name or 'mnist' in dataset_name:
+        return 'image'
+    elif 'ptb' in dataset_name or 'wikitext' in dataset_name or 'language' in dataset_name:
+        return 'text'
+    else:
+        return 'tabular'

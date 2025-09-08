@@ -1,11 +1,11 @@
 _meta:
-  accuracy_guidance_mode: advanced
+  accuracy_guidance_mode: beginner
   base_config: tasks/cifar100.yaml
   generated_by: LNNConfigManager
 accuracy_guidance:
   adaptive_weights:
     enabled: true
-    max_accuracy_weight: 0.7
+    max_accuracy_weight: 0.5
     min_accuracy_weight: 0.2
   advanced:
     adaptive_optimization:
@@ -43,18 +43,18 @@ accuracy_guidance:
       log_importance_distribution: true
       log_surgery_effects: true
   sensitivity_analysis:
-    analysis_interval: 200
+    analysis_interval: 1000
     enable_batch_analysis: true
     enable_smart_sampling: true
     enabled: true
-    max_samples: 100
+    max_samples: 50
   training_integration:
     enable_adaptive_guidance: true
-    full_analysis_interval: 1000
-    guidance_interval: 50
+    full_analysis_interval: 2000
+    guidance_interval: 100
   weights:
-    accuracy_weight: 0.4
-    gradient_weight: 0.6
+    accuracy_weight: 0.3
+    gradient_weight: 0.7
 accuracy_guidance_mode: disabled
 dataset:
   augmentation:
@@ -146,10 +146,10 @@ seed_list:
 - 0
 train:
   amp: true
-  batch_size: 256
+  batch_size: 128
   checkpoint_interval_epochs: 10
   compile: false
-  epochs: 5
+  epochs: 50
   log_interval_steps: 10
   optimizer:
     lr: 0.0005

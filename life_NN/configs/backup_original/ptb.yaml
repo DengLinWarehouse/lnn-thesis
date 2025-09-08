@@ -1,0 +1,151 @@
+# PTB语言建模任务配置
+
+experiment: ptb_lnn   # 实验标识符 Penn Treebank语言模型实验
+
+output_dir: life_NN/experiments/ptb   # 输出目录 PTB任务的专用输出路径
+
+seed_list: [0]   # 随机种子列表 确保语言模型实验的可重现性
+
+dataset:
+  name: PTB   # 数据集名称 Penn Treebank语料库
+  
+  path: dataset/PTB   # 数据集路径 存储PTB数据文件的目录
+  
+  vocab_size: 10000   # 词汇表大小 限制词汇表的最大词数
+  
+  tokenize: spacy   # 分词器 文本预处理工具
+  
+  bptt: 70   # 反向传播截断长度 LSTM展开的时间步数
+
+train:
+  run_mode: resume_training
+  epochs: 80
+  
+  batch_size: 64
+  
+  # 优化器配置：语言模型特殊考虑
+  optimizer: {
+    name: AdamW,
+    
+    lr: 3.0e-4,
+    
+    weight_decay: 0.0
+    }
+  
+  scheduler: {
+    name: cosine,
+    warmup_epochs: 3
+    }
+  
+  amp: true
+  
+  compile: false
+  
+  checkpoint_interval_epochs: 10
+  
+  log_interval_steps: 10
+  
+  resume_from: life_NN/experiments/ptb/checkpoints/best_model.pth
+  
+  # 继续训练策略配置 - 语言模型特化说明
+  #   - resume: 完全恢复训练（推荐用于语言模型训练中断恢复）
+  #   - finetune: 仅加载模型权重进行微调（适用于域适应或下游任务）
+  #   - weights_only: 仅加载权重（适用于模型评估或零样本推理）
+  resume_policy: resume
+
+model:
+  backbone: lstm_small
+  
+  lstm_params:
+    # 小模型: 128, 中等模型: 256, 大模型: 512
+    emb_dim: 256
+    
+    # 小模型: 256, 中等模型: 650, 大模型: 1024
+    hidden_dim: 650
+    
+    # 小模型: 1, 中等模型: 2, 大模型: 3-4
+    num_layers: 2
+  
+  head:
+    type: LifeLinear
+
+lnn:
+  life_decay: 1.0e-3
+  
+  death_threshold: 0.08
+  
+  kill_fraction_max: 0.10
+  
+  ema_alpha: 0.9
+  ema_input_alpha: 0.95
+  
+  surgery_interval_steps: 400
+  
+  neuron_report_interval: 800  # 神经元活动统计报告间隔（步数）
+  
+  # 层级动态变化配置 - 语言模型特化
+  layer_dynamics:
+    enabled: true  # 启用层级动态变化
+    safety_mode: "conservative"  # 语言模型使用保守模式确保稳定性
+    enable_safety: true  # 启用安全机制
+    layer_change_interval: 200  # 较长的检查间隔适合语言模型
+    
+    # 层级死亡配置 - 语言模型特化
+    death:
+      neuron_ratio_threshold: 0.03  # 更严格的存活比例（语言模型稀疏性）
+      life_threshold: 0.01  # 更低的生命值阈值
+      consecutive_periods: 8  # 更长的观察期（语言模式需要更多时间确认）
+      activation_threshold: 5.0e-7  # 适应语言模型的激活模式
+      gradient_threshold: 5.0e-9  # 更敏感的梯度检测
+    
+    # 层级生长配置 - 语言模型特化
+    birth:
+      overfit_signal_periods: 5  # 语言模型需要更长时间确认过拟合
+      gradient_anomaly_threshold: 5.0e-4  # 适应LSTM的梯度特性
+      capacity_threshold: 0.95  # 更高的容量阈值
+      max_new_layers_per_epoch: 1  # 保守的层增长策略
+    
+    safety:
+      min_network_depth: 4  # 语言模型需要更多层次
+      max_layer_changes_per_epoch: 1  # 非常保守的变化频率
+      layer_change_cooldown: 100  # 更长的冷却期
+      performance_degradation_threshold: 0.05  # 更敏感的性能监控（困惑度变化）
+      max_consecutive_degradations: 3  # 更快的紧急响应
+  
+  # 再生配置：语言模型的容量管理
+  regrow:
+    enabled: true
+    
+    per_layer_fraction: 0.03
+    
+    min_new: 1
+    
+    max_new_total: 128
+    
+    strategy: targeted
+    input_bias_gamma: 1.4
+    init_scale: 1.0
+    
+    birth_life: auto  # 自动设为death_threshold的2-3倍
+
+metrics:
+  - ppl          # 困惑度：语言模型的主要评估指标，越低越好
+  - loss         # 交叉熵损失：与困惑度直接相关
+  
+  - step_time    # 步均时间：LSTM计算相对复杂
+  - throughput   # 吞吐量：每秒处理的token数
+  - max_cuda_mem # 显存使用：LSTM的内存模式与CNN不同
+  
+  - params       # 参数量：关注词嵌入和LSTM权重的变化
+  - neurons      # 神经元数：主要是输出层的LNN神经元
+  - flops_eval   # 计算量：评估期的浮点运算统计
+
+fairness:
+  align: [fixed_steps, fixed_time]
+  
+  fixed_steps: {epochs: 80}
+  
+  fixed_time: {minutes: 90}
+
+#    - 考虑梯度裁剪：grad_clip_norm: 0.25
+#    - 更大词汇表：vocab_size: 50000

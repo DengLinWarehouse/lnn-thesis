@@ -1,0 +1,110 @@
+# 生命神经网络(LNN)核心公共配置
+# 这个文件包含所有LNN相关的公共参数，被所有任务共享
+
+# 🧬 神经元生命机制核心参数
+neuron_lifecycle:
+  life_init: 1.0                    # 神经元初始生命值 新生神经元的起始生命分数
+  life_decay: 1.0e-4               # 生命自然衰减率 每步生命值的自然衰减速度
+  death_threshold: 2.0             # 死亡判定阈值 神经元生命值低于此值时标记死亡
+  kill_fraction_max: 0.01          # 单次最大剪枝比例 每次手术最多剪枝的神经元比例
+  
+# 📊 重要性评估与平滑参数
+importance_evaluation:
+  ema_alpha: 0.9                   # 重要性EMA平滑系数 指数移动平均的权重参数
+  ema_input_alpha: 0.95            # 输入重要性EMA系数 输入维度重要性的指数移动平均权重
+  
+# ⚗️ 结构手术参数
+surgery_schedule:
+  surgery_interval_steps: 1500     # 手术间隔步数 神经元生死操作的执行频率
+  surgery_warmup_epochs: 5         # 手术预热期 开始手术前的等待轮数
+  
+# 🌱 神经元再生机制
+regrow_mechanism:
+  enabled: true                    # 启用再生机制 是否允许神经元再生
+  per_layer_fraction: 0.03         # 每层再生比例 相对于当前存活神经元的再生比例
+  min_new: 1                       # 最小新增数量 每层至少新增的神经元数
+  max_new_total: 128               # 最大总新增数量 全网络单次再生的神经元上限
+  strategy: targeted               # 再生策略类型 targeted目标化再生选择重要位置/random随机再生
+  input_bias_gamma: 1.5            # 输入偏置伽马参数 新神经元输入连接初始化参数
+  init_scale: 1.0                  # 权重初始化缩放因子 新神经元权重初始化规模
+  birth_life: 5.0                  # 新生神经元初始寿命 防止新生神经元过早死亡
+
+# 🔬 层级动态变化机制（网络深度自适应）
+layer_dynamics:
+  enabled: true                    # 启用层级动态变化 是否允许网络层级结构变化
+  strategy_type: "traditional"     # 层级调整策略类型 traditional传统策略/enhanced增强策略
+  safety_mode: "balanced"          # 安全模式设置 conservative保守/balanced平衡/aggressive激进
+  enable_safety: true              # 启用安全保护机制 是否开启各种安全检查
+  layer_change_interval: 1000      # 层级变化检查间隔 检测层级健康状态的步数频率
+  
+  # 层级死亡判定条件
+  death_conditions:
+    neuron_ratio_threshold: 0.05   # 存活神经元比例阈值 层内存活神经元比例下限
+    life_threshold: 0.02           # 层级生命值阈值 层级平均生命值下限
+    consecutive_periods: 5         # 连续低生命值周期数 持续低生命值的观察周期
+    activation_threshold: 1.0e-6   # 激活能量阈值 层级激活输出的最小能量
+    gradient_threshold: 1.0e-8     # 梯度流阈值 层级梯度传播的最小强度
+  
+  # 层级生长触发条件
+  birth_triggers:
+    overfit_signal_periods: 5      # 过拟合信号检测周期 训练验证损失分离的观察期
+    gradient_anomaly_threshold: 5.0e-3  # 梯度异常检测阈值 梯度爆炸消失的检测阈值
+    capacity_threshold: 0.95       # 网络容量饱和阈值 神经元重要性分数饱和度上限
+    max_new_layers_per_epoch: 1    # 每轮最大新增层数 控制网络深度增长速度
+  
+  # 安全约束机制
+  safety_constraints:
+    min_network_depth: 3           # 最小网络深度保护 网络结构的最小层数限制
+    max_layer_changes_per_epoch: 2 # 每轮最大层级变化次数 限制层级结构变化频率
+    layer_change_cooldown: 200     # 层级变化冷却期 结构变化后的等待步数
+    performance_degradation_threshold: 0.1  # 性能退化警戒阈值 触发安全机制的性能下降比例
+    max_consecutive_degradations: 5 # 最大连续性能退化次数 触发紧急保护的阈值
+
+# 🚀 增强深度调整策略专用配置 (当strategy_type为"enhanced"时使用)
+enhanced_depth_adjustment:
+  # 任务复杂度分析配置
+  task_complexity:
+    auto_analyze: true              # 自动任务复杂度分析 是否自动分析任务难度
+    data_analysis_ratio: 0.1       # 数据分析采样比例 用于复杂度分析的数据采样率
+    
+  # 健康评估权重配置
+  health_evaluation:
+    weights:
+      activity_score: 0.25          # 神经元活跃度权重 层级活跃度在健康评估中的重要性
+      info_flow_efficiency: 0.25   # 信息流效率权重 层级信息传递效率的重要性
+      gradient_health: 0.2          # 梯度健康权重 梯度传播质量的重要性
+      training_stability: 0.15      # 训练稳定性权重 训练过程稳定性的重要性
+      generalization_contribution: 0.15  # 泛化贡献权重 对泛化能力贡献的重要性
+    
+  # 渐进式调整策略配置
+  progressive_adjustment:
+    initial_phase: "conservative"   # 初始调整阶段 conservative保守/balanced平衡/aggressive激进
+    phase_transition_threshold: 0.8 # 阶段转换阈值 性能改善达到此值时考虑转换阶段
+    stability_periods: 10          # 稳定性观察周期 阶段转换前的稳定性确认期
+    
+  # 协调器高级配置
+  coordinator:
+    enable_auto_adaptation: true    # 启用自动适应 是否根据训练状态自动调整策略
+    check_interval: 10              # 智能检查间隔 增强系统状态检查的频率
+    adaptation_sensitivity: 0.5     # 适应敏感度 自动调整的响应敏感程度
+
+# 📈 神经元活动监控与报告
+monitoring:
+  neuron_report_interval: 1000     # 神经元统计报告间隔 神经元活动状态的输出频率
+  enable_detailed_logging: true    # 启用详细日志记录 是否记录详细的进化过程
+  enable_lifecycle_tracking: true  # 启用生命周期跟踪 是否跟踪每个神经元的完整生命历程
+
+# 💡 快速使用指南：
+# 1. 新手用户：使用默认参数即可获得稳定的LNN体验
+# 2. 调优建议：优先调整 death_threshold 和 surgery_interval_steps
+# 3. 性能优化：可适当降低 death_threshold 增加剪枝力度
+# 4. 稳定性优先：提高 death_threshold 和增加 surgery_interval_steps
+# 
+# 🚀 层级动态调整策略选择：
+# - traditional: 传统策略，适合稳定训练和语言模型
+# - enhanced: 增强策略，智能化调整，适合图像和表格数据
+# 
+# 💁‍♂️ 推荐策略配置：
+# - 图像任务(CIFAR, ImageNet): strategy_type: "enhanced"
+# - 文本任务(PTB, WikiText): strategy_type: "traditional" 
+# - 表格数据(信用卡欺诈): strategy_type: "enhanced"

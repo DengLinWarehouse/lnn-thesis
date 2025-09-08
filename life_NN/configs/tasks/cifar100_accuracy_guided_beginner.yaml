@@ -90,40 +90,22 @@ dataset:
 experiment: cifar100_lnn
 lnn:
   death_threshold: 2.0
-  ema_alpha: 0.9
-  ema_input_alpha: 0.95
-  kill_fraction_max: 0.01
   layer_dynamics:
-    birth:
-      capacity_threshold: 0.95
+    birth_triggers:
       gradient_anomaly_threshold: 0.005
       max_new_layers_per_epoch: 1
-      overfit_signal_periods: 5
-    death:
-      activation_threshold: 1.0e-06
+    death_conditions:
       consecutive_periods: 5
-      gradient_threshold: 1.0e-08
-      life_threshold: 0.02
       neuron_ratio_threshold: 0.05
-    enable_safety: true
     enabled: true
     layer_change_interval: 1000
-    safety:
-      layer_change_cooldown: 200
-      max_consecutive_degradations: 5
-      max_layer_changes_per_epoch: 2
-      min_network_depth: 3
-      performance_degradation_threshold: 0.1
     safety_mode: balanced
-  life_decay: 0.0001
+    strategy_type: enhanced
   neuron_report_interval: 1000
   regrow:
     birth_life: 3.0
-    enabled: true
     init_scale: 1.0
     input_bias_gamma: 1.5
-    max_new_total: 128
-    min_new: 1
     per_layer_fraction: 0.04
     strategy: targeted
   surgery_interval_steps: 1200
@@ -145,19 +127,9 @@ output_dir: life_NN/experiments/cifar100
 seed_list:
 - 0
 train:
-  amp: true
   batch_size: 128
-  checkpoint_interval_epochs: 10
-  compile: false
   epochs: 50
-  log_interval_steps: 10
   optimizer:
     lr: 0.0005
-    name: AdamW
     weight_decay: 0.0001
   resume_from: life_NN/experiments/cifar100/checkpoints/best_model.pth
-  resume_policy: resume
-  run_mode: resume_training
-  scheduler:
-    name: cosine
-    warmup_epochs: 5

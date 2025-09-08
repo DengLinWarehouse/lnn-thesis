@@ -1,14 +1,27 @@
-# 准确率指导生命神经网络新手指南 🚀
+# 准确率指导生命神经网络新手指南 🚀 v2.2
 
 ## 👋 欢迎使用准确率指导LNN！
 
-这是**准确率指导功能**的专题指南，聚焦于准确率指导系统的使用和优化。
+这是**准确率指导功能**的专题指南，聚焦于准确率指导系统的使用和优化。现已集成v2.2科学配置管理系统！
 
+> **版本**: v2.2 - 配置管理系统重构版  
+> **更新**: 集成智能配置生成，零配置启动准确率指导功能
+>
 > 📚 **完整使用教程**: 请优先参考 [新手使用指南.md](新手使用指南.md) 获取完整的系统使用方法  
 > 🚀 **快速开始**: 项目概览和安装请查看 [README.md](README.md)  
 > 🔧 **命令手册**: 详细命令请参考 [训练模式操作手册.md](训练模式操作手册.md)
+> 🆕 **配置管理**: 查看 [life_NN/configs/README.md](life_NN/configs/README.md) 了解新配置系统
 
 ## 🎯 第一次使用（3分钟快速开始）
+
+### 🆕 第0步：智能配置生成（超级新手推荐）
+```bash
+# 一键生成带准确率指导的完美配置
+python life_NN/configs/enhanced_config_manager.py cifar100 --summary
+
+# 查看配置详情，确认准确率指导功能已启用
+# 系统将显示：准确率指导已启用的配置摘要
+```
 
 ### 第1步：使用统一启动器（推荐）
 ```bash
@@ -40,12 +53,26 @@ Val Acc: 0.0626                 # 验证准确率在提升！
 ```
 
 ### 第3步：查看可视化结果
+
+#### 方法一：使用TensorBoard（推荐）
 ```bash
+# 首先确保已安装tensorboard
+pip install tensorboard
+
 # 启动TensorBoard查看训练曲线
 tensorboard --logdir experiments/logs
+# 或者如果上述命令不工作，尝试：
+python -m tensorboard.main --logdir experiments/logs
 ```
 
 然后在浏览器打开 http://localhost:6006
+
+#### 方法二：使用项目内置分析工具（备选）
+```bash
+# 如果tensorboard有问题，可以使用内置分析工具
+python -m analyze_logs
+# 选择快速分析，会生成可视化图表
+```
 
 ## 🛠️ 进阶使用（5分钟配置调整）
 

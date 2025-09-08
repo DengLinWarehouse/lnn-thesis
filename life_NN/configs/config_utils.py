@@ -104,17 +104,38 @@ def load_task_config(task_name: str, config_dir: Union[str, Path] = None) -> Dic
     return task_config
 
 
-def build_full_config(task_name: str, model_type: str = None, config_dir: Union[str, Path] = None) -> Dict[str, Any]:
+def build_full_config(task_name: str, model_type: str = None, config_dir: Union[str, Path] = None, 
+                     use_enhanced_manager: bool = True) -> Dict[str, Any]:
     """
-    构建完整的配置，通过合并基础配置、模型配置和任务配置
+    构建完整的配置，支持传统方式和增强配置管理器两种模式
     
     参数:
         task_name: 任务名称
         model_type: 模型类型，如果为None则从任务配置中推断
         config_dir: 配置文件目录
+        use_enhanced_manager: 是否使用增强配置管理器（推荐）
     
     返回:
         完整的配置字典
+    """
+    if use_enhanced_manager:
+        # 使用增强配置管理器（推荐方式）
+        try:
+            from .enhanced_config_manager import EnhancedLNNConfigManager
+            manager = EnhancedLNNConfigManager(config_dir)
+            return manager.build_unified_config(task_name, None, model_type)
+        except ImportError:
+            print("⚠️  增强配置管理器不可用，使用传统方式")
+            use_enhanced_manager = False
+    
+    if not use_enhanced_manager:
+        # 传统配置构建方式（向后兼容）
+        return _build_config_traditional(task_name, model_type, config_dir)
+
+
+def _build_config_traditional(task_name: str, model_type: str = None, config_dir: Union[str, Path] = None) -> Dict[str, Any]:
+    """
+    传统的配置构建方式（向后兼容）
     """
     if config_dir is None:
         config_dir = Path(__file__).parent
@@ -127,30 +148,12 @@ def build_full_config(task_name: str, model_type: str = None, config_dir: Union[
     
     # 3. 推断模型类型（如果未指定）
     if model_type is None:
-        if 'model' in task_config and 'backbone' in task_config['model']:
-            backbone = task_config['model']['backbone']
-            if 'cnn' in backbone.lower():
-                model_type = 'cnn'
-            elif 'mlp' in backbone.lower() or 'tab' in backbone.lower():
-                model_type = 'mlp'
-            elif 'lstm' in backbone.lower():
-                model_type = 'lstm'
-            else:
-                # 基于任务名推断
-                if 'cifar' in task_name.lower():
-                    model_type = 'cnn'
-                elif 'credit' in task_name.lower():
-                    model_type = 'mlp'
-                elif 'ptb' in task_name.lower():
-                    model_type = 'lstm'
-                else:
-                    raise ValueError(f"无法推断任务 {task_name} 的模型类型，请明确指定")
+        model_type = _infer_model_type_traditional(task_name, task_config)
     
     # 4. 加载模型配置
     model_config = load_model_config(model_type, config_dir)
     
     # 5. 分步合并配置
-    # 首先合并基础配置的默认值
     full_config = {}
     
     # 提取并应用各种默认配置
@@ -181,6 +184,28 @@ def build_full_config(task_name: str, model_type: str = None, config_dir: Union[
     _ensure_config_consistency(full_config)
     
     return full_config
+
+
+def _infer_model_type_traditional(task_name: str, task_config: Dict[str, Any]) -> str:
+    """传统的模型类型推断方式"""
+    if 'model' in task_config and 'backbone' in task_config['model']:
+        backbone = task_config['model']['backbone']
+        if 'cnn' in backbone.lower():
+            return 'cnn'
+        elif 'mlp' in backbone.lower() or 'tab' in backbone.lower():
+            return 'mlp'
+        elif 'lstm' in backbone.lower():
+            return 'lstm'
+    
+    # 基于任务名推断
+    if 'cifar' in task_name.lower():
+        return 'cnn'
+    elif 'credit' in task_name.lower():
+        return 'mlp'
+    elif 'ptb' in task_name.lower():
+        return 'lstm'
+    else:
+        raise ValueError(f"无法推断任务 {task_name} 的模型类型，请明确指定")
 
 
 def _ensure_config_consistency(config: Dict[str, Any]) -> None:

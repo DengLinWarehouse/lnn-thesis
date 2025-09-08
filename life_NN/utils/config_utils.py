@@ -43,9 +43,17 @@ def validate_config(config: Dict[str, Any]) -> bool:
     Returns:
         bool: 配置是否有效
     """
-    required_sections = ['dataset', 'data', 'model', 'training']
+    # 核心必需配置节
+    core_required_sections = ['model']
     
-    for section in required_sections:
+    # 数据配置节（data 或 dataset 二选一）
+    has_data_config = 'data' in config or 'dataset' in config
+    if not has_data_config:
+        print("❌ 缺少必需配置节: data 或 dataset")
+        return False
+    
+    # 检查核心配置节
+    for section in core_required_sections:
         if section not in config:
             print(f"❌ 缺少必需配置节: {section}")
             return False
@@ -56,11 +64,21 @@ def validate_config(config: Dict[str, Any]) -> bool:
         print("❌ 缺少训练配置节 (training 或 train)")
         return False
         
-    required_train_params = ['epochs', 'batch_size', 'lr']
-    for param in required_train_params:
-        if param not in train_config:
-            print(f"❌ 缺少必需训练参数: {param}")
-            return False
+    # 检查基本训练参数（更灵活的检查）
+    if 'epochs' not in train_config:
+        print("❌ 缺少必需训练参数: epochs")
+        return False
+        
+    # batch_size 检查
+    if 'batch_size' not in train_config:
+        print("❌ 缺少必需训练参数: batch_size")
+        return False
+        
+    # 学习率检查 (lr 可能在 optimizer 下)
+    has_lr = 'lr' in train_config or ('optimizer' in train_config and 'lr' in train_config['optimizer'])
+    if not has_lr:
+        print("❌ 缺少必需训练参数: lr (应在 train.lr 或 train.optimizer.lr)")
+        return False
             
     return True
 

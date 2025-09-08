@@ -47,6 +47,9 @@ class LayerDynamicsCoordinator:
             'rollbacks': 0,
             'validation_failures': 0
         }
+        
+        # 警告去重缓存
+        self._warning_cache = set()
     
     def _configure_safety_parameters(self) -> None:
         """根据安全模式配置参数"""
@@ -465,3 +468,23 @@ class LayerDynamicsCoordinator:
         """恢复正常操作"""
         self._configure_safety_parameters()
         print(f"恢复正常操作：安全模式 = {self.safety_mode}")
+    
+    def print_warning_once(self, warning_msg: str, warning_key: str = None) -> None:
+        """
+        输出警告信息（带去重机制）
+        
+        参数:
+            warning_msg: 警告消息
+            warning_key: 警告键（用于去重，如果为None则使用warning_msg）
+        """
+        if warning_key is None:
+            warning_key = warning_msg
+            
+        if warning_key not in self._warning_cache:
+            print(f"⚠️ 层级动态变化警告: {warning_msg}")
+            self._warning_cache.add(warning_key)
+    
+    def clear_warning_cache(self) -> None:
+        """清空警告缓存（当网络结构发生变化时调用）"""
+        self._warning_cache.clear()
+        print("🔄 警告缓存已清空，重新监控层级状态")
