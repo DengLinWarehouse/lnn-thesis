@@ -19,9 +19,9 @@ import shutil
 from pathlib import Path
 import json # Import json
 
-from common.config import get_device # Import get_device
-from common.metrics import classification_topk
-from common.profiler import step_timer
+from life_NN.utils.device_utils import get_device
+from life_NN.utils.metrics_utils import classification_topk
+from life_NN.utils.profiler_utils import step_timer
 
 from life_NN.data.cifar import make_cifar100_loaders
 from life_NN.models.backbones import CnnSmall, LifeCnnBackbone
@@ -290,8 +290,9 @@ def train(cfg: Dict) -> None:
 
     # 使用新的 torch.amp API，按设备自适应 AMP（GPU 可用则启用 CUDA AMP）
     from torch.amp import GradScaler, autocast
-    amp_enabled = bool(cfg["train"].get("amp", True)) and (device.type == "cuda")
-    scaler = GradScaler(device.type, enabled=amp_enabled)
+    device_type = device if isinstance(device, str) else device.type
+    amp_enabled = bool(cfg["train"].get("amp", True)) and (device_type == "cuda")
+    scaler = GradScaler(device_type, enabled=amp_enabled)
 
     steps_per_epoch = len(dl_train)
     interval = int(cfg["lnn"].get("surgery_interval_steps", 999999)) if "lnn" in cfg else 999999
@@ -318,7 +319,7 @@ def train(cfg: Dict) -> None:
             if current_x_shape != _prev_x_shape:
                 print(f"Input x shape before model: {current_x_shape}")
                 _prev_x_shape = current_x_shape
-            with step_timer() as stats, autocast(device.type, enabled=scaler.is_enabled()):
+            with step_timer() as stats, autocast(device_type, enabled=scaler.is_enabled()):
                 logits = model(x)
                 expected_c = int(cfg["dataset"]["num_classes"])
                 if logits.dim() != 2 or logits.size(1) != expected_c:
@@ -593,8 +594,8 @@ def train(cfg: Dict) -> None:
             for x, y in dl_val:
                 x, y = x.to(device), y.to(device)
                 logits = model(x)
-                acc = classification_topk(logits, y, ks=(1,))
-                correct1 += acc[1] * x.size(0) / 100.0
+                acc1 = classification_topk(logits, y, k=1)
+                correct1 += acc1 * x.size(0) / 100.0
                 total += x.size(0)
         top1 = correct1 / max(1, total)
         print(f"epoch={epoch+1} val_top1={top1*100:.2f}%")

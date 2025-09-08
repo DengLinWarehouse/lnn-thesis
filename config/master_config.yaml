@@ -1,0 +1,231 @@
+# 生命神经网络技术 - 主配置文件
+# 定义项目的全局配置和管理策略
+
+# 项目元信息
+project:
+  name: "生命神经网络技术"
+  version: "v2.0"
+  description: "支持神经元级进化和网络层级进化的新型神经网络技术"
+  author: "DengLinWarehouse"
+  
+# 工作空间配置
+workspace:
+  root_dir: "."                                    # 项目根目录
+  experiments_dir: "./life_NN/experiments"        # 实验输出目录
+  logs_dir: "./logs"                              # 系统日志目录
+  analysis_dir: "./analysis_reports"              # 分析报告目录
+  
+# 支持的任务配置
+tasks:
+  cifar100:
+    name: "CIFAR-100图像分类"
+    data_type: "image"
+    description: "100类物体的图像分类任务，推荐新手入门"
+    default_epochs: 50
+    expected_accuracy: 0.50
+    training_time_estimate: "30-60分钟"
+    
+  ptb:
+    name: "Penn Treebank语言模型"
+    data_type: "text"
+    description: "英文语言建模任务，评估困惑度"
+    default_epochs: 100
+    expected_perplexity: 120
+    training_time_estimate: "1-2小时"
+    
+  creditcardfraud:
+    name: "信用卡欺诈检测"
+    data_type: "tabular"
+    description: "二分类任务，使用AUC-ROC评估"
+    default_epochs: 100
+    expected_auc: 0.95
+    training_time_estimate: "15-30分钟"
+
+# 训练模式配置
+training_modes:
+  beginner:
+    name: "新手模式"
+    description: "简化配置，快速上手，训练50轮"
+    complexity_level: 1
+    features:
+      - "简化参数设置"
+      - "基础LNN功能"
+      - "标准训练流程"
+    recommended_for: ["初学者", "快速体验"]
+    
+  balanced:
+    name: "平衡模式"
+    description: "准确率指导开启，性能与易用性平衡"
+    complexity_level: 2
+    features:
+      - "准确率指导进化"
+      - "自适应权重调整"
+      - "中等复杂度配置"
+    recommended_for: ["有一定基础的用户", "实际应用"]
+    
+  advanced:
+    name: "高级模式"
+    description: "全功能开启，包括敏感性分析"
+    complexity_level: 3
+    features:
+      - "完整准确率指导"
+      - "敏感性分析"
+      - "层级动态变化"
+      - "高级观测功能"
+    recommended_for: ["研究人员", "深度定制"]
+    
+  traditional:
+    name: "传统模式"
+    description: "原始LNN，无准确率指导"
+    complexity_level: 2
+    features:
+      - "神经元级进化"
+      - "网络层级进化"
+      - "传统重要性评估"
+    recommended_for: ["对比研究", "基线实验"]
+
+# 配置模板映射
+config_templates:
+  beginner:
+    cifar100: "config/templates/beginner/cifar100_beginner.yaml"
+    ptb: "config/templates/beginner/ptb_beginner.yaml"
+    creditcardfraud: "config/templates/beginner/credit_beginner.yaml"
+    
+  balanced:
+    cifar100: "config/templates/balanced/cifar100_balanced.yaml"
+    ptb: "config/templates/balanced/ptb_balanced.yaml"
+    creditcardfraud: "config/templates/balanced/credit_balanced.yaml"
+    
+  advanced:
+    cifar100: "config/templates/advanced/cifar100_advanced.yaml"
+    ptb: "config/templates/advanced/ptb_advanced.yaml"
+    creditcardfraud: "config/templates/advanced/credit_advanced.yaml"
+    
+  traditional:
+    cifar100: "life_NN/configs/tasks/cifar100.yaml"
+    ptb: "life_NN/configs/tasks/ptb.yaml"
+    creditcardfraud: "life_NN/configs/tasks/creditcardfraud.yaml"
+
+# 工具配置
+tools:
+  analyze_logs:
+    name: "训练日志分析工具"
+    script: "python -m analyze_logs"
+    modes:
+      interactive: "交互式分析（推荐新手）"
+      single: "单一实验分析"
+      batch: "批量分析"
+      aggregate: "多种子聚合分析"
+    default_mode: "interactive"
+    
+  historical_analysis:
+    name: "历史数据分析工具"
+    script: "python historical_data_analysis/run_dashboard.py"
+    modes:
+      dashboard: "交互式仪表板"
+      insights: "数据洞察分析"
+      comparison: "配置对比分析"
+    default_mode: "dashboard"
+    
+  training_manager:
+    name: "训练任务管理器"
+    script: "python training_manager.py"
+    features:
+      - "配置验证"
+      - "训练监控"
+      - "结果管理"
+      - "实验清理"
+
+# 系统默认值
+defaults:
+  device: "auto"                    # 设备选择：auto/cpu/cuda
+  batch_size: 128                   # 默认批次大小
+  epochs: 50                        # 默认训练轮数
+  learning_rate: 0.001              # 默认学习率
+  seed: 42                          # 默认随机种子
+  
+  # LNN默认参数
+  lnn:
+    life_init: 1.0                  # 初始生命值
+    life_decay: 1.0e-4              # 生命衰减率
+    death_threshold: 2.0            # 死亡阈值
+    kill_fraction_max: 0.01         # 最大剪枝比例
+    
+  # 准确率指导默认参数
+  accuracy_guidance:
+    enabled: true                   # 是否启用
+    accuracy_weight: 0.4            # 准确率权重
+    gradient_weight: 0.6            # 梯度权重
+    analysis_interval: 500          # 分析间隔
+    max_samples: 100                # 分析样本数
+
+# 路径规范
+paths:
+  configs:
+    base: "life_NN/configs/common/base.yaml"
+    models: "life_NN/configs/models/"
+    tasks: "life_NN/configs/tasks/"
+    templates: "config/templates/"
+    
+  scripts:
+    unified_trainer: "life_NN/run_unified_experiment.py"
+    config_manager: "life_NN/configs/config_manager.py"
+    master_launcher: "master_launcher.py"
+    training_manager: "training_manager.py"
+    tools_manager: "tools_manager.py"
+    
+  data:
+    cifar100: "./dataset/CIFAR-100"
+    ptb: "./dataset/PTB"
+    creditcardfraud: "./dataset/creditcardfraud"
+    
+  outputs:
+    experiments: "./life_NN/experiments"
+    historical: "./historical_data_analysis"
+    logs: "./logs"
+    analysis: "./analysis_reports"
+
+# 日志配置
+logging:
+  level: "INFO"                     # 日志级别
+  format: "%(asctime)s - %(name)s - %(levelname)s - %(message)s"
+  file_pattern: "{tool_name}_{date}.log"
+  retention_days: 30                # 日志保留天数
+  
+# 性能配置
+performance:
+  max_concurrent_experiments: 3     # 最大并发实验数
+  analysis_timeout: 300             # 分析工具超时时间（秒）
+  memory_threshold: 0.8             # 内存使用阈值
+  
+# 新手引导配置
+beginner_guide:
+  show_welcome: true                # 是否显示欢迎信息
+  show_tips: true                   # 是否显示使用提示
+  auto_analysis: true               # 是否自动分析结果
+  recommended_task: "cifar100"      # 推荐的首选任务
+  recommended_mode: "beginner"      # 推荐的首选模式
+
+# 文档路径
+documentation:
+  user_guide: "新手使用指南.md"
+  system_manual: "统一管理系统说明.md"
+  technical_guide: "life_neural_network.md"
+  training_manual: "训练模式操作手册.md"
+  analysis_guide: "历史数据分析使用指南.md"
+  
+# 版本兼容性
+compatibility:
+  min_python_version: "3.8"
+  required_packages:
+    - "torch>=1.9.0"
+    - "torchvision"
+    - "numpy"
+    - "pandas"
+    - "matplotlib"
+    - "pyyaml"
+    - "tqdm"
+  optional_packages:
+    - "streamlit"          # 用于历史分析仪表板
+    - "tensorboard"        # 用于训练监控
+    - "jupyter"            # 用于交互式分析

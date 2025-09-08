@@ -256,6 +256,47 @@ class LNNConfigManager:
         
         print(f"✅ 统一配置已保存到: {output_path}")
     
+    def create_accuracy_guided_config(self, task: str = "cifar100", 
+                                    mode: str = "balanced",
+                                    output_dir: Optional[str] = None) -> Path:
+        """
+        快速创建准确率指导配置
+        
+        Args:
+            task: 任务名称 (cifar100/ptb/creditcardfraud)
+            mode: 准确率指导模式
+            output_dir: 输出目录，默认为 tasks 目录
+            
+        Returns:
+            生成的配置文件路径
+        """
+        # 构建配置文件路径
+        task_config_path = f"tasks/{task}.yaml"
+        
+        if output_dir is None:
+            output_dir = self.tasks_dir
+        else:
+            output_dir = Path(output_dir)
+        
+        # 创建统一配置
+        config = self.create_unified_config(
+            task_config_path=task_config_path,
+            accuracy_guidance_mode=mode
+        )
+        
+        # 生成输出文件名
+        if mode == "disabled":
+            output_filename = f"{task}_standard.yaml"
+        else:
+            output_filename = f"{task}_accuracy_guided_{mode}.yaml"
+        
+        output_path = output_dir / output_filename
+        
+        # 保存配置
+        self.save_config(config, output_path)
+        
+        return output_path
+    
     def _deep_merge_config(self, base: Dict[str, Any], override: Dict[str, Any]) -> Dict[str, Any]:
         """深度合并配置"""
         result = copy.deepcopy(base)

@@ -24,9 +24,9 @@ import math
 
 from life_NN.models.backbones import LstmSmall
 from life_NN.models.layers import LifeLinear, LifeSequential
-from common.config import get_device
-from common.metrics import perplexity
-from common.profiler import step_timer
+from life_NN.utils.device_utils import get_device
+from life_NN.utils.metrics_utils import perplexity
+from life_NN.utils.profiler_utils import step_timer
 
 
 
@@ -299,8 +299,9 @@ def train(cfg: Dict) -> None:
                 print(f"Error loading checkpoint states: {e}")
     
     from torch.amp import GradScaler, autocast
-    amp_enabled = bool(cfg["train"].get("amp", True)) and (device.type == "cuda")
-    scaler = GradScaler(device.type, enabled=amp_enabled)
+    device_type = device if isinstance(device, str) else device.type
+    amp_enabled = bool(cfg["train"].get("amp", True)) and (device_type == "cuda")
+    scaler = GradScaler(device_type, enabled=amp_enabled)
 
     def evaluate(dloader: DataLoader) -> Tuple[float, float]:
         model.eval()
@@ -310,7 +311,7 @@ def train(cfg: Dict) -> None:
             for xb, yb in dloader:
                 xb = xb.to(device)
                 yb = yb.to(device)
-                with autocast(device.type, enabled=scaler.is_enabled()):
+                with autocast(device_type, enabled=scaler.is_enabled()):
                     logits = model(xb)
                     loss = F.cross_entropy(logits.view(-1, vocab_size), yb.view(-1), reduction="sum")
                 total_loss += loss.item()
@@ -338,7 +339,7 @@ def train(cfg: Dict) -> None:
                 print(f"Input xb shape before model: {current_xb_shape}")
                 _prev_xb_shape = current_xb_shape
             
-            with step_timer() as stats, autocast(device.type, enabled=scaler.is_enabled()):
+            with step_timer() as stats, autocast(device_type, enabled=scaler.is_enabled()):
                 logits = model(xb)
                 loss = F.cross_entropy(logits.view(-1, vocab_size), yb.view(-1))
             
@@ -476,9 +477,12 @@ def train(cfg: Dict) -> None:
                     lnn_stats = {}
                     for idx, layer in enumerate(model[1].layers):
                         if isinstance(layer, LifeLinear):
-                            lnn_stats[f"lm_head_out_features"] = layer.out_features
-                            lnn_stats[f"lm_head_life_mean"] = layer.life.mean().item()
-                            lnn_stats[f"lm_head_life_std"] = layer.life.std().item()
+                            lnn_stats[f"lm_head_out_features"] = int(layer.out_features)
+                            # 确保转换为Python标量值
+                            life_mean = layer.life.mean()
+                            life_std = layer.life.std()
+                            lnn_stats[f"lm_head_life_mean"] = float(life_mean.item() if life_mean.numel() == 1 else life_mean.mean().item())
+                            lnn_stats[f"lm_head_life_std"] = float(life_std.item() if life_std.numel() == 1 else life_std.mean().item())
                     log_entry["lnn_stats"] = lnn_stats
                 
                 # 收集层级动态变化统计（复用CIFAR100的逻辑）
@@ -561,9 +565,29 @@ def train(cfg: Dict) -> None:
             if entry["epoch"] == epoch:
                 entry["val_ppl"] = val_ppl
         
-        # 保存日志
+        # 保存日志 - 使用自定义序列化器处理张量
+        def convert_tensors_to_python(obj):
+            """递归转换张量为Python原生类型"""
+            if isinstance(obj, torch.Tensor):
+                if obj.numel() == 1:
+                    return float(obj.item())
+                else:
+                    return obj.tolist()
+            elif isinstance(obj, dict):
+                return {k: convert_tensors_to_python(v) for k, v in obj.items()}
+            elif isinstance(obj, list):
+                return [convert_tensors_to_python(item) for item in obj]
+            elif isinstance(obj, (int, float, str, bool, type(None))):
+                return obj
+            else:
+                # 对于其他类型，尝试转换为字符串
+                return str(obj)
+        
+        # 转换日志数据
+        serializable_log_data = convert_tensors_to_python(log_data)
+        
         with open(log_path, "w", encoding="utf-8") as f:
-            json.dump(log_data, f, indent=4)
+            json.dump(serializable_log_data, f, indent=4)
 
         # 检查点保存逻辑
         checkpoint_interval = cfg["train"].get("checkpoint_interval_epochs", 10)

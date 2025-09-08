@@ -1,0 +1,225 @@
+# 平衡模式 - 信用卡欺诈检测配置
+# 性能与易用性平衡，准确率指导开启
+
+# 🎯 实验基本信息
+experiment:
+  name: "creditcardfraud_balanced"      # 实验名称
+  description: "平衡模式信用卡欺诈检测，准确率指导开启"
+  mode: "balanced"                      # 模式标识
+  tags: ["balanced", "creditcardfraud", "binary_classification", "accuracy_guided"]
+
+# 📊 数据集配置
+dataset:
+  name: "creditcardfraud"               # 数据集名称
+  path: "./dataset/creditcardfraud"     # 数据集路径
+  num_features: 30                      # 特征数量
+  num_classes: 2                        # 二分类问题
+
+# 🔧 数据加载配置
+data:
+  batch_size: 512                       # 较大批次大小（表格数据）
+  num_workers: 4                        # 数据加载线程数
+  shuffle: true                         # 打乱训练数据
+  pin_memory: true                      # 固定内存
+  class_weights: "balanced"             # 处理类别不平衡
+
+# 🧠 模型配置
+model:
+  backbone: "life_tabmlp"               # 生命表格MLP主干网络
+  head:
+    type: "AccuracyGuidedLifeMLP"       # 准确率指导的生命MLP
+    layers: [512, 256, 128, 2]          # 分类头层级配置
+    activation: "ReLU"                  # 激活函数
+    dropout: 0.3                        # 适中的Dropout
+    lnn_last_layer_disabled: true      # 最后一层禁用LNN
+
+# 🎯 准确率指导配置（平衡设置）
+accuracy_guidance:
+  enabled: true                         # 启用准确率指导
+  
+  # 📊 权重配置（偏重准确率）
+  weights:
+    accuracy_weight: 0.5                # 平衡的准确率权重
+    gradient_weight: 0.5                # 平衡的梯度权重
+  
+  # 🔬 敏感性分析配置（适中）
+  sensitivity_analysis:
+    enabled: true                       # 启用敏感性分析
+    analysis_interval: 300              # 适中的分析间隔
+    max_samples: 120                    # 适中的分析样本数
+    enable_batch_analysis: true         # 启用批量分析
+    enable_smart_sampling: true         # 启用智能采样
+    
+    # 并行分析配置
+    parallel_analysis:
+      enabled: true                     # 启用并行分析
+      max_workers: 3                    # 工作线程数
+  
+  # 🎛️ 自适应权重调整（适中）
+  adaptive_weights:
+    enabled: true                       # 启用自适应权重
+    adjustment_interval: 800            # 调整间隔
+    learning_rate: 0.015                # 权重学习率
+    momentum: 0.9                       # 动量参数
+
+# 🧠 LNN配置（平衡设置）
+lnn:
+  # 基础生命机制参数
+  life_init: 1.0                       # 初始生命值
+  life_decay: 5.0e-4                   # 适中的生命衰减率
+  death_threshold: 0.05                # 适中的死亡阈值
+  kill_fraction_max: 0.08              # 适中的最大剪枝比例
+  
+  # EMA平滑参数
+  ema_alpha: 0.9                       # 重要性EMA系数
+  ema_input_alpha: 0.95                # 输入EMA系数
+  
+  # 神经元再生配置（平衡）
+  regrow:
+    enabled: true                       # 启用神经元再生
+    per_layer_fraction: 0.05            # 每层再生比例
+    min_new: 1                          # 最小新增数量
+    max_new_total: 32                   # 最大总新增数量
+    strategy: "balanced"                # 平衡再生策略
+    birth_life: auto                    # 自动计算新生神经元生命值
+    input_bias_gamma: 1.0               # 输入偏置参数
+    init_scale: 0.9                     # 初始化缩放
+  
+  # 层级动态变化配置（平衡启用）
+  layer_dynamics:
+    enabled: true                       # 启用层级动态变化
+    safety_mode: "balanced"             # 平衡安全模式
+    enable_safety: true                 # 启用安全机制
+    layer_change_interval: 1000         # 层级变化间隔
+    
+    # 层级死亡配置
+    death:
+      neuron_ratio_threshold: 0.1       # 神经元比例阈值
+      activity_threshold: 0.05          # 活跃度阈值
+      consecutive_low_periods: 5        # 连续低活跃期数
+    
+    # 层级生长配置
+    birth:
+      complexity_threshold: 0.85        # 复杂度阈值
+      gradient_anomaly_threshold: 2.0   # 梯度异常阈值
+    
+    # 安全配置
+    safety:
+      min_network_depth: 3              # 最小网络深度
+      max_layer_changes_per_epoch: 1    # 每轮最大层级变化数
+
+# 📈 训练配置（平衡设置）
+training:
+  epochs: 60                            # 适中的训练轮数
+  learning_rate: 0.001                 # 学习率
+  weight_decay: 1.5e-4                 # 适中的权重衰减
+  
+  # 间隔设置
+  log_interval: 30                      # 日志记录间隔
+  val_interval: 400                     # 验证间隔
+  surgery_interval: 300                 # 神经元手术间隔
+  checkpoint_interval: 10               # 检查点保存间隔
+
+# ⚙️ 优化器配置
+optimizer:
+  type: "adamw"                         # AdamW优化器
+  lr: 0.001                             # 学习率
+  weight_decay: 1.5e-4                 # 权重衰减
+  betas: [0.9, 0.999]                   # Adam参数
+
+# 📅 学习率调度器
+scheduler:
+  type: "cosine"                        # 余弦退火调度
+  T_max: 60                             # 最大轮数
+  eta_min: 1.0e-6                      # 最小学习率
+  warmup_epochs: 3                     # 预热轮数
+
+# 🎛️ 训练设置
+train_settings:
+  amp: true                             # 自动混合精度
+  compile: true                         # 模型编译
+  gradient_clip: 1.0                    # 梯度裁剪
+  early_stopping:
+    enabled: true                       # 启用早停
+    patience: 12                        # 耐心轮数
+    min_delta: 0.0005                   # 最小改善
+
+# 📊 评估配置（二分类指标）
+evaluation:
+  metrics: ["accuracy", "auc", "f1_score", "precision", "recall"]
+  frequency: 400                        # 评估频率
+  save_best: true                       # 保存最佳模型
+  primary_metric: "auc"                 # 主要指标
+
+# 💾 存储配置
+storage:
+  save_dir: "./life_NN/experiments/creditcardfraud"
+  experiment_name_suffix: "_balanced"
+  keep_checkpoints: 5                   # 保留检查点数量
+  save_optimizer: true                  # 保存优化器状态
+
+# 📝 日志配置
+logging:
+  level: "INFO"                         # 日志级别
+  save_training_log: true               # 保存训练日志
+  log_format: "standard"                # 标准日志格式
+  show_progress_bar: true               # 显示进度条
+
+# 🔍 监控配置
+monitoring:
+  tensorboard:
+    enabled: true                       # 启用TensorBoard
+    log_dir: "./life_NN/experiments/creditcardfraud/logs"
+    log_graph: true                     # 记录计算图
+    log_confusion_matrix: true          # 记录混淆矩阵
+  
+  # 准确率指导监控
+  accuracy_guidance_monitoring:
+    track_sensitivity_scores: true      # 跟踪敏感性分数
+    track_weight_evolution: true        # 跟踪权重进化
+    track_analysis_performance: true    # 跟踪分析性能
+  
+  # LNN监控
+  lnn_monitoring:
+    track_neuron_count: true            # 跟踪神经元数量
+    track_network_vitality: true        # 跟踪网络活力
+    track_compression_ratio: true       # 跟踪压缩比
+    detailed_layer_stats: true          # 详细层级统计
+    track_layer_dynamics: true          # 跟踪层级动态变化
+  
+  # 二分类监控
+  binary_classification_monitoring:
+    track_class_distribution: true      # 跟踪类别分布
+    track_threshold_optimization: true  # 跟踪阈值优化
+    save_roc_curves: true               # 保存ROC曲线
+
+# 📚 帮助信息
+help:
+  description: |
+    平衡模式信用卡欺诈检测配置，性能与易用性平衡。
+    特点：
+    - 准确率指导的表格数据分类
+    - 处理类别不平衡问题
+    - 平衡的层级动态变化
+    - 60轮训练，预计20-30分钟完成
+    - 预期AUC：> 0.96
+  
+  usage_tips:
+    - "平衡模式提供准确率指导功能的完整体验"
+    - "二分类任务适合观察准确率指导的效果"
+    - "类别不平衡已通过权重处理"
+    - "可通过TensorBoard观察ROC曲线变化"
+  
+  performance_notes:
+    - "预期AUC：0.96+"
+    - "预期F1分数：0.80+"
+    - "预期训练时间：20-30分钟"
+    - "显存需求：3GB+"
+    - "参数压缩率：25-40%"
+
+# 🚨 注意事项
+warnings:
+  - "平衡模式启用了准确率指导，训练时间会有所增加"
+  - "注意类别不平衡问题，关注F1分数和AUC指标"
+  - "表格数据容易过拟合，已设置适当的正则化"
+  - "如需更激进的优化，请使用advanced模式"

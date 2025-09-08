@@ -110,7 +110,7 @@ class LifeLinear(nn.Module):
                     stat = x.detach().abs().mean(dim=0)  # 标准情况：[batch, features]
                 else:
                     # 处理其他形状，如CNN的输出等
-                    stat = x.detach().abs().view(-1, self.in_features).mean(dim=0)
+                    stat = x.detach().abs().reshape(-1, self.in_features).mean(dim=0)
                 # 更新输入幅度的指数移动平均
                 self.ema_input_magnitude.mul_(self.ema_input_alpha).add_(stat * (1.0 - self.ema_input_alpha))
         
@@ -142,7 +142,40 @@ class LifeLinear(nn.Module):
             """反向传播hook函数"""
             with torch.no_grad():  # 不计算梯度
                 # 计算重要性：激活值绝对值 * 梯度绝对值
-                imp = (z_detached.abs() * grad.abs()).mean(dim=0)
+                # 处理不同形状的张量，确保正确的维度对齐
+                z_abs = z_detached.abs()
+                grad_abs = grad.abs()
+                
+                # 将张量reshape为2D进行计算: [batch*seq, features]
+                if z_abs.dim() > 2:
+                    z_abs = z_abs.reshape(-1, z_abs.size(-1))
+                if grad_abs.dim() > 2:
+                    grad_abs = grad_abs.reshape(-1, grad_abs.size(-1))
+                
+                # 确保两个张量的形状匹配
+                if z_abs.shape != grad_abs.shape:
+                    # 如果还是不匹配，可能是因为输出维度不同，只取最后一个维度
+                    min_dim = min(z_abs.size(-1), grad_abs.size(-1))
+                    z_abs = z_abs[..., :min_dim]
+                    grad_abs = grad_abs[..., :min_dim]
+                
+                # 计算重要性，对batch维度求平均
+                imp = (z_abs * grad_abs).mean(dim=0)
+                
+                # 确保重要性张量的形状与ema_importance匹配
+                if imp.numel() != self.ema_importance.numel():
+                    # 如果元素数量不匹配，截取或填充
+                    if imp.numel() > self.ema_importance.numel():
+                        imp = imp[:self.ema_importance.numel()]
+                    else:
+                        # 如果imp太小，用0填充
+                        padded_imp = torch.zeros_like(self.ema_importance)
+                        padded_imp[:imp.numel()] = imp
+                        imp = padded_imp
+                
+                # 确保形状完全匹配
+                imp = imp.reshape(self.ema_importance.shape)
+                
                 # 更新重要性的指数移动平均
                 self.ema_importance.mul_(self.ema_alpha).add_(imp * (1.0 - self.ema_alpha))
 

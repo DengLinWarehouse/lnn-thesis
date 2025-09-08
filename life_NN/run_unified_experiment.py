@@ -21,7 +21,7 @@ from pathlib import Path
 sys.path.append(str(Path(__file__).parent.parent))
 
 from life_NN.configs.config_manager import LNNConfigManager
-from life_NN.trainers import cifar100 as traditional_trainer
+from life_NN.trainers import cifar100, credit, ptb
 from life_NN.trainers.accuracy_guided_cifar100 import AccuracyGuidedCIFAR100Trainer
 
 def set_seed(seed: int):
@@ -112,16 +112,32 @@ def run_training(config: dict, device: str):
     accuracy_guidance = config.get('accuracy_guidance', {})
     guidance_enabled = accuracy_guidance.get('enabled', False)
     
+    # 根据数据集类型选择训练器
+    dataset_name = config.get('dataset', {}).get('name', '').lower()
+    
     if guidance_enabled:
         print("🎯 Using Accuracy-Guided LNN Trainer")
-        # 转换配置为准确率指导训练器期望的格式
-        converted_config = convert_config_for_accuracy_guided_trainer(config)
-        trainer = AccuracyGuidedCIFAR100Trainer(converted_config)
-        trainer.train()
-    else:
+        if dataset_name == 'cifar100':
+            # 转换配置为准确率指导训练器期望的格式
+            converted_config = convert_config_for_accuracy_guided_trainer(config)
+            trainer = AccuracyGuidedCIFAR100Trainer(converted_config)
+            trainer.train()
+        else:
+            print(f"⚠️  准确率指导训练目前只支持CIFAR-100，当前数据集：{dataset_name}")
+            print("🔄 回退到传统LNN训练...")
+            guidance_enabled = False
+    
+    if not guidance_enabled:
         print("🧠 Using Traditional LNN Function-based Training")
-        # 调用传统的函数式训练
-        traditional_trainer.train(config)
+        # 根据数据集选择对应的训练器
+        if dataset_name == 'cifar100':
+            cifar100.train(config)
+        elif dataset_name == 'creditcardfraud':
+            credit.train(config)
+        elif dataset_name == 'ptb':
+            ptb.train(config)
+        else:
+            raise ValueError(f"不支持的数据集类型: {dataset_name}")
 
 def main():
     parser = argparse.ArgumentParser(

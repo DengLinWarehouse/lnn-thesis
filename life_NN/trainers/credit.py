@@ -24,9 +24,9 @@ from pathlib import Path
 
 from life_NN.models.backbones import TabMLPBackbone
 from life_NN.models.layers import LifeSequential, LifeLinear
-from common.metrics import binary_cls_metrics, binary_roc_auc, binary_pr_auc
-from common.config import get_device
-from common.profiler import step_timer
+from life_NN.utils.metrics_utils import binary_cls_metrics, binary_roc_auc, binary_pr_auc
+from life_NN.utils.device_utils import get_device
+from life_NN.utils.profiler_utils import step_timer
 
 
 
@@ -285,8 +285,9 @@ def train(cfg: Dict, feature_dim: int | None = None) -> None:
                 print(f"Error loading checkpoint states: {e}")
     
     from torch.amp import GradScaler, autocast
-    amp_enabled = bool(cfg["train"].get("amp", True)) and (device.type == "cuda")
-    scaler = GradScaler(device.type, enabled=amp_enabled)
+    device_type = device if isinstance(device, str) else device.type
+    amp_enabled = bool(cfg["train"].get("amp", True)) and (device_type == "cuda")
+    scaler = GradScaler(device_type, enabled=amp_enabled)
 
     class_weighting = bool(cfg["train"].get("class_weighting", True))
     if class_weighting:
@@ -310,9 +311,15 @@ def train(cfg: Dict, feature_dim: int | None = None) -> None:
                 all_targets.append(yb.view(-1))
         logits_cat = torch.cat(all_logits)
         targets_cat = torch.cat(all_targets)
-        m = binary_cls_metrics(logits_cat, targets_cat)
-        m["auc"] = binary_roc_auc(logits_cat, targets_cat)
-        m["pr_auc"] = binary_pr_auc(logits_cat, targets_cat)
+        precision, recall, f1_score = binary_cls_metrics(logits_cat, targets_cat)
+        
+        m = {
+            "precision": precision,
+            "recall": recall,
+            "f1": f1_score,
+            "auc": binary_roc_auc(logits_cat, targets_cat),
+            "pr_auc": binary_pr_auc(logits_cat, targets_cat)
+        }
         return m
 
     # 训练循环
@@ -336,7 +343,7 @@ def train(cfg: Dict, feature_dim: int | None = None) -> None:
                 print(f"Input xb shape before model: {current_xb_shape}")
                 _prev_xb_shape = current_xb_shape
             
-            with step_timer() as stats, autocast(device.type, enabled=scaler.is_enabled()):
+            with step_timer() as stats, autocast(device_type, enabled=scaler.is_enabled()):
                 logits = model(xb).view(-1)
                 # 带权 BCE
                 w = torch.where(yb > 0.5, weights[1], weights[0])

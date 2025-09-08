@@ -1,0 +1,148 @@
+_meta:
+  accuracy_guidance_mode: advanced
+  base_config: tasks/ptb.yaml
+  generated_by: LNNConfigManager
+accuracy_guidance:
+  adaptive_weights:
+    enabled: true
+    max_accuracy_weight: 0.7
+    min_accuracy_weight: 0.2
+  advanced:
+    adaptive_optimization:
+      enabled: true
+      max_interval: 500
+      min_interval: 100
+    analyzer_settings:
+      max_analysis_time: 300.0
+      multi_objective_analysis:
+        efficiency_weight: 0.3
+        enabled: true
+        generalization_weight: 0.2
+      report_directory: ./accuracy_analysis_reports
+      save_detailed_reports: true
+    parallel_processing:
+      enabled: true
+      max_workers: 2
+      timeout: 60.0
+  enabled: true
+  monitoring:
+    metrics_tracking:
+      track_convergence_speed: true
+      track_guidance_effectiveness: true
+      track_layer_sensitivity: true
+      track_neuron_sensitivity: true
+    reporting:
+      generate_analysis_reports: true
+      report_interval: 1000
+      save_evolution_timeline: true
+      save_sensitivity_plots: true
+    tensorboard:
+      enabled: true
+      log_accuracy_sensitivity: true
+      log_adaptive_weights: true
+      log_importance_distribution: true
+      log_surgery_effects: true
+  sensitivity_analysis:
+    analysis_interval: 200
+    enable_batch_analysis: true
+    enable_smart_sampling: true
+    enabled: true
+    max_samples: 100
+  training_integration:
+    enable_adaptive_guidance: true
+    full_analysis_interval: 1000
+    guidance_interval: 50
+  weights:
+    accuracy_weight: 0.4
+    gradient_weight: 0.6
+dataset:
+  bptt: 70
+  name: PTB
+  path: dataset/PTB
+  tokenize: spacy
+  vocab_size: 10000
+experiment: ptb_lnn
+fairness:
+  align:
+  - fixed_steps
+  - fixed_time
+  fixed_steps:
+    epochs: 80
+  fixed_time:
+    minutes: 90
+lnn:
+  death_threshold: 0.08
+  ema_alpha: 0.9
+  ema_input_alpha: 0.95
+  kill_fraction_max: 0.1
+  layer_dynamics:
+    birth:
+      capacity_threshold: 0.95
+      gradient_anomaly_threshold: 0.0005
+      max_new_layers_per_epoch: 1
+      overfit_signal_periods: 5
+    death:
+      activation_threshold: 5.0e-07
+      consecutive_periods: 8
+      gradient_threshold: 5.0e-09
+      life_threshold: 0.01
+      neuron_ratio_threshold: 0.03
+    enable_safety: true
+    enabled: true
+    layer_change_interval: 200
+    safety:
+      layer_change_cooldown: 100
+      max_consecutive_degradations: 3
+      max_layer_changes_per_epoch: 1
+      min_network_depth: 4
+      performance_degradation_threshold: 0.05
+    safety_mode: conservative
+  life_decay: 0.001
+  neuron_report_interval: 800
+  regrow:
+    birth_life: auto
+    enabled: true
+    init_scale: 1.0
+    input_bias_gamma: 1.4
+    max_new_total: 128
+    min_new: 1
+    per_layer_fraction: 0.03
+    strategy: targeted
+  surgery_interval_steps: 400
+metrics:
+- ppl
+- loss
+- step_time
+- throughput
+- max_cuda_mem
+- params
+- neurons
+- flops_eval
+model:
+  backbone: lstm_small
+  head:
+    type: LifeLinear
+  lstm_params:
+    emb_dim: 256
+    hidden_dim: 650
+    num_layers: 2
+output_dir: life_NN/experiments/ptb
+seed_list:
+- 0
+train:
+  amp: true
+  batch_size: 128
+  checkpoint_interval_epochs: 10
+  compile: false
+  epochs: 2
+  log_interval_steps: 10
+  optimizer:
+    lr: 0.0003
+    name: AdamW
+    weight_decay: 0.0
+  resume_from: life_NN/experiments/ptb/checkpoints/best_model.pth
+  resume_policy: resume
+  run_mode: resume_training
+  scheduler:
+    name: cosine
+    warmup_epochs: 3

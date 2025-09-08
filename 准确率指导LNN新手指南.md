@@ -2,14 +2,21 @@
 
 ## 👋 欢迎使用准确率指导LNN！
 
-这是一个简单易懂的新手指南，帮助你快速上手准确率指导的生命神经网络。
+这是**准确率指导功能**的专题指南，聚焦于准确率指导系统的使用和优化。
+
+> 📚 **完整使用教程**: 请优先参考 [新手使用指南.md](新手使用指南.md) 获取完整的系统使用方法  
+> 🚀 **快速开始**: 项目概览和安装请查看 [README.md](README.md)  
+> 🔧 **命令手册**: 详细命令请参考 [训练模式操作手册.md](训练模式操作手册.md)
 
 ## 🎯 第一次使用（3分钟快速开始）
 
-### 第1步：运行最简单的命令
+### 第1步：使用统一启动器（推荐）
 ```bash
-# 使用新手友好配置，一键开始训练
-python run_accuracy_guided_experiment.py --config life_NN/configs/tasks/accuracy_guided_cifar100_simple.yaml
+# 新推荐方式 - 使用统一管理系统
+python master_launcher.py --task cifar100 --mode beginner --yes
+
+# 传统方式（仍然可用）
+python run_accuracy_guided_experiment.py
 ```
 
 这就够了！系统会自动：
@@ -42,37 +49,37 @@ tensorboard --logdir experiments/logs
 
 ## 🛠️ 进阶使用（5分钟配置调整）
 
-### 快速配置生成工具
+### 快速配置生成（使用统一管理系统）
 
-不想手动编辑配置文件？使用配置生成工具：
+推荐使用新的统一管理系统：
 
 ```bash
 # 新手模式：简单稳定，计算开销小
-python quick_config.py --preset beginner --epochs 20
+python master_launcher.py --task cifar100 --mode beginner --epochs 20
 
 # 平衡模式：推荐设置，性能与稳定性兼顾  
-python quick_config.py --preset balanced --epochs 50
+python master_launcher.py --task cifar100 --mode balanced --epochs 50
 
-# 激进模式：快速进化，需要更多GPU
-python quick_config.py --preset aggressive --epochs 100
+# 高级模式：全功能开启，适合研究
+python master_launcher.py --task cifar100 --mode advanced --epochs 100
 
 # 生成配置后立即开始训练
-python quick_config.py --preset balanced --run
+python master_launcher.py --task cifar100 --mode balanced --yes
 ```
 
 ### 功能开关控制
 
 ```bash
-# 想要禁用某些功能？很简单！
+# 想要禁用某些功能？使用不同模式即可！
 
 # 禁用准确率指导，回到传统LNN
-python quick_config.py --disable-accuracy-guidance
+python master_launcher.py --task cifar100 --mode traditional
 
-# 只禁用敏感性分析（减少计算开销）
-python quick_config.py --disable-sensitivity
+# 基础模式：新手友好配置
+python master_launcher.py --task cifar100 --mode beginner
 
-# 基础模式：禁用所有高级功能
-python quick_config.py --basic-only
+# 仅生成配置不运行训练
+python master_launcher.py --task cifar100 --mode balanced --config-only
 ```
 
 ## 📊 配置文件解读
@@ -115,7 +122,7 @@ accuracy_guidance:
 - **推荐训练轮数**：20-50
 
 ```bash
-python quick_config.py --preset beginner --epochs 20
+python master_launcher.py --task cifar100 --mode beginner --epochs 20
 ```
 
 #### ⚖️ 平衡模式 (`balanced`) ⭐ 推荐
@@ -125,48 +132,48 @@ python quick_config.py --preset beginner --epochs 20
 - **推荐训练轮数**：50-100
 
 ```bash
-python quick_config.py --preset balanced --epochs 50
+python master_launcher.py --task cifar100 --mode balanced --epochs 50
 ```
 
-#### 🚀 激进模式 (`aggressive`)
+#### 🚀 高级模式 (`advanced`)
 - **适合**：高性能GPU，追求最佳效果
-- **特点**：快速进化，计算开销大
+- **特点**：全功能开启，计算开销大
 - **设置**：准确率权重0.6，分析间隔100步
 - **推荐训练轮数**：100-200
 
 ```bash
-python quick_config.py --preset aggressive --epochs 100
+python master_launcher.py --task cifar100 --mode advanced --epochs 100
 ```
 
 ## 🔧 常见问题和解决方案
 
 ### Q1: 内存不足怎么办？
 ```bash
-# 减少批量大小和分析样本数
-python quick_config.py --preset beginner --epochs 20
-# 然后手动编辑配置文件，将max_samples改为20-30
+# 使用新手模式，减少计算开销
+python master_launcher.py --task cifar100 --mode beginner --epochs 20
+# 系统会自动使用更保守的配置
 ```
 
 ### Q2: 训练太慢怎么办？
 ```bash
-# 使用新手模式，增加分析间隔
-python quick_config.py --preset beginner
-# 或者禁用敏感性分析
-python quick_config.py --disable-sensitivity
+# 使用新手模式，减少分析频率
+python master_launcher.py --task cifar100 --mode beginner
+# 或者使用传统模式禁用准确率指导
+python master_launcher.py --task cifar100 --mode traditional
 ```
 
 ### Q3: 准确率下降怎么办？
 ```bash
-# 降低准确率权重，使用保守设置
-python quick_config.py --preset conservative
-# 或者禁用准确率指导，回到传统LNN
-python quick_config.py --disable-accuracy-guidance
+# 使用传统LNN模式
+python master_launcher.py --task cifar100 --mode traditional
+# 或者使用新手模式的保守配置
+python master_launcher.py --task cifar100 --mode beginner
 ```
 
 ### Q4: 想要更激进的优化怎么办？
 ```bash
-# 使用激进模式，增加准确率权重
-python quick_config.py --preset aggressive --accuracy-weight 0.7
+# 使用高级模式，全功能开启
+python master_launcher.py --task cifar100 --mode advanced --epochs 150
 ```
 
 ## 📈 训练效果监控
@@ -245,13 +252,14 @@ python quick_config.py --preset aggressive --accuracy-weight 0.7
 
 ```bash
 # 第一次使用？运行这个命令：
-python run_accuracy_guided_experiment.py --config life_NN/configs/tasks/accuracy_guided_cifar100_simple.yaml
+python master_launcher.py --task cifar100 --mode beginner --yes
 
-# 想要自定义？使用配置工具：
-python quick_config.py --preset balanced --epochs 50 --run
+# 想要自定义？使用统一管理系统：
+python master_launcher.py --task cifar100 --mode balanced --epochs 50
 
 # 需要帮助？查看完整文档：
-# 准确率指导LNN操作指南.md
+# 新手使用指南.md
+# 训练模式操作手册.md
 ```
 
 **🎊 祝你训练愉快，准确率飞升！**

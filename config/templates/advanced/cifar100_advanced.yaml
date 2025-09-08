@@ -1,0 +1,264 @@
+# 高级模式 - CIFAR-100图像分类配置
+# 全功能开启，适合研究人员和高性能用户
+
+# 🎯 实验基本信息
+experiment:
+  name: "cifar100_advanced"             # 实验名称
+  description: "高级模式CIFAR-100图像分类训练，全功能开启"
+  mode: "advanced"                      # 模式标识
+  tags: ["advanced", "cifar100", "full_features", "research"]
+
+# 📊 数据集配置
+dataset:
+  name: "cifar100"                      # 数据集名称
+  path: "./dataset/CIFAR-100"           # 数据集路径
+  num_classes: 100                      # 类别数量
+
+# 🔧 数据加载配置
+data:
+  batch_size: 256                       # 较大批次大小，需要更多显存
+  num_workers: 8                        # 更多数据加载线程
+  shuffle: true                         # 是否打乱训练数据
+  pin_memory: true                      # 是否固定内存
+
+# 🧠 模型配置
+model:
+  backbone: "life_cnn"                  # 生命CNN主干网络
+  head:
+    type: "AccuracyGuidedLifeMLP"       # 准确率指导的生命MLP分类头
+    layers: [1024, 512, 256, 100]       # 更大的网络容量
+    activation: "ReLU"                  # 激活函数
+    lnn_last_layer_disabled: true      # 最后一层禁用LNN
+
+# 🎯 准确率指导配置
+accuracy_guidance:
+  enabled: true                         # 启用准确率指导
+  
+  # 📊 权重配置（激进设置）
+  weights:
+    accuracy_weight: 0.6                # 更高的准确率权重
+    gradient_weight: 0.4                # 相应降低梯度权重
+  
+  # 🔬 敏感性分析配置（高精度）
+  sensitivity_analysis:
+    enabled: true                       # 启用敏感性分析
+    analysis_interval: 100              # 更频繁的分析间隔
+    max_samples: 200                    # 更多分析样本数
+    enable_batch_analysis: true         # 启用批量分析
+    enable_smart_sampling: true         # 启用智能采样
+    
+    # 并行分析配置（最大化性能）
+    parallel_analysis:
+      enabled: true                     # 启用并行分析
+      max_workers: 4                    # 最大工作线程数
+      timeout: 300.0                    # 更长的超时时间
+  
+  # 🎛️ 自适应权重调整（激进模式）
+  adaptive_weights:
+    enabled: true                       # 启用自适应权重
+    adjustment_interval: 500            # 更频繁的调整间隔
+    learning_rate: 0.02                 # 更高的权重学习率
+    momentum: 0.95                      # 更高的动量参数
+    max_accuracy_weight: 0.8            # 允许更高的准确率权重
+    min_accuracy_weight: 0.3            # 最小准确率权重
+
+# 🧠 LNN配置（激进设置）
+lnn:
+  # 基础生命机制参数
+  life_init: 1.0                       # 初始生命值
+  life_decay: 2.0e-4                   # 更快的生命衰减率
+  death_threshold: 1.5                 # 更低的死亡阈值（更激进剪枝）
+  kill_fraction_max: 0.03              # 更高的最大剪枝比例
+  
+  # EMA平滑参数
+  ema_alpha: 0.85                      # 更敏感的重要性EMA系数
+  ema_input_alpha: 0.9                 # 更敏感的输入EMA系数
+  
+  # 神经元再生配置（激进再生）
+  regrow:
+    enabled: true                       # 启用神经元再生
+    per_layer_fraction: 0.08            # 更高的每层再生比例
+    min_new: 2                          # 更高的最小新增数量
+    max_new_total: 256                  # 更高的最大总新增数量
+    strategy: "aggressive"              # 激进再生策略
+    birth_life: 4.0                     # 新生神经元初始生命值
+    input_bias_gamma: 1.5               # 更强的输入偏置参数
+    init_scale: 1.2                     # 更大的初始化缩放
+  
+  # 层级动态变化配置（全功能开启）
+  layer_dynamics:
+    enabled: true                       # 启用层级动态变化
+    safety_mode: "aggressive"           # 激进安全模式
+    enable_safety: true                 # 启用安全机制
+    layer_change_interval: 500          # 更频繁的层级变化间隔
+    
+    # 层级死亡配置（更激进）
+    death:
+      neuron_ratio_threshold: 0.05      # 更低的神经元比例阈值
+      activity_threshold: 0.03          # 更低的活跃度阈值
+      consecutive_low_periods: 3        # 更短的连续低活跃期数
+    
+    # 层级生长配置（更敏感）
+    birth:
+      complexity_threshold: 0.9         # 更高的复杂度阈值
+      gradient_anomaly_threshold: 1.5   # 更低的梯度异常阈值
+      performance_stagnation_threshold: 0.001  # 更敏感的性能停滞检测
+    
+    # 安全配置
+    safety:
+      min_network_depth: 2              # 更灵活的最小网络深度
+      max_layer_changes_per_epoch: 3    # 更多的每轮层级变化数
+      emergency_stop_threshold: 0.1     # 紧急停止阈值
+
+# 📈 训练配置（高性能设置）
+training:
+  epochs: 200                           # 更多训练轮数
+  learning_rate: 0.002                 # 更激进的学习率
+  weight_decay: 2.0e-4                 # 更强的权重衰减
+  
+  # 间隔设置（高频率）
+  log_interval: 25                      # 更频繁的日志记录
+  val_interval: 250                     # 更频繁的验证间隔
+  surgery_interval: 200                 # 更频繁的神经元手术间隔
+  checkpoint_interval: 5                # 更频繁的检查点保存
+
+# ⚙️ 优化器配置（高性能）
+optimizer:
+  type: "adamw"                         # AdamW优化器
+  lr: 0.002                             # 更高的学习率
+  weight_decay: 2.0e-4                 # 更强的权重衰减
+  betas: [0.9, 0.999]                   # Adam参数
+  amsgrad: true                         # 启用AMSGrad
+
+# 📅 学习率调度器（激进调度）
+scheduler:
+  type: "cosine"                        # 余弦退火调度
+  T_max: 200                            # 最大轮数
+  eta_min: 1.0e-7                      # 更低的最小学习率
+  warmup_epochs: 10                     # 更长的预热轮数
+  warmup_method: "linear"               # 线性预热
+
+# 🎛️ 训练设置（全功能开启）
+train_settings:
+  amp: true                             # 自动混合精度
+  compile: true                         # 模型编译（PyTorch 2.0+）
+  gradient_clip: 2.0                    # 更强的梯度裁剪
+  gradient_accumulation_steps: 2        # 梯度累积步数
+  early_stopping:
+    enabled: true                       # 启用早停
+    patience: 25                        # 更长的耐心轮数
+    min_delta: 0.0005                   # 更小的最小改善
+
+# 📊 评估配置（全面评估）
+evaluation:
+  metrics: ["accuracy", "top5_accuracy", "loss", "f1_score", "precision", "recall"]
+  frequency: 250                        # 更频繁的评估
+  save_best: true                       # 保存最佳模型
+  save_last: true                       # 保存最后模型
+  detailed_analysis: true               # 启用详细分析
+
+# 💾 存储配置
+storage:
+  save_dir: "./life_NN/experiments/cifar100"
+  experiment_name_suffix: "_advanced"
+  keep_checkpoints: 10                  # 保留更多检查点
+  save_optimizer: true                  # 保存优化器状态
+  save_scheduler: true                  # 保存调度器状态
+
+# 📝 日志配置（详细记录）
+logging:
+  level: "DEBUG"                        # 调试级别日志
+  save_training_log: true               # 保存训练日志
+  log_format: "research"                # 研究级日志格式
+  show_progress_bar: true               # 显示进度条
+  log_model_stats: true                 # 记录模型统计信息
+
+# 🔍 监控配置（全面监控）
+monitoring:
+  tensorboard:
+    enabled: true                       # 启用TensorBoard
+    log_dir: "./life_NN/experiments/cifar100/logs"
+    log_graph: true                     # 记录计算图
+    log_images: true                    # 记录图像样本
+    log_histograms: true                # 记录权重分布
+  
+  # 准确率指导监控（详细监控）
+  accuracy_guidance_monitoring:
+    track_sensitivity_scores: true      # 跟踪敏感性分数
+    track_weight_evolution: true        # 跟踪权重进化
+    track_analysis_performance: true    # 跟踪分析性能
+    save_sensitivity_reports: true      # 保存敏感性报告
+    detailed_neuron_tracking: true      # 详细神经元跟踪
+  
+  # LNN监控（全面监控）
+  lnn_monitoring:
+    track_neuron_count: true            # 跟踪神经元数量
+    track_network_vitality: true        # 跟踪网络活力
+    track_compression_ratio: true       # 跟踪压缩比
+    detailed_layer_stats: true          # 详细层级统计
+    track_layer_dynamics: true          # 跟踪层级动态变化
+    save_structure_evolution: true      # 保存结构进化过程
+  
+  # 性能监控（高精度监控）
+  performance_monitoring:
+    track_memory_usage: true            # 跟踪内存使用
+    track_computation_time: true        # 跟踪计算时间
+    profile_training_steps: true        # 性能分析训练步骤
+    save_performance_reports: true      # 保存性能报告
+
+# 🔬 实验配置（研究级设置）
+experiment_settings:
+  reproducibility:
+    seed: 42                            # 固定随机种子
+    deterministic: true                 # 确定性训练
+    benchmark: false                    # 关闭基准模式以保证确定性
+  
+  research_features:
+    save_intermediate_models: true      # 保存中间模型
+    analyze_gradient_flow: true         # 分析梯度流
+    track_loss_landscape: true          # 跟踪损失景观
+    save_activations: false             # 保存激活值（可选）
+  
+  advanced_analysis:
+    neuron_importance_analysis: true    # 神经元重要性分析
+    layer_contribution_analysis: true   # 层贡献分析
+    pruning_sensitivity_analysis: true  # 剪枝敏感性分析
+
+# 📚 帮助信息
+help:
+  description: |
+    高级模式CIFAR-100配置，全功能开启，适合研究人员和高性能用户。
+    特点：
+    - 准确率指导系统全功能开启
+    - 激进的神经元进化策略
+    - 层级动态变化功能
+    - 全面的监控和分析
+    - 200轮训练，预计4-6小时完成
+    - 预期准确率：55-70%
+    
+    警告：
+    - 需要大量GPU显存（建议16GB+）
+    - 计算开销大，训练时间长
+    - 适合有经验的研究人员使用
+  
+  usage_tips:
+    - "确保有足够的GPU显存和计算资源"
+    - "训练过程会生成大量日志和分析报告"
+    - "可以通过降低batch_size来适应较小的GPU"
+    - "建议使用多GPU进行加速"
+    - "定期检查TensorBoard监控训练进度"
+  
+  performance_notes:
+    - "预期显存使用：12-16GB"
+    - "预期训练时间：4-6小时（RTX 3080）"
+    - "预期最终准确率：55-70%"
+    - "参数压缩率：20-40%"
+    - "敏感性分析开销：15-25%"
+
+# 🚨 注意事项
+warnings:
+  - "高级模式需要大量计算资源，建议在高性能GPU上运行"
+  - "激进的剪枝设置可能导致训练不稳定，请密切监控"
+  - "频繁的敏感性分析会显著增加训练时间"
+  - "层级动态变化可能影响训练收敛，建议有经验用户使用"
+  - "详细的监控和日志会占用大量磁盘空间"

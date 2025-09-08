@@ -20,9 +20,9 @@ import torch.nn as nn
 import torch.nn.functional as F
 from torch.optim.lr_scheduler import CosineAnnealingLR, _LRScheduler
 
-from common.config import get_device
-from common.metrics import classification_topk
-from common.profiler import step_timer
+from life_NN.utils.device_utils import get_device
+from life_NN.utils.metrics_utils import classification_topk
+from life_NN.utils.profiler_utils import step_timer
 
 from life_NN.data.cifar import make_cifar100_loaders
 from life_NN.models.backbones import CnnSmall, LifeCnnBackbone

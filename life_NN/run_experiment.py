@@ -26,7 +26,7 @@ _ROOT = os.path.dirname(_HERE)                      # 项目根目录
 if _ROOT not in sys.path:
     sys.path.insert(0, _ROOT)  # 将根目录添加到Python路径的最前面
 
-from common.config import load_config, set_global_seed, ensure_dir, validate_config
+from life_NN.utils.config_utils import load_config, set_global_seed, ensure_dir, validate_config
 
 
 def main() -> None:

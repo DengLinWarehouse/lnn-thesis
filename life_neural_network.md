@@ -1,5 +1,5 @@
 ## 生命神经网络：在训练中自我优化结构、可“死亡”与压缩的神经网络
--- 生命神经网络的最大价值是实现网络的自我进化！
+-- 生命神经网络的最大价值是实现网络的自我进化！—— 给定任意可训练的网络并引入生命神经网络技术即可实现网络根据训练任务自动进化。
 作者：DengLinWarehouse
 
 ---
@@ -494,7 +494,7 @@ class LifeSequential(nn.Module):
 
 
 def demo_training_loop() -> None:
-    from common.config import get_device # Import get_device
+    from life_NN.utils.device_utils import get_device
     device = get_device()
 
     # 构造一个简单网络：784 -> 256 -> 128 -> 10
