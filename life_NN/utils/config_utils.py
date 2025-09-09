@@ -5,6 +5,7 @@
 """
 
 import os
+import sys
 import yaml
 import random
 import numpy as np
@@ -15,7 +16,7 @@ from typing import Dict, Any, Optional
 
 def load_config(config_path: str) -> Dict[str, Any]:
     """
-    加载YAML配置文件
+    加载YAML配置文件，支持增强配置管理器
     
     Args:
         config_path: 配置文件路径
@@ -26,7 +27,30 @@ def load_config(config_path: str) -> Dict[str, Any]:
     config_path = Path(config_path)
     if not config_path.exists():
         raise FileNotFoundError(f"配置文件不存在: {config_path}")
+    
+    # 尝试使用增强配置管理器
+    try:
+        # 从路径推断任务名称
+        task_name = config_path.stem  # 获取文件名（不含扩展名）
         
+        # 检查是否是tasks目录下的配置文件
+        if 'tasks' in str(config_path):
+            print(f"🔧 使用增强配置管理器加载任务: {task_name}")
+            
+            # 导入增强配置管理器
+            sys.path.append(str(config_path.parent.parent))  # 添加configs目录到路径
+            from configs.enhanced_config_manager import EnhancedLNNConfigManager
+            
+            manager = EnhancedLNNConfigManager(config_path.parent.parent)
+            config = manager.build_unified_config(task_name)
+            print(f"✅ 增强配置管理器加载成功")
+            return config
+            
+    except Exception as e:
+        print(f"⚠️  增强配置管理器加载失败: {e}")
+        print(f"🔄 回退到传统配置加载方式")
+    
+    # 传统方式：直接加载YAML文件
     with open(config_path, 'r', encoding='utf-8') as f:
         config = yaml.safe_load(f)
         

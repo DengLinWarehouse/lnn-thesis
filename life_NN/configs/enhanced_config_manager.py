@@ -141,16 +141,22 @@ class EnhancedLNNConfigManager:
         
         # 2. 加载专门公共配置并合并
         common_configs = [
-            ("lnn_defaults", "🧬 LNN核心配置"),
-            ("training_defaults", "🚀 训练配置"), 
-            ("model_life_defaults", "🏗️ 模型生命机制配置")
+            ("lnn_defaults", "🧬 LNN核心配置", "lnn"),
+            ("training_defaults", "🚀 训练配置", "train"), 
+            ("model_life_defaults", "🏗️ 模型生命机制配置", None)
         ]
         
-        for config_name, description in common_configs:
+        for config_name, description, target_key in common_configs:
             try:
                 print(f"  {description}...")
                 common_config = self.load_common_config(config_name)
-                unified_config = self._deep_merge_config(unified_config, common_config)
+                
+                # 如果指定了目标键，将配置放在该键下
+                if target_key:
+                    wrapped_config = {target_key: common_config}
+                    unified_config = self._deep_merge_config(unified_config, wrapped_config)
+                else:
+                    unified_config = self._deep_merge_config(unified_config, common_config)
             except FileNotFoundError:
                 print(f"  ⚠️  {config_name}.yaml 不存在，跳过")
         
@@ -236,8 +242,8 @@ class EnhancedLNNConfigManager:
             config: 配置字典，会就地修改
         """
         # 同步LNN参数到模型生命配置
-        if 'lnn_defaults' in config and 'model_defaults' in config:
-            lnn_config = config['lnn_defaults']
+        if 'lnn' in config and 'model_defaults' in config:
+            lnn_config = config['lnn']
             model_config = config['model_defaults']
             
             if 'life_config' in model_config:
@@ -256,10 +262,8 @@ class EnhancedLNNConfigManager:
             config['train'] = self._deep_merge_config(train_defaults, config.get('train', {}))
         
         # 处理LNN配置的合并
-        if 'lnn_defaults' in config and 'lnn' in config:
-            # 合并LNN默认配置到主LNN配置
-            lnn_defaults = config.pop('lnn_defaults')
-            config['lnn'] = self._deep_merge_config(lnn_defaults, config.get('lnn', {}))
+        # 处理遗留的配置键名映射（现在LNN配置已经正确放在lnn键下，无需额外处理）
+        pass
         
         # 处理模型配置的合并
         if 'model_defaults' in config and 'model' in config:

@@ -535,9 +535,11 @@ def train(cfg: Dict) -> None:
                 
                 # 如果启用了层级动态变化，收集相关统计
                 if hasattr(train, '_layer_coordinator') and train._layer_coordinator is not None:
-                    # 添加调试信息
-                    print(f"🔍 调试: 协调器类型 = {type(train._layer_coordinator)}")
-                    print(f"🔍 调试: 协调器是否有get_status_report方法 = {hasattr(train._layer_coordinator, 'get_status_report')}")
+                    # 添加调试信息（只在第一次输出）
+                    if not hasattr(train, '_debug_info_printed'):
+                        print(f"🔍 调试: 协调器类型 = {type(train._layer_coordinator)}")
+                        print(f"🔍 调试: 协调器是否有get_status_report方法 = {hasattr(train._layer_coordinator, 'get_status_report')}")
+                        train._debug_info_printed = True
                     
                     if hasattr(train._layer_coordinator, 'get_status_report'):
                         coordinator_status = train._layer_coordinator.get_status_report()

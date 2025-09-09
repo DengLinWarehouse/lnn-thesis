@@ -2,24 +2,24 @@
 # 这个文件包含所有LNN相关的公共参数，被所有任务共享
 
 # 🧬 神经元生命机制核心参数
-neuron_lifecycle:
-  life_init: 1.0                    # 神经元初始生命值 新生神经元的起始生命分数
-  life_decay: 1.0e-4               # 生命自然衰减率 每步生命值的自然衰减速度
-  death_threshold: 2.0             # 死亡判定阈值 神经元生命值低于此值时标记死亡
-  kill_fraction_max: 0.01          # 单次最大剪枝比例 每次手术最多剪枝的神经元比例
-  
+life_init: 1.0                    # 神经元初始生命值 新生神经元的起始生命分数
+life_decay: 1.0e-4               # 生命自然衰减率 每步生命值的自然衰减速度
+death_threshold: 2.0             # 死亡判定阈值 神经元生命值低于此值时标记死亡
+kill_fraction_max: 0.01          # 单次最大剪枝比例 每次手术最多剪枝的神经元比例
+
 # 📊 重要性评估与平滑参数
-importance_evaluation:
-  ema_alpha: 0.9                   # 重要性EMA平滑系数 指数移动平均的权重参数
-  ema_input_alpha: 0.95            # 输入重要性EMA系数 输入维度重要性的指数移动平均权重
-  
+ema_alpha: 0.9                   # 重要性EMA平滑系数 指数移动平均的权重参数
+ema_input_alpha: 0.95            # 输入重要性EMA系数 输入维度重要性的指数移动平均权重
+
 # ⚗️ 结构手术参数
-surgery_schedule:
-  surgery_interval_steps: 1500     # 手术间隔步数 神经元生死操作的执行频率
-  surgery_warmup_epochs: 5         # 手术预热期 开始手术前的等待轮数
+surgery_interval_steps: 1500     # 手术间隔步数 神经元生死操作的执行频率
+surgery_warmup_epochs: 5         # 手术预热期 开始手术前的等待轮数
+
+# 📈 神经元活动监控与报告
+neuron_report_interval: 1000     # 神经元统计报告间隔 神经元活动状态的输出频率
   
 # 🌱 神经元再生机制
-regrow_mechanism:
+regrow:
   enabled: true                    # 启用再生机制 是否允许神经元再生
   per_layer_fraction: 0.03         # 每层再生比例 相对于当前存活神经元的再生比例
   min_new: 1                       # 最小新增数量 每层至少新增的神经元数
