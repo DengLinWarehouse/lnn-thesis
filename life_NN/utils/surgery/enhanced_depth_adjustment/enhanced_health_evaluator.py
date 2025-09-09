@@ -113,7 +113,9 @@ class EnhancedLayerHealthEvaluator:
             
             # 生命值统计
             life_mean = layer.life.mean().item()
-            life_std = layer.life.std().item()
+            # 修复：防止生命值标准差为nan
+            life_std_tensor = layer.life.std()
+            life_std = 0.0 if torch.isnan(life_std_tensor) else life_std_tensor.item()
             
             # 活跃度健康分数：平衡存活比例和生命值分布
             # 高存活率且生命值分布均匀表示健康
@@ -136,7 +138,9 @@ class EnhancedLayerHealthEvaluator:
                 return 0.0
             
             importance_mean = importance.mean().item()
-            importance_std = importance.std().item()
+            # 修复：防止重要性标准差为nan
+            importance_std_tensor = importance.std()
+            importance_std = 0.0 if torch.isnan(importance_std_tensor) else importance_std_tensor.item()
             
             # 信息流健康分数：重要性均值高且分布有差异性表示健康
             # 过于均匀的重要性分布可能表示信息传递效率低

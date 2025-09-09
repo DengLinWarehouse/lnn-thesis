@@ -107,7 +107,12 @@ class NeuronActivityTracker:
                     if alive_neurons > 0:
                         life_values = layer.life[alive_mask]
                         life_mean = life_values.mean().item()
-                        life_std = life_values.std().item()
+                        # 修复：当所有生命值相同时，标准差为0而非nan
+                        if alive_neurons == 1:
+                            life_std = 0.0
+                        else:
+                            std_val = life_values.std().item()
+                            life_std = 0.0 if (torch.isnan(torch.tensor(std_val)) or std_val != std_val) else std_val
                     else:
                         life_mean = 0.0
                         life_std = 0.0

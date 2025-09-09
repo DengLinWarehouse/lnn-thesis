@@ -44,7 +44,7 @@ model:
 
 # 🚀 训练配置（不平衡二分类特有设置）
 train:
-  run_mode: train_from_scratch             # 训练模式 从头开始训练
+  run_mode: train_from_scratch             # 训练模式 从头开始训练,可选参数:train_from_scratch从头训练/resume_training恢复训练/evaluate_only仅评估
   epochs: 100                              # 训练轮数 不平衡数据需要充分训练
   batch_size: 1024                         # 批次大小 表格数据可以使用较大批次
   

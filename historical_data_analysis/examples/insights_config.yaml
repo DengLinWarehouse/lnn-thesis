@@ -1,6 +1,0 @@
-model_type: life_NN                 # 可选: life_NN / classic_NN，留空跨模型
-task: cifar100
-objective: best_val_accuracy
-group_by: [learning_rate, batch_size, death_threshold, surgery_interval_steps, kill_fraction_max]
-metrics: [best_val_accuracy, avg_step_time_ms, avg_throughput_per_s, max_cuda_mem_bytes_peak]
-topk: 20

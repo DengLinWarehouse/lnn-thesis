@@ -380,13 +380,19 @@ class AccuracyGuidedLifeLinear(LifeLinear):
             d = self.life.device
             return torch.arange(0, device=d), torch.arange(0, device=d)
         
-        # 标准化梯度重要性
+        # 标准化梯度重要性（防止nan传播）
         grad_mean, grad_std = gradient_importance.mean(), gradient_importance.std().clamp_min(1e-6)
-        grad_norm = (gradient_importance - grad_mean) / grad_std
+        if torch.isnan(grad_mean) or torch.isnan(grad_std) or torch.any(torch.isnan(gradient_importance)):
+            grad_norm = torch.zeros_like(gradient_importance)
+        else:
+            grad_norm = (gradient_importance - grad_mean) / grad_std
         
-        # 标准化准确率敏感性
+        # 标准化准确率敏感性（防止nan传播）
         acc_mean, acc_std = self.accuracy_sensitivity.mean(), self.accuracy_sensitivity.std().clamp_min(1e-6)
-        acc_norm = (self.accuracy_sensitivity - acc_mean) / acc_std
+        if torch.isnan(acc_mean) or torch.isnan(acc_std) or torch.any(torch.isnan(self.accuracy_sensitivity)):
+            acc_norm = torch.zeros_like(self.accuracy_sensitivity)
+        else:
+            acc_norm = (self.accuracy_sensitivity - acc_mean) / acc_std
         
         # 综合重要性评估
         combined_importance = (

@@ -15,6 +15,18 @@ import math
 from life_NN.models.layers import LifeLinear, LifeConv2d
 
 
+class ResidualBlock(nn.Module):
+    """残差块，实现 y = f(x) + x"""
+    
+    def __init__(self, transform_layers: nn.Module):
+        super().__init__()
+        self.transform = transform_layers
+        
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        """前向传播：实现残差连接 y = f(x) + x"""
+        return self.transform(x) + x
+
+
 class SimpleSelfAttention(nn.Module):
     """简化的自注意力层，用于增强特征表示"""
     
@@ -248,8 +260,25 @@ class AdaptiveLayerInsertion:
     
     def _check_residual_feasible(self, prev_layer: nn.Module, next_layer: nn.Module) -> bool:
         """检查是否可以插入残差层"""
-        return (isinstance(prev_layer, LifeLinear) and isinstance(next_layer, LifeLinear) and
-                prev_layer.out_features == next_layer.in_features)
+        # 支持全连接层间的残差连接
+        if (isinstance(prev_layer, LifeLinear) and isinstance(next_layer, LifeLinear) and
+            prev_layer.out_features == next_layer.in_features):
+            return True
+        
+        # 支持卷积层间的残差连接
+        if (isinstance(prev_layer, LifeConv2d) and isinstance(next_layer, LifeConv2d) and
+            prev_layer.out_channels == next_layer.in_channels):
+            return True
+        
+        # 🆕 支持跨类型残差连接：卷积层到全连接层
+        if (isinstance(prev_layer, LifeConv2d) and isinstance(next_layer, LifeLinear)):
+            return True
+        
+        # 🆕 支持跨类型残差连接：全连接层到卷积层（理论上可能，但实际很少见）
+        # if (isinstance(prev_layer, LifeLinear) and isinstance(next_layer, LifeConv2d)):
+        #     return True
+            
+        return False
     
     # 层创建函数
     def _create_intermediate_linear(self, 
@@ -341,12 +370,135 @@ class AdaptiveLayerInsertion:
         )
     
     def _create_residual_layer(self, 
-                              prev_layer: LifeLinear, 
-                              next_layer: LifeLinear,
+                              prev_layer: nn.Module, 
+                              next_layer: nn.Module,
                               reasons: List[str]) -> nn.Module:
-        """创建残差连接层"""
-        # 简化的残差层，直接返回恒等映射
-        return nn.Identity()
+        """创建残差连接层 - 支持全连接层、卷积层和跨类型残差连接"""
+        
+        # 全连接层的残差连接
+        if isinstance(prev_layer, LifeLinear) and isinstance(next_layer, LifeLinear):
+            return self._create_linear_residual_block(prev_layer, next_layer, reasons)
+        
+        # 卷积层的残差连接
+        elif isinstance(prev_layer, LifeConv2d) and isinstance(next_layer, LifeConv2d):
+            return self._create_conv_residual_block(prev_layer, next_layer, reasons)
+        
+        # 🆕 跨类型残差连接：卷积层到全连接层
+        elif isinstance(prev_layer, LifeConv2d) and isinstance(next_layer, LifeLinear):
+            return self._create_cross_type_residual_block(prev_layer, next_layer, reasons)
+        
+        else:
+            # 降级方案：简单的恒等映射
+            return nn.Identity()
+    
+    def _create_linear_residual_block(self, 
+                                     prev_layer: LifeLinear, 
+                                     next_layer: LifeLinear,
+                                     reasons: List[str]) -> nn.Module:
+        """创建全连接层的残差块"""
+        input_dim = prev_layer.out_features
+        
+        # 根据插入原因决定残差块的复杂度
+        if any('gradient_anomaly' in reason for reason in reasons):
+            # 梯度异常时，使用更深的残差块
+            transform = nn.Sequential(
+                LifeLinear(input_dim, input_dim, life_init=3.0),
+                nn.ReLU(),
+                LifeLinear(input_dim, input_dim, life_init=3.0)
+            )
+        else:
+            # 标准残差块
+            transform = nn.Sequential(
+                LifeLinear(input_dim, input_dim, life_init=3.0),
+                nn.ReLU()
+            )
+        
+        return ResidualBlock(transform)
+    
+    def _create_conv_residual_block(self, 
+                                   prev_layer: LifeConv2d, 
+                                   next_layer: LifeConv2d,
+                                   reasons: List[str]) -> nn.Module:
+        """创建卷积层的残差块"""
+        channels = prev_layer.out_channels
+        
+        # 根据插入原因决定残差块的类型
+        if any('capacity_saturation' in reason for reason in reasons):
+            # 容量饱和时，使用瓶颈结构
+            transform = nn.Sequential(
+                LifeConv2d(channels, channels // 4, 1, life_init=3.0),  # 1x1降维
+                nn.BatchNorm2d(channels // 4),
+                nn.ReLU(),
+                LifeConv2d(channels // 4, channels // 4, 3, padding=1, life_init=3.0),  # 3x3卷积
+                nn.BatchNorm2d(channels // 4),
+                nn.ReLU(),
+                LifeConv2d(channels // 4, channels, 1, life_init=3.0),  # 1x1升维
+                nn.BatchNorm2d(channels)
+            )
+        else:
+            # 标准卷积残差块
+            transform = nn.Sequential(
+                LifeConv2d(channels, channels, 3, padding=1, life_init=3.0),
+                nn.BatchNorm2d(channels),
+                nn.ReLU(),
+                LifeConv2d(channels, channels, 3, padding=1, life_init=3.0),
+                nn.BatchNorm2d(channels)
+            )
+        
+        return ResidualBlock(transform)
+    
+    def _create_cross_type_residual_block(self, 
+                                         prev_layer: LifeConv2d, 
+                                         next_layer: LifeLinear,
+                                         reasons: List[str]) -> nn.Module:
+        """创建跨类型残差块：卷积层到全连接层"""
+        
+        class CrossTypeResidualBlock(nn.Module):
+            """跨类型残差块，处理维度不匹配的残差连接"""
+            
+            def __init__(self, conv_channels: int, linear_features: int, reasons: List[str]):
+                super().__init__()
+                
+                # 主路径：卷积特征提取 + 维度转换
+                if any('capacity_saturation' in reason for reason in reasons):
+                    # 容量饱和时，使用深度特征提取
+                    self.transform = nn.Sequential(
+                        LifeConv2d(conv_channels, conv_channels * 2, 3, padding=1, life_init=3.0),
+                        nn.BatchNorm2d(conv_channels * 2),
+                        nn.ReLU(),
+                        LifeConv2d(conv_channels * 2, conv_channels, 3, padding=1, life_init=3.0),
+                        nn.BatchNorm2d(conv_channels),
+                        nn.AdaptiveAvgPool2d((1, 1)),
+                        nn.Flatten(),
+                        LifeLinear(conv_channels, linear_features, life_init=3.0)
+                    )
+                else:
+                    # 标准跨类型残差块
+                    self.transform = nn.Sequential(
+                        LifeConv2d(conv_channels, conv_channels, 3, padding=1, life_init=3.0),
+                        nn.BatchNorm2d(conv_channels),
+                        nn.ReLU(),
+                        nn.AdaptiveAvgPool2d((1, 1)),
+                        nn.Flatten(),
+                        LifeLinear(conv_channels, linear_features, life_init=3.0)
+                    )
+                
+                # 残差路径：直接维度转换
+                self.shortcut = nn.Sequential(
+                    nn.AdaptiveAvgPool2d((1, 1)),
+                    nn.Flatten(),
+                    LifeLinear(conv_channels, linear_features, life_init=1.0) if conv_channels != linear_features else nn.Identity()
+                )
+            
+            def forward(self, x: torch.Tensor) -> torch.Tensor:
+                """前向传播：实现跨类型残差连接"""
+                return self.transform(x) + self.shortcut(x)
+        
+        return CrossTypeResidualBlock(
+            conv_channels=prev_layer.out_channels,
+            linear_features=next_layer.in_features,
+            reasons=reasons
+        )
     
     def _record_insertion_attempt(self, strategy_name: str, reasons: List[str]) -> None:
         """记录插入尝试的统计信息"""

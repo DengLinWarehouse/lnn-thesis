@@ -175,9 +175,15 @@ class LifeConv2d(nn.Module):
             d = self.life.device
             return torch.arange(0, device=d), torch.arange(0, device=d)
         
-        # 标准化重要性分数
+        # 标准化重要性分数（防止nan传播）
         u_mean, u_std = u.mean(), u.std().clamp_min(1e-6)
-        u_norm = (u - u_mean) / u_std
+        
+        # 修复：检查并处理nan值
+        if torch.isnan(u_mean) or torch.isnan(u_std) or torch.any(torch.isnan(u)):
+            # 如果存在nan值，使用零重要性作为安全默认值
+            u_norm = torch.zeros_like(u)
+        else:
+            u_norm = (u - u_mean) / u_std
         
         # 更新生命值：自然衰减 + 重要性调整
         life_new = self.life * (1.0 - self.life_decay)
@@ -343,7 +349,13 @@ class LifeConv2d(nn.Module):
         # 计算新通道的初始生命值
         if birth_life is None:
             if self.life.numel() > 0:
-                birth_life = float(self.life.mean().item())
+                # 修复：防止nan值传播到新生神经元
+                life_mean = self.life.mean()
+                if torch.isnan(life_mean) or torch.isinf(life_mean):
+                    # 如果平均值异常，使用默认值
+                    birth_life = self.life_init_default
+                else:
+                    birth_life = float(life_mean.item())
             else:
                 birth_life = self.life_init_default
         birth_life = max(self.life_min, min(birth_life, self.life_max))
@@ -398,7 +410,11 @@ class LifeConv2d(nn.Module):
                 nn.init.zeros_(new_layer.bias[self.out_channels:])
         
         # 复制现有状态并初始化新通道状态
-        new_layer.life[:self.out_channels].copy_(self.life)
+        # 修复：清理现有生命值中的nan
+        cleaned_life = torch.where(torch.isnan(self.life), 
+                                 torch.tensor(self.life_init_default, device=self.life.device), 
+                                 self.life)
+        new_layer.life[:self.out_channels].copy_(cleaned_life)
         new_layer.life[self.out_channels:].fill_(birth_life)
         new_layer.alive_mask[:self.out_channels].copy_(self.alive_mask)
         new_layer.alive_mask[self.out_channels:].fill_(True)

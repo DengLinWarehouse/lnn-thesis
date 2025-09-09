@@ -207,9 +207,15 @@ class LifeLinear(nn.Module):
             d = self.life.device
             return torch.arange(0, device=d), torch.arange(0, device=d)
         
-        # 标准化重要性分数（z-score标准化）
+        # 标准化重要性分数（z-score标准化，防止nan传播）
         u_mean, u_std = u.mean(), u.std().clamp_min(1e-6)  # 防止除零
-        u_norm = (u - u_mean) / u_std
+        
+        # 修复：检查并处理nan值
+        if torch.isnan(u_mean) or torch.isnan(u_std) or torch.any(torch.isnan(u)):
+            # 如果存在nan值，使用零重要性作为安全默认值
+            u_norm = torch.zeros_like(u)
+        else:
+            u_norm = (u - u_mean) / u_std
         
         # 更新生命值：自然衰减 + 重要性调整
         life_new = self.life * (1.0 - self.life_decay)  # 自然衰减
@@ -406,7 +412,11 @@ class LifeLinear(nn.Module):
         new_layer.weight[:self.out_features, :].copy_(self.weight)
         if self.bias is not None:
             new_layer.bias[:self.out_features].copy_(self.bias)
-        new_layer.life[:self.out_features].copy_(self.life)
+        # 修复：清理现有生命值中的nan
+        cleaned_life = torch.where(torch.isnan(self.life), 
+                                 torch.tensor(self.life_init_default, device=self.life.device), 
+                                 self.life)
+        new_layer.life[:self.out_features].copy_(cleaned_life)
         new_layer.alive_mask[:self.out_features].copy_(self.alive_mask)
         new_layer.ema_importance[:self.out_features].copy_(self.ema_importance)
         new_layer.ema_input_magnitude.copy_(self.ema_input_magnitude)
