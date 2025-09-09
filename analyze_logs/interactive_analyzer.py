@@ -19,7 +19,8 @@ except ImportError:
     # 如果没有colorama，使用空字符串
     class _FakeColor:
         RED = GREEN = YELLOW = BLUE = MAGENTA = CYAN = WHITE = ""
-        RESET = ""
+        RESET = BRIGHT = ""
+        RESET_ALL = ""
     
     Fore = Back = Style = _FakeColor()
     HAS_COLOR = False

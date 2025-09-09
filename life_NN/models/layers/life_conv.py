@@ -385,10 +385,11 @@ class LifeConv2d(nn.Module):
             for i in range(num_new):
                 idx = self.out_channels + i
                 # 使用输入重要性加权的随机初始化
-                new_layer.weight[idx].copy_(self.weight[torch.randint(0, self.out_channels, (1,))])
+                source_idx = torch.randint(0, self.out_channels, (1,)).item()
+                new_layer.weight[idx].copy_(self.weight[source_idx])
                 new_layer.weight[idx].mul_(init_scale)
                 if new_layer.bias is not None:
-                    new_layer.bias[idx].copy_(self.bias[torch.randint(0, self.out_channels, (1,))] if self.bias is not None else 0.0)
+                    new_layer.bias[idx].copy_(self.bias[source_idx] if self.bias is not None else 0.0)
         else:
             # 标准随机初始化
             nn.init.kaiming_normal_(new_layer.weight[self.out_channels:], nonlinearity="relu")
