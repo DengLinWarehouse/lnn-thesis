@@ -98,10 +98,14 @@ def validate_config(config: Dict[str, Any]) -> bool:
         print("❌ 缺少必需训练参数: batch_size")
         return False
         
-    # 学习率检查 (lr 可能在 optimizer 下)
-    has_lr = 'lr' in train_config or ('optimizer' in train_config and 'lr' in train_config['optimizer'])
+    # 学习率检查 (lr 可能在多个位置)
+    has_lr = (
+        'lr' in train_config or  # train.lr
+        ('optimizer' in train_config and 'lr' in train_config['optimizer']) or  # train.optimizer.lr
+        ('optimizer' in config and 'lr' in config['optimizer'])  # 顶级 optimizer.lr
+    )
     if not has_lr:
-        print("❌ 缺少必需训练参数: lr (应在 train.lr 或 train.optimizer.lr)")
+        print("❌ 缺少必需训练参数: lr (应在 train.lr, train.optimizer.lr 或 optimizer.lr)")
         return False
             
     return True

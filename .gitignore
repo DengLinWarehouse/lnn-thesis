@@ -6,6 +6,8 @@ life_NN/experiments/
 classic_NN/experiments/
 dataset/
 reference_materials/
+accuracy_analysis_reports/
+logs/
 
 historical_data_analysis/classic_NN_experiments/
 historical_data_analysis/cleaned/

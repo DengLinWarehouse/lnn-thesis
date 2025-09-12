@@ -212,7 +212,13 @@ class EnhancedDepthCoordinator:
         """评估所有层的健康状况"""
         layer_health_summary = {}
         
-        for i, layer in enumerate(self.network.layers):
+        # 兼容不同网络类型的层获取
+        if hasattr(self.network, 'layers'):
+            layers = self.network.layers
+        else:
+            layers = list(self.network.children())
+            
+        for i, layer in enumerate(layers):
             if isinstance(layer, (LifeLinear, LifeConv2d)):
                 # 使用增强的健康评估器
                 health_metrics = self.health_evaluator.evaluate_layer_health(
@@ -329,9 +335,15 @@ class EnhancedDepthCoordinator:
         # 寻找合适的插入位置
         insertion_candidates = []
         
-        for i in range(len(self.network.layers) - 1):
-            current_layer = self.network.layers[i]
-            next_layer = self.network.layers[i + 1]
+        # 兼容不同网络类型的层获取
+        if hasattr(self.network, 'layers'):
+            layers = self.network.layers
+        else:
+            layers = list(self.network.children())
+            
+        for i in range(len(layers) - 1):
+            current_layer = layers[i]
+            next_layer = layers[i + 1]
             
             # 跳过非生命层
             if not isinstance(current_layer, (LifeLinear, LifeConv2d)):
@@ -378,7 +390,21 @@ class EnhancedDepthCoordinator:
             
             # 插入新层
             position = best_candidate['position']
-            self.network.layers.insert(position, new_layer)
+            
+            # 兼容不同网络类型的层插入
+            if hasattr(self.network, 'layers'):
+                self.network.layers.insert(position, new_layer)
+            else:
+                # 对于 nn.Sequential，需要重建网络
+                if hasattr(self.network, '_modules'):
+                    current_layers = list(self.network.children())
+                    current_layers.insert(position, new_layer)
+                    # 重建 Sequential
+                    self.network = nn.Sequential(*current_layers)
+                else:
+                    print("⚠️ 无法插入层：不支持的网络类型")
+                    result['success'] = False
+                    return result
             
             result['success'] = True
             result['actions'].append(
@@ -433,7 +459,7 @@ class EnhancedDepthCoordinator:
             'actions': adjustment_result['actions'].copy(),
             'success': adjustment_result['network_changed'],
             'warnings': adjustment_result['warnings'].copy(),
-            'network_depth': len(self.network.layers),
+            'network_depth': len(list(self.network.children()) if hasattr(self.network, '_modules') else self.network.layers),
             'adjustment_phase': self.progressive_adjuster.adjustment_phase.value
         }
         
@@ -448,7 +474,7 @@ class EnhancedDepthCoordinator:
         status = {
             'current_step': self.current_step,
             'adjustment_phase': self.progressive_adjuster.adjustment_phase.value,
-            'network_depth': len(self.network.layers),
+            'network_depth': len(list(self.network.children()) if hasattr(self.network, '_modules') else self.network.layers),
             'last_adjustment_step': self.last_adjustment_step,
             'total_adjustments': len(self.adjustment_history),
             'success_rate': self.progressive_adjuster.get_success_rate(),
@@ -503,7 +529,7 @@ class EnhancedDepthCoordinator:
         
         # 基本状态信息
         report = {
-            'network_depth': len(self.network.layers),
+            'network_depth': len(list(self.network.children()) if hasattr(self.network, '_modules') else self.network.layers),
             'life_layers_count': sum(1 for layer in self.network.layers 
                                    if isinstance(layer, (LifeLinear, LifeConv2d))),
             'last_adjustment_step': self.last_adjustment_step,

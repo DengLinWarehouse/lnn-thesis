@@ -1,0 +1,54 @@
+# 高级模式配置
+# 全功能开启，包括敏感性分析和高级优化
+
+# 🎯 训练参数（高级设置）
+training:
+  epochs: 150                       # 更多轮数，充分训练
+  batch_size: 128                   # 标准批次大小
+  log_interval: 50                  # 详细日志
+  val_interval: 300                 # 频繁验证
+  checkpoint_interval_epochs: 1     # 每轮保存检查点
+
+# ⚙️ 优化器配置（激进设置）
+optimizer:
+  type: AdamW
+  lr: 0.0015                        # 较高学习率
+  weight_decay: 1e-4
+  betas: [0.9, 0.999]
+
+# 🧬 LNN核心配置（激进）
+lnn:
+  life_decay: 1e-4
+  death_threshold: 1.5              # 较低死亡阈值，更激进剪枝
+  surgery_interval: 1200            # 较短手术间隔
+  kill_fraction_max: 0.015          # 较高杀死比例
+
+# 🎯 准确率指导配置（激进模式）
+accuracy_guidance:
+  enabled: true
+  weights:
+    accuracy_weight: 0.6            # 高准确率权重
+    gradient_weight: 0.4
+  sensitivity_analysis:
+    enabled: true
+    analysis_interval: 100          # 频繁分析
+    max_samples: 200                # 更多样本，更精确
+    enable_batch_analysis: true
+    enable_smart_sampling: true
+    sensitivity_ema_alpha: 0.8
+  adaptive_weights:
+    enabled: true
+    min_accuracy_weight: 0.3
+    max_accuracy_weight: 0.8
+    adaptation_interval: 500
+  training_integration:
+    guidance_interval: 25           # 非常频繁的指导
+    full_analysis_interval: 500
+    enable_adaptive_guidance: true
+
+# 🚀 高级功能配置
+advanced_features:
+  enable_detailed_logging: true
+  save_intermediate_models: true
+  enable_gradient_analysis: true
+  enable_layer_importance_tracking: true

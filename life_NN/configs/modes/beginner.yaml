@@ -1,0 +1,45 @@
+# 新手模式配置
+# 简化配置，快速上手，训练稳定
+
+# 🎯 训练参数（新手友好）
+training:
+  epochs: 50                        # 较少轮数，快速体验
+  batch_size: 128                   # 适中批次大小
+  log_interval: 100                 # 更频繁的日志输出
+  val_interval: 500                 # 适中的验证间隔
+  checkpoint_interval_epochs: 5     # 更频繁的检查点保存
+
+# ⚙️ 优化器配置（保守设置）
+optimizer:
+  type: AdamW
+  lr: 0.0005                        # 较小学习率，训练稳定
+  weight_decay: 1e-4
+  betas: [0.9, 0.999]
+
+# 🧬 LNN核心配置（简化）
+lnn:
+  life_decay: 1e-4                  # 适中的生命衰减
+  death_threshold: 2.0              # 较高死亡阈值，保持网络稳定
+  surgery_interval: 2000            # 较长手术间隔，减少干扰
+  kill_fraction_max: 0.005          # 较小杀死比例
+
+# 🎯 准确率指导配置（新手模式）
+accuracy_guidance:
+  enabled: true
+  weights:
+    accuracy_weight: 0.3            # 较低准确率权重，更稳定
+    gradient_weight: 0.7
+  sensitivity_analysis:
+    enabled: true
+    analysis_interval: 1000         # 较长间隔，减少计算开销
+    max_samples: 50                 # 较少样本，提高速度
+    enable_batch_analysis: true
+    enable_smart_sampling: true
+  adaptive_weights:
+    enabled: true
+    min_accuracy_weight: 0.2
+    max_accuracy_weight: 0.5
+  training_integration:
+    guidance_interval: 100
+    full_analysis_interval: 2000
+    enable_adaptive_guidance: true

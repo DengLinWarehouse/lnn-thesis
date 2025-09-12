@@ -20,9 +20,21 @@ class LayerDependencyGraph:
         self.dependency_matrix = self._build_dependency_matrix()
         self.critical_paths = self._identify_critical_paths()
     
+    def _get_network_layers(self):
+        """获取网络层列表，兼容不同的网络类型"""
+        if hasattr(self.network, 'layers'):
+            return self.network.layers
+        elif hasattr(self.network, '_modules'):
+            # 对于 nn.Sequential 类型，获取子模块列表
+            return list(self.network.children())
+        else:
+            # 兜底方案：尝试作为 iterable
+            return list(self.network)
+    
     def _build_dependency_matrix(self) -> torch.Tensor:
         """构建层间依赖矩阵"""
-        n_layers = len(self.network.layers)
+        layers = self._get_network_layers()
+        n_layers = len(layers)
         deps = torch.zeros(n_layers, n_layers, dtype=torch.bool)
         
         # 建立顺序连接
@@ -30,7 +42,7 @@ class LayerDependencyGraph:
             deps[i, i + 1] = True
         
         # 检测跳跃连接（如果实现了）
-        for i, layer in enumerate(self.network.layers):
+        for i, layer in enumerate(layers):
             if hasattr(layer, 'skip_connections'):
                 for target_idx in layer.skip_connections:
                     if 0 <= target_idx < n_layers:
@@ -40,7 +52,8 @@ class LayerDependencyGraph:
     
     def _identify_critical_paths(self) -> List[List[int]]:
         """识别关键路径"""
-        n_layers = len(self.network.layers)
+        layers = self._get_network_layers()
+        n_layers = len(layers)
         if n_layers == 0:
             return []
         
@@ -56,7 +69,8 @@ class LayerDependencyGraph:
     
     def validate_removal(self, layer_idx: int) -> bool:
         """验证移除特定层是否会破坏关键路径"""
-        n_layers = len(self.network.layers)
+        layers = self._get_network_layers()
+        n_layers = len(layers)
         
         # 检查基本约束
         if n_layers <= LayerDynamicsConfig.MIN_NETWORK_DEPTH:
@@ -73,23 +87,26 @@ class LayerDependencyGraph:
             return False
         
         # 检查维度兼容性
-        prev_layer = self.network.layers[prev_layer_idx]
-        next_layer = self.network.layers[next_layer_idx]
+        layers = self._get_network_layers()
+        prev_layer = layers[prev_layer_idx]
+        next_layer = layers[next_layer_idx]
         
         return self._check_dimension_compatibility(prev_layer, next_layer)
     
     def _find_prev_life_layer(self, layer_idx: int) -> Optional[int]:
         """找到前一个生命层"""
+        layers = self._get_network_layers()
         for i in range(layer_idx - 1, -1, -1):
-            layer = self.network.layers[i]
+            layer = layers[i]
             if isinstance(layer, (LifeLinear, LifeConv2d)):
                 return i
         return None
     
     def _find_next_life_layer(self, layer_idx: int) -> Optional[int]:
         """找到后一个生命层"""
-        for i in range(layer_idx + 1, len(self.network.layers)):
-            layer = self.network.layers[i]
+        layers = self._get_network_layers()
+        for i in range(layer_idx + 1, len(layers)):
+            layer = layers[i]
             if isinstance(layer, (LifeLinear, LifeConv2d)):
                 return i
         return None
@@ -120,7 +137,8 @@ class LayerDependencyGraph:
     def suggest_insertion_points(self) -> List[Tuple[int, float]]:
         """建议新层插入位置及其得分"""
         candidates = []
-        n_layers = len(self.network.layers)
+        layers = self._get_network_layers()
+        n_layers = len(layers)
         
         # 分析每个可能的插入点
         for i in range(1, n_layers):  # 不在开头或结尾插入
@@ -137,7 +155,8 @@ class LayerDependencyGraph:
         # 这里是简化的评分逻辑
         # 在实际实现中，应该考虑梯度流、激活分布等因素
         
-        n_layers = len(self.network.layers)
+        layers = self._get_network_layers()
+        n_layers = len(layers)
         if position <= 0 or position >= n_layers:
             return 0.0
         

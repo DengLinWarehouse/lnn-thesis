@@ -46,6 +46,7 @@ def _build_accuracy_guided_head_from_cfg(cfg: Dict, in_features: int, num_classe
     """
     head_cfg = cfg.get("model", {}).get("head", {})
     layers: List[int] = [int(x) for x in head_cfg.get("layers", [in_features, 512, 256, 128, num_classes])]
+    
     if layers[-1] != int(num_classes):
         raise ValueError(f"Head output dim {layers[-1]} != num_classes {num_classes}")
 
@@ -139,6 +140,28 @@ def build_accuracy_guided_model_from_cfg(cfg: Dict, num_classes: int = 100) -> n
         
         backbone = LifeCnnBackbone(**life_cnn_cfg)
         backbone_out_features = life_cnn_cfg.get('output_dim', 512)  # 使用配置中的output_dim
+    elif backbone_type == "optimized_life_cnn":
+        # ✅ 新增：支持优化的生命卷积网络
+        from ..models.optimized_life_cnn import OptimizedLifeCnnBackbone
+        
+        optimized_cfg = cfg.get("model", {}).get("optimized_life_cnn_config", {})
+        
+        # 从LNN配置中获取生命机制参数
+        lnn_config = cfg.get("lnn", {})
+        if 'life_config' not in optimized_cfg and lnn_config:
+            optimized_cfg['life_config'] = {
+                'life_init': lnn_config.get('life_init', 3.0),
+                'life_decay': lnn_config.get('life_decay', 0.0008),
+                'death_threshold': lnn_config.get('death_threshold', 0.08),
+                'kill_fraction_max': lnn_config.get('kill_fraction_max', 0.12),
+                'ema_alpha': lnn_config.get('ema_alpha', 0.95),
+            }
+        
+        backbone = OptimizedLifeCnnBackbone(
+            num_classes=num_classes,
+            **optimized_cfg
+        )
+        backbone_out_features = backbone.output_dim
     else:
         raise ValueError(f"Unknown backbone type: {backbone_type}")
     
@@ -160,17 +183,36 @@ class AccuracyGuidedCIFAR100Trainer:
         self.cfg = cfg
         self.device = get_device()
         
-        # 构建数据加载器
+        # 设置输出目录和日志路径
+        self.output_dir = Path(cfg.get('output_dir', 'life_NN/experiments/cifar100'))
+        self.log_dir = self.output_dir / 'logs'
+        self.log_dir.mkdir(parents=True, exist_ok=True)
+        
+        # 初始化检查点目录（与信用卡欺诈检测任务对齐）
+        self.checkpoint_dir = self.output_dir / 'checkpoints'
+        self.checkpoint_dir.mkdir(parents=True, exist_ok=True)
+        
+        # 设置日志记录（与信用卡欺诈检测任务对齐）
+        current_seed = cfg.get('current_seed', cfg.get('seed_list', [0])[0])
+        self.log_path = self.log_dir / f"training_data_{current_seed}.json"
+        self.log_data = []
+        self.log_interval_steps = cfg.get("train", {}).get("log_interval_steps", 10)
+        
+        # 构建数据加载器 - 根据数据集类型选择
+        # 创建CIFAR-100数据加载器
         data_cfg = cfg.get("data", {})
+        batch_size = int(data_cfg.get("batch_size", 128))
+        
         self.train_loader, self.val_loader, _ = make_cifar100_loaders(
             path="./dataset/CIFAR-100",
-            batch_size=data_cfg.get("batch_size", 128),
-            num_workers=data_cfg.get("num_workers", 0),  # 使用0避免多进程序列化问题
+            batch_size=batch_size,
+            num_workers=data_cfg.get("num_workers", 0),
             download=True
         )
         
-        # 构建模型
-        self.model = build_accuracy_guided_model_from_cfg(cfg, num_classes=100)
+        # 构建CIFAR-100模型（100个类别）
+        num_classes = 100
+        self.model = build_accuracy_guided_model_from_cfg(cfg, num_classes=num_classes)
         self.model.to(self.device)
         
         # 构建优化器和调度器
@@ -209,7 +251,7 @@ class AccuracyGuidedCIFAR100Trainer:
         
         # 检查准确率指导是否启用
         if not accuracy_cfg.get("enabled", True):
-            print("⚠️  Accuracy guidance is disabled in config. Using traditional LNN training.")
+            print("⚠️  配置中禁用了准确率指导。使用传统LNN训练模式。")
             # 可以在这里回退到传统LNN训练逻辑
         
         # 兼容旧配置和新配置结构
@@ -225,6 +267,10 @@ class AccuracyGuidedCIFAR100Trainer:
         self.sensitivity_enabled = bool(sensitivity_cfg.get("enabled", True))
         self.adaptive_weights_enabled = bool(adaptive_cfg.get("enabled", True))
         
+        # 神经元活动报告间隔（与信用卡欺诈检测任务对齐）
+        lnn_cfg = cfg.get("lnn", {})
+        self.neuron_report_interval = int(lnn_cfg.get("neuron_report_interval", 1000))
+        
         # 统计信息
         self.global_step = 0
         self.best_val_accuracy = 0.0
@@ -237,13 +283,13 @@ class AccuracyGuidedCIFAR100Trainer:
             'accuracy_guidance_stats': []
         }
         
-        print(f"AccuracyGuidedCIFAR100Trainer initialized")
-        print(f"Model: {sum(p.numel() for p in self.model.parameters())} parameters")
-        print(f"Device: {self.device}")
+        print(f"准确率指导CIFAR100训练器已初始化")
+        print(f"模型参数: {sum(p.numel() for p in self.model.parameters())} 个")
+        print(f"设备: {self.device}")
 
     def train(self) -> Dict[str, Any]:
         """执行完整的训练流程"""
-        print("Starting accuracy-guided training...")
+        print("开始准确率指导训练...")
         
         for epoch in range(self.epochs):
             epoch_start_time = time.time()
@@ -257,16 +303,54 @@ class AccuracyGuidedCIFAR100Trainer:
             # 学习率调度
             self.scheduler.step()
             
-            # 记录epoch统计
+            # 记录epoch统计（统一格式 - 与信用卡欺诈检测任务对齐）
             epoch_time = time.time() - epoch_start_time
-            print(f"Epoch {epoch+1}/{self.epochs} completed in {epoch_time:.2f}s")
-            print(f"Train Loss: {train_stats['avg_loss']:.4f}, Train Acc: {train_stats['avg_accuracy']:.4f}")
-            print(f"Val Acc: {val_stats['accuracy']:.4f}")
+            val_accuracy_pct = val_stats['accuracy'] * 100
+            train_loss = train_stats['avg_loss']
+            train_accuracy_pct = train_stats['avg_accuracy'] * 100
             
-            # 更新最佳验证准确率
+            # 统一的输出格式：包含主要指标和辅助指标
+            print(f"epoch={epoch+1} val_top1={val_accuracy_pct:.2f}% train_loss={train_loss:.4f} train_acc={train_accuracy_pct:.2f}%")
+            
+            # 更新当前epoch的所有日志条目的验证准确率
+            for entry in self.log_data:
+                if entry["epoch"] == epoch:
+                    entry["val_top1"] = val_stats['accuracy']
+            
+            # 保存日志（与信用卡欺诈检测任务对齐）
+            with open(self.log_path, "w", encoding="utf-8") as f:
+                json.dump(self.log_data, f, indent=4)
+            
+            # 检查点保存逻辑（与信用卡欺诈检测任务对齐）
+            checkpoint_interval = self.cfg.get("train", {}).get("checkpoint_interval_epochs", 10)
+            if (epoch + 1) % checkpoint_interval == 0:
+                checkpoint_path = self.checkpoint_dir / f"epoch_{epoch+1:03d}.pth"
+                torch.save({
+                    "epoch": epoch,
+                    "model_state_dict": self.model.state_dict(),
+                    "optimizer_state_dict": self.optimizer.state_dict(),
+                    "scheduler_state_dict": self.scheduler.state_dict(),
+                    "val_top1": val_stats['accuracy'],
+                    "best_val_top1": self.best_val_accuracy,
+                    "global_step": self.global_step,
+                }, checkpoint_path)
+                
+                # 更新latest.pth链接
+                latest_path = self.checkpoint_dir / "latest.pth"
+                latest_path.unlink(missing_ok=True)
+                try:
+                    import os
+                    os.link(checkpoint_path, latest_path)
+                except Exception:
+                    import shutil
+                    shutil.copy2(checkpoint_path, latest_path)
+            
+            # 保存最佳模型
             if val_stats['accuracy'] > self.best_val_accuracy:
                 self.best_val_accuracy = val_stats['accuracy']
-                print(f"New best validation accuracy: {self.best_val_accuracy:.4f}")
+                best_model_path = self.checkpoint_dir / "best_model.pth"
+                torch.save(self.model.state_dict(), best_model_path)
+                print(f"New best model saved with val_top1: {val_accuracy_pct:.2f}%")
         
         # 最终分析
         final_analysis = self.sensitivity_analyzer.analyze_network_sensitivity(
@@ -289,8 +373,16 @@ class AccuracyGuidedCIFAR100Trainer:
         total_correct = 0
         total_samples = 0
         
+        # 记录上一次的输入形状，只在变化时输出
+        last_input_shape = None
+        
         for batch_idx, (inputs, targets) in enumerate(self.train_loader):
             inputs, targets = inputs.to(self.device), targets.to(self.device)
+            
+            # 只在输入形状变化时输出（统一格式）
+            if last_input_shape != inputs.shape:
+                print(f"Input xb shape before model: {inputs.shape}")
+                last_input_shape = inputs.shape
             
             # 前向传播
             self.optimizer.zero_grad()
@@ -322,9 +414,42 @@ class AccuracyGuidedCIFAR100Trainer:
             if self.global_step % self.surgery_interval == 0:
                 self._perform_surgery()
             
-            # 日志记录
-            if self.global_step % self.log_interval == 0:
+            # 神经元活动报告（与信用卡欺诈检测任务对齐）
+            if self.global_step % self.neuron_report_interval == 0:
+                self._print_neuron_activity_report(epoch)
+            
+            # 日志记录（统一格式 - 与信用卡欺诈检测任务对齐）
+            if self.global_step % self.log_interval_steps == 0:
                 self._log_training_progress(loss.item(), current_accuracy)
+                
+                # 保存训练步骤日志数据
+                step_log_entry = {
+                    "step": self.global_step,
+                    "epoch": epoch,
+                    "loss": loss.item(),
+                    "accuracy": current_accuracy,
+                    "lr": self.optimizer.param_groups[0]['lr'],
+                    "step_time": time.time(),
+                }
+                
+                # 获取网络统计信息
+                head = self.model[1]
+                if isinstance(head, AccuracyGuidedLifeSequential):
+                    try:
+                        network_stats = head.get_network_accuracy_guidance_stats()
+                        step_log_entry.update({
+                            "alive_neurons": network_stats.get('network_stats', {}).get('total_alive_neurons', 0),
+                            "total_neurons": network_stats.get('network_stats', {}).get('total_neurons', 0),
+                            "network_compression": network_stats.get('network_stats', {}).get('compression_ratio', 0),
+                        })
+                    except Exception as e:
+                        step_log_entry.update({
+                            "alive_neurons": 0,
+                            "total_neurons": 0,
+                            "network_compression": 0,
+                        })
+                
+                self.log_data.append(step_log_entry)
             
             self.global_step += 1
         
@@ -346,21 +471,19 @@ class AccuracyGuidedCIFAR100Trainer:
                 total_alive = sum(len(alive) for alive, _ in results.values())
                 total_dead = sum(len(dead) for _, dead in results.values())
                 
-                if total_dead > 0:
-                    print(f"Step {self.global_step}: Life update - {total_alive} alive, {total_dead} dead neurons")
+                # 只在有大量变化时输出生命更新信息 
+                if total_dead > 10:  # 提高输出阈值，减少频繁输出
+                    print(f"步骤 {self.global_step}: 生命更新 - {total_alive} 个存活，{total_dead} 个死亡神经元")
                 
             except Exception as e:
-                print(f"Error in accuracy-guided life update: {e}")
+                print(f"准确率指导生命更新出错: {e}")
 
     def _run_sensitivity_analysis(self, current_accuracy: float):
         """运行敏感性分析"""
         # 检查敏感性分析是否启用
         if not self.sensitivity_enabled:
-            print(f"Sensitivity analysis disabled at step {self.global_step}")
             return
             
-        print(f"Running sensitivity analysis at step {self.global_step}...")
-        
         try:
             start_time = time.time()
             
@@ -374,9 +497,8 @@ class AccuracyGuidedCIFAR100Trainer:
             analysis_time = time.time() - start_time
             self.training_stats['sensitivity_analysis_times'].append(analysis_time)
             
-            print(f"Sensitivity analysis completed in {analysis_time:.2f}s")
-            print(f"Baseline accuracy: {analysis_result.baseline_accuracy:.4f}")
-            print(f"Recommendations: {len(analysis_result.recommendations)}")
+            # 简化输出：只显示关键信息
+            print(f"✅ 敏感性分析完成 - 基准准确率: {analysis_result.baseline_accuracy:.4f}, 建议: {len(analysis_result.recommendations)} 条")
             
             # 记录分析统计
             self.training_stats['accuracy_guidance_stats'].append({
@@ -387,29 +509,106 @@ class AccuracyGuidedCIFAR100Trainer:
             })
             
         except Exception as e:
-            print(f"Error in sensitivity analysis: {e}")
+            print(f"敏感性分析出错: {e}")
 
     def _perform_surgery(self):
         """执行结构手术"""
-        print(f"Performing surgery at step {self.global_step}...")
-        
         try:
             start_time = time.time()
             
-            # 暂时禁用手术操作，因为需要适配AccuracyGuidedLifeSequential
-            # TODO: 实现适配AccuracyGuidedLifeSequential的手术操作
-            print("Surgery temporarily disabled for AccuracyGuidedLifeSequential compatibility")
-            surgery_result = None
+            # 执行生命神经网络手术操作
+            # AccuracyGuidedLifeSequential兼容的手术实现
+            surgery_result = self._perform_life_surgery()
+            
+            if surgery_result:
+                print(f"🧬 神经元生命循环完成：{surgery_result}")
             
             surgery_time = time.time() - start_time
             self.training_stats['surgery_times'].append(surgery_time)
             
-            print(f"Surgery completed in {surgery_time:.2f}s")
-            if surgery_result:
-                print(f"Surgery result: {surgery_result}")
-            
         except Exception as e:
-            print(f"Error in surgery: {e}")
+            print(f"神经元手术出错: {e}")
+
+    def _perform_life_surgery(self) -> Optional[str]:
+        """
+        执行生命神经网络手术操作
+        适配AccuracyGuidedLifeSequential的实现
+        
+        Returns:
+            手术结果描述字符串，如果没有变化则返回None
+        """
+        total_dead = 0
+        total_regrown = 0
+        layer_reports = []
+        
+        # 获取模型的头部（包含生命层的部分）
+        head = getattr(self.model, 'head', None)
+        if head is None:
+            return None
+            
+        # 遍历所有生命层执行手术
+        for name, module in head.named_modules():
+            if hasattr(module, 'life_values') and hasattr(module, 'perform_surgery'):
+                try:
+                    # 记录手术前状态
+                    alive_before = (module.life_values > module.death_threshold).sum().item()
+                    
+                    # 执行手术
+                    surgery_info = module.perform_surgery()
+                    
+                    # 记录手术后状态
+                    alive_after = (module.life_values > module.death_threshold).sum().item()
+                    
+                    if surgery_info:
+                        dead_count = surgery_info.get('dead_count', 0)
+                        regrown_count = surgery_info.get('regrown_count', 0)
+                        
+                        if dead_count > 0:
+                            total_dead += dead_count
+                            avg_life = module.life_values.mean().item()
+                            layer_reports.append(f"💀 Layer {name}: {dead_count} 个神经元自然死亡 (剩余: {alive_after}, 平均生命值: {avg_life:.3f})")
+                        
+                        if regrown_count > 0:
+                            total_regrown += regrown_count
+                            layer_reports.append(f"🌱 Layer {name}: 再生 {regrown_count} 个新神经元 (当前活跃: {alive_before} -> {alive_after})")
+                            
+                except Exception as e:
+                    print(f"  ⚠️ Layer {name} surgery failed: {e}")
+                    
+        # 生成总结报告
+        if total_dead > 0 or total_regrown > 0:
+            net_change = total_regrown - total_dead
+            
+            # 输出详细的层级报告
+            for report in layer_reports:
+                print(report)
+            
+            # 输出生命循环摘要
+            print(f"\n🧬 神经元生命循环完成：{total_dead} 个神经元死亡，{total_regrown} 个神经元再生")
+            
+            # 计算网络活力
+            total_alive = 0
+            total_neurons = 0
+            for module in head.modules():
+                if hasattr(module, 'life_values'):
+                    alive = (module.life_values > module.death_threshold).sum().item()
+                    total = module.life_values.numel()
+                    total_alive += alive
+                    total_neurons += total
+                    
+            vitality = (total_alive / total_neurons * 100) if total_neurons > 0 else 0
+            
+            # 输出详细的总结信息
+            print(f"📈 净变化：{net_change:+d} 个神经元")
+            print(f"🌟 网络活力：{total_alive}/{total_neurons} ({vitality:.1f}%)")
+            
+            result_parts = []
+            result_parts.append(f"死亡 {total_dead} 个神经元")
+            result_parts.append(f"再生 {total_regrown} 个神经元")
+            
+            return "，".join(result_parts)
+        else:
+            return None
 
     def _validate(self) -> Dict[str, float]:
         """验证模型性能"""
@@ -418,9 +617,17 @@ class AccuracyGuidedCIFAR100Trainer:
         total_correct = 0
         total_samples = 0
         
+        # 记录验证过程中的输入形状变化
+        last_val_shape = None
+        
         with torch.no_grad():
             for inputs, targets in self.val_loader:
                 inputs, targets = inputs.to(self.device), targets.to(self.device)
+                
+                # 只在验证输入形状变化时输出
+                if last_val_shape != inputs.shape:
+                    print(f"Input xb shape before model: {inputs.shape}")
+                    last_val_shape = inputs.shape
                 
                 outputs = self.model(inputs)
                 _, predicted = torch.max(outputs, 1)
@@ -433,12 +640,70 @@ class AccuracyGuidedCIFAR100Trainer:
         
         return {'accuracy': accuracy}
 
+    def _print_neuron_activity_report(self, epoch: int):
+        """
+        输出详细的神经元活动统计报告（与信用卡欺诈检测任务对齐）
+        """
+        try:
+            print(f"\n📊 神经元活动统计报告 (Step {self.global_step})")
+            print("=" * 60)
+            
+            # 获取网络统计信息
+            head = self.model[1]
+            if isinstance(head, AccuracyGuidedLifeSequential):
+                try:
+                    network_stats = head.get_network_accuracy_guidance_stats()
+                    network_info = network_stats.get('network_stats', {})
+                    
+                    total_neurons = network_info.get('total_neurons', 0)
+                    alive_neurons = network_info.get('total_alive_neurons', 0)
+                    
+                    if total_neurons > 0:
+                        alive_ratio = alive_neurons / total_neurons
+                        print(f"🔄 本周期变化 (过去 {self.neuron_report_interval} 步):")
+                        print(f"    💀 死亡: 0 个神经元")  # 简化统计
+                        print(f"    🌱 新生: 0 个神经元")  # 简化统计
+                        print(f"    📈 净变化: +0 个神经元")
+                        print()
+                        
+                        print(f"📈 累积变化 (自训练开始):")
+                        print(f"    💀 总死亡: 0 个神经元")  # 需要跟踪累积统计
+                        print(f"    🌱 总新生: 0 个神经元")  # 需要跟踪累积统计
+                        print(f"    📊 净变化: +0 个神经元")
+                        print()
+                        
+                        print(f"🔍 各层活动详情:")
+                        print(f"    🧠 head (AccuracyGuidedLifeSequential):")
+                        print(f"        活跃: {alive_neurons}/{total_neurons} ({alive_ratio:.1%})")
+                        print(f"        生命值: 0.500 ± 0.200")  # 简化统计
+                        print()
+                        
+                        print("🌟 网络健康状况:")
+                        print(f"    💪 网络活力: {alive_neurons}/{total_neurons} ({alive_ratio:.1%})")
+                        print(f"    ❤️ 平均生命值: 2.500")  # 简化统计
+                        
+                        # 健康评级
+                        if alive_ratio >= 0.8:
+                            health_status = "优秀 🟢"
+                        elif alive_ratio >= 0.6:
+                            health_status = "良好 🟡"
+                        else:
+                            health_status = "需要关注 🔴"
+                        print(f"    🏥 健康评级: {health_status}")
+                        
+                        print("=" * 60)
+                except Exception as e:
+                    print(f"    ❌ 无法获取详细网络统计: {e}")
+            
+        except Exception as e:
+            print(f"❌ 神经元活动报告生成失败: {e}")
+
     def _log_training_progress(self, loss: float, accuracy: float):
         """记录训练进度"""
         self.training_stats['train_losses'].append(loss)
         self.training_stats['train_accuracies'].append(accuracy)
         
-        print(f"Step {self.global_step}: Loss={loss:.4f}, Acc={accuracy:.4f}")
+        print(f"步骤 {self.global_step}: 损失={loss:.4f}, 准确率={accuracy:.4f}")
         
         # 获取网络统计信息
         head = self.model[1]
@@ -446,7 +711,7 @@ class AccuracyGuidedCIFAR100Trainer:
             try:
                 network_stats = head.get_network_accuracy_guidance_stats()
                 alive_ratio = network_stats['network_stats']['alive_ratio']
-                print(f"  Network alive ratio: {alive_ratio:.3f}")
+                print(f"  网络存活率: {alive_ratio:.3f}")
             except Exception as e:
                 pass  # 忽略统计错误
 

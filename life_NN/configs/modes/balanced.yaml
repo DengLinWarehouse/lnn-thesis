@@ -1,0 +1,47 @@
+# 平衡模式配置
+# 性能与易用性平衡，推荐设置
+
+# 🎯 训练参数（平衡设置）
+training:
+  epochs: 100                       # 标准轮数
+  batch_size: 128                   # 标准批次大小
+  log_interval: 50                  # 标准日志间隔
+  val_interval: 500                 # 标准验证间隔
+  checkpoint_interval_epochs: 2     # 标准检查点保存
+
+# ⚙️ 优化器配置（标准设置）
+optimizer:
+  type: AdamW
+  lr: 0.001                         # 标准学习率
+  weight_decay: 1e-4
+  betas: [0.9, 0.999]
+
+# 🧬 LNN核心配置（平衡）
+lnn:
+  life_decay: 1e-4
+  death_threshold: 2.0
+  surgery_interval: 1500            # 适中手术间隔
+  kill_fraction_max: 0.01           # 标准杀死比例
+
+# 🎯 准确率指导配置（平衡模式）
+accuracy_guidance:
+  enabled: true
+  weights:
+    accuracy_weight: 0.4            # 平衡的准确率权重
+    gradient_weight: 0.6
+  sensitivity_analysis:
+    enabled: true
+    analysis_interval: 200          # 适中的分析间隔
+    max_samples: 100                # 标准样本数
+    enable_batch_analysis: true
+    enable_smart_sampling: true
+    sensitivity_ema_alpha: 0.8
+  adaptive_weights:
+    enabled: true
+    min_accuracy_weight: 0.2
+    max_accuracy_weight: 0.7
+    adaptation_interval: 1000
+  training_integration:
+    guidance_interval: 50
+    full_analysis_interval: 1000
+    enable_adaptive_guidance: true

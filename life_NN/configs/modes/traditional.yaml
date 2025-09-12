@@ -1,0 +1,36 @@
+# 传统模式配置
+# 原始LNN，无准确率指导
+
+# 🎯 训练参数（传统设置）
+training:
+  epochs: 100                       # 标准轮数
+  batch_size: 128                   # 标准批次大小
+  log_interval: 100                 # 标准日志间隔
+  val_interval: 500                 # 标准验证间隔
+  checkpoint_interval_epochs: 5     # 标准检查点保存
+
+# ⚙️ 优化器配置（传统设置）
+optimizer:
+  type: AdamW
+  lr: 0.001                         # 标准学习率
+  weight_decay: 1e-4
+  betas: [0.9, 0.999]
+
+# 🧬 LNN核心配置（传统）
+lnn:
+  life_decay: 1e-4
+  death_threshold: 2.0
+  surgery_interval: 1000            # 标准手术间隔
+  kill_fraction_max: 0.01
+  enable_life_mechanism: true       # 启用生命机制
+  enable_surgery: true              # 启用手术
+
+# 🎯 准确率指导配置（禁用）
+accuracy_guidance:
+  enabled: false                    # 传统模式禁用准确率指导
+
+# 🔧 传统LNN特性
+traditional_features:
+  enable_basic_life_cycle: true     # 基础生命周期
+  enable_simple_surgery: true      # 简单手术
+  enable_gradient_based_pruning: true  # 基于梯度的剪枝

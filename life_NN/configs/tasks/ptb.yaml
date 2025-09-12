@@ -1,10 +1,26 @@
-# PTB语言建模任务配置（精简优化版）
-# 这个文件只包含PTB任务特有的配置，公共参数通过配置管理器自动加载
+# PTB语言建模任务配置（完整迁移版）
+# 基于分层配置继承机制，确保与经典NN配置的一致性
+# 参考文档：生命神经网络技术文档2.0.md 附录A.3
+
+# 🔗 配置继承（分层配置架构）
+_base_: 
+  - ../common/base.yaml                     # 基础配置 系统级公共配置
+  - ../models/lstm.yaml                     # LSTM模型配置 循环神经网络架构参数
 
 # 🎯 实验基本信息
 experiment: ptb_lnn                         # 实验标识符 Penn Treebank语言模型实验
 output_dir: life_NN/experiments/ptb         # 输出目录 PTB任务的专用输出路径
 seed_list: [0]                              # 随机种子列表 确保语言模型实验的可重现性
+
+# 🔄 恢复训练配置
+resume_from: life_NN/experiments/ptb/checkpoints/best_model.pth  # 指定继续训练的检查点路径
+resume_policy: resume                       # 恢复策略 控制如何恢复训练状态
+                                            # 可选参数:
+                                            # - resume: 完全恢复训练状态(模型+优化器+调度器+epoch)
+                                            # - finetune: 仅加载模型权重进行微调(重置优化器和epoch)
+                                            # - weights_only: 仅加载模型权重(用于迁移学习)
+                                            # - auto: 自动检测是否存在检查点并决定恢复策略
+                                            # - disabled: 禁用恢复功能总是从头开始训练
 
 # 📊 数据集配置（PTB特有）
 dataset:
@@ -89,6 +105,131 @@ lnn:
       performance_degradation_threshold: 0.05  # 更敏感的性能监控（困惑度变化）
       max_consecutive_degradations: 3      # 更快的紧急响应
 
+# 🎯 准确率指导配置（语言模型特化）
+accuracy_guidance:
+  enabled: false                            # 启用准确率指导 语言模型通常使用困惑度而非准确率
+  mode: "disabled"                          # 准确率指导模式 语言模型建议禁用
+  perplexity_guidance:
+    enabled: false                          # 启用困惑度指导 基于困惑度的神经元重要性评估
+    target_perplexity: 100.0                # 目标困惑度 期望达到的困惑度水平
+    improvement_threshold: 0.05             # 改善阈值 困惑度改善的最小幅度
+
+# 🔧 深度-宽度平衡配置（语言模型特化）
+balanced_growth:
+  enabled: false                            # 启用平衡增长 语言模型通常不需要深度-宽度平衡
+  task_type: "sequence"                     # 任务类型 序列建模任务
+  max_total_neurons: 100000                 # 最大总神经元数 适合语言模型的规模
+  max_network_depth: 12                     # 最大网络深度 语言模型的深度限制
+  max_layer_width: 1024                     # 单层最大宽度 LSTM隐藏层的宽度限制
+  depth_growth_preference: 0.6              # 深度增长偏好 序列模型适中的深度偏好
+  width_growth_limit_ratio: 0.4             # 宽度增长限制 序列模型允许适度宽度扩展
+  
+  # 序列模型深度优先策略
+  depth_priority:
+    enabled: false                          # 禁用深度优先 语言模型更适合宽度扩展
+    threshold: 0.7                          # 深度优先阈值
+    min_gradient_health: 0.4                # 最小梯度健康度 LSTM梯度特性
+    min_feature_diversity: 0.4              # 最小特征多样性 序列特征要求
+    max_overfitting_tolerance: 0.2          # 最大过拟合容忍度 语言模型容忍度
+    
+  # 序列模型增长控制配置
+  growth_control:
+    cooldown_epochs: 8                      # 增长冷却期 语言模型较长冷却期
+    max_growth_per_epoch: 1                 # 每epoch最大增长次数 保守增长
+    conservative_threshold: 0.8             # 保守增长阈值 高阈值保证稳定性
+    
+  # 序列模型性能监控配置
+  performance_monitoring:
+    gradient_flow_weight: 0.5               # 梯度流权重 LSTM梯度流重要
+    feature_diversity_weight: 0.2           # 特征多样性权重 序列特征相对简单
+    memory_efficiency_weight: 0.3           # 记忆效率权重 LSTM记忆机制重要
+
+# 🧠 增强深度调整配置（语言模型特化）
+enhanced_depth_adjustment:
+  enabled: false                            # 启用增强深度调整 语言模型建议谨慎使用
+  
+  # 语言模型任务复杂度分析配置
+  task_complexity:
+    auto_analyze: true                      # 自动任务复杂度分析 分析PTB语料复杂度
+    data_analysis_ratio: 0.02               # 数据分析采样比例 序列数据采样率较低
+    complexity_factors:
+      data_complexity: 0.3                  # 数据复杂度权重 语言数据复杂度
+      label_complexity: 0.1                 # 标签复杂度权重 语言模型标签相对简单
+      learning_complexity: 0.4              # 学习复杂度权重 序列学习复杂度高
+      sequence_complexity: 0.2              # 序列复杂度权重 时序依赖复杂度
+    
+  # 序列模型健康评估权重配置
+  health_evaluation:
+    weights:
+      activity_score: 0.2                   # 神经元活跃度权重 序列模型活跃度稳定
+      info_flow_efficiency: 0.3             # 信息流效率权重 序列信息流重要
+      gradient_health: 0.3                  # 梯度健康权重 LSTM梯度消失问题
+      training_stability: 0.15              # 训练稳定性权重 语言模型稳定性重要
+      generalization_contribution: 0.05     # 泛化贡献权重 语言模型泛化评估困难
+    
+  # 序列模型渐进式调整策略配置
+  progressive_adjustment:
+    initial_phase: "conservative"           # 初始调整阶段 语言模型保守开始
+    phase_transition_threshold: 0.9        # 阶段转换阈值 高阈值确保稳定转换
+    stability_periods: 15                  # 稳定性观察周期 语言模型需要长观察期
+    
+  # 序列模型进化协调器配置
+  coordinator:
+    enable_auto_adaptation: false          # 禁用自动适应 语言模型建议固定策略
+    check_interval: 15                     # 智能检查间隔 语言模型检查频率
+    adaptation_sensitivity: 0.3            # 适应敏感度 低敏感度保证稳定性
+
+# 🚨 激进式进化策略配置（语言模型救援模式）
+aggressive_evolution:
+  enabled: false                           # 激进式进化开关 语言模型默认关闭
+  auto_activation: false                   # 自动激活机制 语言模型禁用自动激活
+  
+  # 语言模型自动激活条件（基于困惑度）
+  activation_conditions:
+    perplexity_threshold: 150.0            # 困惑度阈值 PTB困惑度过高触发救援
+    loss_threshold: 5.0                    # 损失阈值 适合语言模型的损失阈值
+    stagnation_epochs: 15                  # 停滞epoch数 语言模型停滞检测期长
+    gradient_norm_threshold: 0.001         # 梯度范数阈值 LSTM梯度消失检测
+  
+  # 语言模型救援模式配置
+  rescue_mode:
+    activation_thresholds:
+      perplexity_threshold: 200.0          # 救援模式困惑度阈值 极高困惑度触发
+      loss_threshold: 7.0                  # 救援模式损失阈值
+      gradient_norm_threshold: 0.0005      # 救援模式梯度范数阈值
+      stagnation_epochs: 20                # 救援模式停滞epoch阈值
+    rescue_parameters:
+      insertion_probability: 0.4           # 救援模式插入概率 保守插入
+      max_insertions_per_epoch: 1          # 救援模式每epoch最大插入数
+      compatibility_threshold: 0.7         # 救援模式兼容性阈值 高要求保证质量
+      cooldown_period: 30                  # 救援模式冷却期 长冷却期保证稳定
+      
+  # 语言模型三阶段进化策略
+  evolution_strategies:
+    conservative:
+      insertion_probability: 0.1           # 保守阶段插入概率 极保守策略
+      max_insertions_per_step: 1           # 保守阶段每步最大插入数
+      depth_bias: 0.6                      # 深度偏置 序列模型适中深度偏好
+      sequence_awareness: true             # 序列感知 考虑时序依赖性
+    balanced:
+      insertion_probability: 0.2           # 平衡阶段插入概率
+      max_insertions_per_step: 1           # 平衡阶段每步最大插入数
+      depth_bias: 0.6                      # 深度偏置
+      sequence_awareness: true             # 序列感知
+    aggressive:
+      insertion_probability: 0.3           # 激进阶段插入概率 相对保守
+      max_insertions_per_step: 2           # 激进阶段每步最大插入数
+      depth_bias: 0.5                      # 深度偏置
+      sequence_awareness: true             # 序列感知
+      
+  # 语言模型安全保护配置
+  safety_protection:
+    max_network_size: 10000000             # 最大网络参数数量 适合语言模型规模
+    min_network_size: 50000                # 最小网络参数数量 语言模型最小规模
+    max_depth: 10                          # 最大网络深度 语言模型深度限制
+    stability_check_interval: 10           # 稳定性检查间隔 频繁检查保证稳定
+    perplexity_monitoring: true            # 困惑度监控 语言模型特有监控
+
 # 📈 评估指标（语言模型特有）
 metrics:
   - ppl                                    # 困惑度 语言模型的主要评估指标，越低越好
@@ -104,7 +245,10 @@ metrics:
 fairness:
   align: [fixed_steps, fixed_time]         # 对齐方式 支持固定步数和固定时间对比
   fixed_steps: {epochs: 80}                # 固定步数对比 相同训练轮数
-  fixed_time: {minutes: 90}                # 固定时间对比 相同训练时长
+  fixed_time: 
+    enabled: true                          # 启用固定时间早停 ✅ 新增统一早停机制
+    minutes: 180                           # 固定时间对比 语言模型训练时长（3小时）
+    check_interval: 10                     # 时间检查间隔 每10个epoch检查一次时间
 
 # 📝 语言模型特殊考虑:
 # 1. 梯度裁剪: 可考虑添加 grad_clip_norm: 0.25

@@ -6,6 +6,16 @@ experiment: creditcard_fraud_lnn            # 实验标识符 信用卡欺诈检
 output_dir: life_NN/experiments/credit      # 输出目录 存储模型日志检查点的根路径
 seed_list: [0]                              # 随机种子列表 不平衡数据需要多次验证确保稳定性
 
+# 🔄 恢复训练配置
+resume_from: life_NN/experiments/credit/checkpoints/best_model.pth  # 指定继续训练的检查点路径
+resume_policy: resume                       # 恢复策略 控制如何恢复训练状态
+                                            # 可选参数:
+                                            # - resume: 完全恢复训练状态(模型+优化器+调度器+epoch)
+                                            # - finetune: 仅加载模型权重进行微调(重置优化器和epoch)
+                                            # - weights_only: 仅加载模型权重(用于迁移学习)
+                                            # - auto: 自动检测是否存在检查点并决定恢复策略
+                                            # - disabled: 禁用恢复功能总是从头开始训练
+
 # 📊 数据集配置（信用卡欺诈检测特有）
 dataset:
   name: CreditCardFraud                     # 数据集名称 信用卡欺诈检测数据集
@@ -115,6 +125,152 @@ lnn:
       performance_degradation_threshold: 0.15  # 性能退化阈值 适应不平衡数据的性能波动
       max_consecutive_degradations: 5      # 最大连续退化次数 标准的紧急响应
 
+# 🎯 准确率指导配置（不平衡分类特化）
+accuracy_guidance:
+  enabled: true                            # 启用准确率指导 不平衡数据可以考虑启用
+  mode: "disabled"                          # 准确率指导模式 可选: disabled/beginner/balanced/aggressive/conservative/custom
+  imbalanced_optimization:
+    enabled: true                          # 启用不平衡优化 专门针对不平衡数据的优化
+    focus_minority_class: true              # 关注少数类 重点优化少数类的预测能力
+    f1_guidance: true                       # F1指导 使用F1分数而非准确率指导
+    auc_guidance: true                     # AUC指导 使用AUC分数指导神经元重要性
+
+# 🔧 深度-宽度平衡配置（表格数据特化）
+balanced_growth:
+  enabled: true                            # 启用平衡增长 表格数据可以考虑启用
+  task_type: "tabular"                      # 任务类型 表格数据任务
+  max_total_neurons: 50000                  # 最大总神经元数 适合表格数据的规模
+  max_network_depth: 15                     # 最大网络深度 表格数据的深度限制
+  max_layer_width: 512                      # 单层最大宽度 MLP层的宽度限制
+  depth_growth_preference: 0.4              # 深度增长偏好 表格数据较低的深度偏好
+  width_growth_limit_ratio: 0.6             # 宽度增长限制 表格数据允许宽度扩展
+  
+  # 表格数据深度优先策略
+  depth_priority:
+    enabled: true                           # 启用深度优先 表格数据适度深度优先
+    threshold: 0.6                          # 深度优先阈值 适中阈值
+    min_gradient_health: 0.2                # 最小梯度健康度 MLP梯度健康度要求
+    min_feature_diversity: 0.6              # 最小特征多样性 表格数据特征多样性重要
+    max_overfitting_tolerance: 0.1          # 最大过拟合容忍度 表格数据容易过拟合
+    
+  # 表格数据增长控制配置
+  growth_control:
+    cooldown_epochs: 2                      # 增长冷却期 表格数据快速响应
+    max_growth_per_epoch: 3                 # 每epoch最大增长次数 允许频繁增长
+    conservative_threshold: 0.5             # 保守增长阈值 较低阈值允许灵活增长
+    
+  # 表格数据性能监控配置
+  performance_monitoring:
+    gradient_flow_weight: 0.3               # 梯度流权重 MLP梯度流相对简单
+    feature_diversity_weight: 0.5           # 特征多样性权重 表格数据特征多样性关键
+    memory_efficiency_weight: 0.2           # 记忆效率权重 表格数据内存需求较低
+    
+  # 不平衡数据特化配置
+  imbalanced_optimization:
+    enabled: true                           # 启用不平衡优化 专门针对欺诈检测
+    minority_class_weight: 2.0              # 少数类权重 欺诈类别权重加强
+    majority_class_penalty: 0.1             # 多数类惩罚 正常交易类别惩罚
+
+# 🧠 增强深度调整配置（不平衡分类特化）
+enhanced_depth_adjustment:
+  enabled: true                            # 启用增强深度调整 不平衡数据可以考虑启用
+  
+  # 不平衡数据任务复杂度分析配置
+  task_complexity:
+    auto_analyze: true                      # 自动任务复杂度分析 分析欺诈检测复杂度
+    data_analysis_ratio: 0.1               # 数据分析采样比例 表格数据采样率
+    complexity_factors:
+      data_complexity: 0.3                  # 数据复杂度权重 表格数据特征复杂度
+      label_complexity: 0.4                 # 标签复杂度权重 不平衡标签复杂度高
+      learning_complexity: 0.2              # 学习复杂度权重 表格数据学习相对简单
+      class_imbalance_complexity: 0.1       # 类别不平衡复杂度 欺诈检测特有复杂度
+    
+  # 不平衡分类健康评估权重配置
+  health_evaluation:
+    weights:
+      activity_score: 0.25                  # 神经元活跃度权重 表格数据活跃度重要
+      info_flow_efficiency: 0.2             # 信息流效率权重
+      gradient_health: 0.2                  # 梯度健康权重 MLP梯度相对稳定
+      training_stability: 0.15              # 训练稳定性权重
+      generalization_contribution: 0.2      # 泛化贡献权重 不平衡数据泛化重要
+    
+  # 不平衡分类渐进式调整策略配置
+  progressive_adjustment:
+    initial_phase: "balanced"               # 初始调整阶段 不平衡数据平衡开始
+    phase_transition_threshold: 0.7        # 阶段转换阈值 适中阈值允许灵活转换
+    stability_periods: 5                   # 稳定性观察周期 表格数据观察期较短
+    
+  # 不平衡分类进化协调器配置
+  coordinator:
+    enable_auto_adaptation: true           # 启用自动适应 不平衡数据自动调整有帮助
+    check_interval: 5                      # 智能检查间隔 表格数据快速检查
+    adaptation_sensitivity: 0.7            # 适应敏感度 高敏感度快速响应不平衡
+    imbalanced_aware: true                 # 不平衡感知 考虑类别不平衡因素
+
+# 🚨 激进式进化策略配置（不平衡分类救援模式）
+aggressive_evolution:
+  enabled: true                           # 激进式进化开关 不平衡数据可以考虑启用
+  auto_activation: true                    # 自动激活机制 根据F1分数自动启用
+  
+  # 不平衡分类自动激活条件（基于分类指标）
+  activation_conditions:
+    f1_threshold: 0.4                      # F1分数阈值 欺诈检测F1过低触发救援
+    precision_threshold: 0.3               # 精确率阈值 欺诈检测精确率阈值
+    recall_threshold: 0.3                  # 召回率阈值 欺诈检测召回率阈值
+    auc_threshold: 0.6                     # AUC阈值 二分类AUC过低触发救援
+    loss_threshold: 2.0                    # 损失阈值 适合二分类的损失阈值
+    stagnation_epochs: 5                   # 停滞epoch数 表格数据停滞检测期短
+    gradient_norm_threshold: 0.01          # 梯度范数阈值 MLP梯度消失检测
+  
+  # 不平衡分类救援模式配置
+  rescue_mode:
+    activation_thresholds:
+      f1_threshold: 0.2                    # 救援模式F1阈值 极低F1触发救援
+      precision_threshold: 0.15            # 救援模式精确率阈值
+      recall_threshold: 0.15               # 救援模式召回率阈值
+      auc_threshold: 0.5                   # 救援模式AUC阈值
+      loss_threshold: 3.0                  # 救援模式损失阈值
+      stagnation_epochs: 8                 # 救援模式停滞epoch阈值
+    rescue_parameters:
+      insertion_probability: 0.7           # 救援模式插入概率 激进插入应对不平衡
+      max_insertions_per_epoch: 4          # 救援模式每epoch最大插入数
+      compatibility_threshold: 0.4         # 救援模式兼容性阈值 降低要求快速救援
+      cooldown_period: 10                  # 救援模式冷却期 短冷却期快速响应
+      minority_class_focus: true           # 少数类关注 救援模式重点关注欺诈类
+      
+  # 不平衡分类三阶段进化策略
+  evolution_strategies:
+    conservative:
+      insertion_probability: 0.3           # 保守阶段插入概率 表格数据相对激进
+      max_insertions_per_step: 2           # 保守阶段每步最大插入数
+      depth_bias: 0.4                      # 深度偏置 表格数据深度偏好较低
+      imbalanced_focus: true               # 不平衡关注 考虑类别不平衡
+    balanced:
+      insertion_probability: 0.5           # 平衡阶段插入概率
+      max_insertions_per_step: 3           # 平衡阶段每步最大插入数
+      depth_bias: 0.4                      # 深度偏置
+      imbalanced_focus: true               # 不平衡关注
+    aggressive:
+      insertion_probability: 0.7           # 激进阶段插入概率 高概率应对不平衡
+      max_insertions_per_step: 4           # 激进阶段每步最大插入数
+      depth_bias: 0.3                      # 深度偏置 表格数据宽度优先
+      imbalanced_focus: true               # 不平衡关注
+      
+  # 不平衡分类安全保护配置
+  safety_protection:
+    max_network_size: 5000000              # 最大网络参数数量 适合表格数据规模
+    min_network_size: 5000                 # 最小网络参数数量 表格数据最小规模
+    max_depth: 12                          # 最大网络深度 表格数据深度限制
+    stability_check_interval: 3            # 稳定性检查间隔 频繁检查保证稳定
+    imbalanced_monitoring: true            # 不平衡监控 专门监控类别不平衡指标
+    
+  # 不平衡救援特化配置
+  imbalanced_rescue:
+    enabled: true                          # 启用不平衡救援 专门的不平衡数据救援策略
+    minority_class_focus: true             # 少数类关注 救援模式重点关注少数类性能
+    adaptive_thresholds: true              # 自适应阈值 根据数据分布调整阈值
+    class_aware_insertion: true            # 类别感知插入 插入时考虑类别分布
+
 # 📈 评估指标（不平衡二分类特有）
 metrics:
   - accuracy                               # 准确率 整体预测正确率
@@ -137,7 +293,7 @@ loss:
   
   # Focal Loss配置（可选）
   focal_loss:
-    enabled: false                         # 启用Focal Loss 进一步处理类别不平衡
+    enabled: true                         # 启用Focal Loss 进一步处理类别不平衡
     alpha: 0.25                            # Alpha参数 调节正负样本权重
     gamma: 2.0                             # Gamma参数 调节难易样本权重
 

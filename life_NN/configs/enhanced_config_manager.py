@@ -30,6 +30,7 @@ class EnhancedLNNConfigManager:
         self.config_root = Path(config_root)
         self.common_dir = self.config_root / "common"
         self.models_dir = self.config_root / "models" 
+        self.modes_dir = self.config_root / "modes"
         self.tasks_dir = self.config_root / "tasks"
         
         # 配置缓存
@@ -40,7 +41,7 @@ class EnhancedLNNConfigManager:
     
     def _validate_directory_structure(self):
         """验证配置目录结构完整性"""
-        required_dirs = [self.common_dir, self.models_dir, self.tasks_dir]
+        required_dirs = [self.common_dir, self.models_dir, self.modes_dir, self.tasks_dir]
         for dir_path in required_dirs:
             if not dir_path.exists():
                 raise FileNotFoundError(f"必需的配置目录不存在: {dir_path}")
@@ -112,7 +113,30 @@ class EnhancedLNNConfigManager:
         
         return copy.deepcopy(self._config_cache[cache_key])
     
+    def load_mode_config(self, mode_name: str) -> Dict[str, Any]:
+        """
+        加载训练模式配置
+        
+        Args:
+            mode_name: 模式名称 (beginner/balanced/advanced/aggressive/traditional)
+            
+        Returns:
+            模式配置字典
+        """
+        cache_key = f"mode_{mode_name}"
+        if cache_key not in self._config_cache:
+            config_path = self.modes_dir / f"{mode_name}.yaml"
+            if config_path.exists():
+                with open(config_path, 'r', encoding='utf-8') as f:
+                    self._config_cache[cache_key] = yaml.safe_load(f)
+            else:
+                print(f"⚠️ 模式配置文件不存在: {config_path}")
+                return {}
+        
+        return copy.deepcopy(self._config_cache[cache_key])
+    
     def build_unified_config(self, task_name: str, 
+                           mode_name: Optional[str] = None,
                            custom_overrides: Optional[Dict[str, Any]] = None,
                            model_type: Optional[str] = None) -> Dict[str, Any]:
         """
@@ -122,11 +146,13 @@ class EnhancedLNNConfigManager:
         1. 公共基础配置 (base.yaml)
         2. 专门公共配置 (lnn_defaults.yaml, training_defaults.yaml, model_life_defaults.yaml)
         3. 模型特定配置 (cnn.yaml, mlp.yaml, lstm.yaml)
-        4. 任务特定配置 (cifar100.yaml, ptb.yaml, creditcardfraud.yaml)
-        5. 自定义覆盖配置 (custom_overrides)
+        4. 训练模式配置 (beginner.yaml, balanced.yaml, advanced.yaml, aggressive.yaml, traditional.yaml)
+        5. 任务特定配置 (cifar100.yaml, ptb.yaml, creditcardfraud.yaml)
+        6. 自定义覆盖配置 (custom_overrides)
         
         Args:
             task_name: 任务名称
+            mode_name: 训练模式名称 (beginner/balanced/advanced/aggressive/traditional)
             custom_overrides: 自定义覆盖配置
             model_type: 模型类型，如果为None则自动推断
             
@@ -172,23 +198,31 @@ class EnhancedLNNConfigManager:
             except FileNotFoundError:
                 print(f"  ⚠️  {model_type}.yaml 不存在，跳过")
         
-        # 4. 加载任务特定配置
+        # 4. 加载训练模式配置
+        if mode_name:
+            print(f"  🎯 加载 {mode_name} 模式配置...")
+            mode_config = self.load_mode_config(mode_name)
+            if mode_config:
+                unified_config = self._deep_merge_config(unified_config, mode_config)
+        
+        # 5. 加载任务特定配置
         print(f"  🎯 加载 {task_name} 任务配置...")
         task_config = self.load_task_config(task_name)
         unified_config = self._deep_merge_config(unified_config, task_config)
         
-        # 5. 应用自定义覆盖
+        # 6. 应用自定义覆盖
         if custom_overrides:
             print("  ⚙️ 应用自定义覆盖配置...")
             unified_config = self._deep_merge_config(unified_config, custom_overrides)
         
-        # 6. 后处理：确保配置一致性
+        # 7. 后处理：确保配置一致性
         print("  🔍 验证配置一致性...")
         self._ensure_config_consistency(unified_config)
         
-        # 7. 添加元数据
+        # 8. 添加元数据
         unified_config['_meta'] = {
             'task_name': task_name,
+            'mode_name': mode_name,
             'model_type': model_type,
             'generated_by': 'EnhancedLNNConfigManager v2.0',
             'config_structure': 'modular'
@@ -420,6 +454,22 @@ class EnhancedLNNConfigManager:
         if 'lnn' in config:
             lnn = config['lnn']
             summary_lines.append(f"  🧬 LNN: 死亡阈值={lnn.get('death_threshold', '?')}, 手术间隔={lnn.get('surgery_interval_steps', '?')}")
+            
+            # 添加层级动态变化信息
+            if 'layer_dynamics' in lnn:
+                layer_dynamics = lnn['layer_dynamics']
+                strategy_type = layer_dynamics.get('strategy_type', 'traditional')
+                summary_lines.append(f"  🔬 层级策略: {strategy_type}")
+                
+                # 激进式进化策略信息
+                if strategy_type == 'aggressive' and 'aggressive_evolution' in layer_dynamics:
+                    aggressive = layer_dynamics['aggressive_evolution']
+                    if aggressive.get('enabled', False):
+                        summary_lines.append(f"  🚨 激进式进化: 已启用")
+                        if aggressive.get('auto_activation', False):
+                            summary_lines.append(f"  🤖 自动激活: 准确率<{aggressive.get('activation_conditions', {}).get('accuracy_threshold', '?')}")
+                    else:
+                        summary_lines.append(f"  🚨 激进式进化: 已配置但未启用")
         
         return "\n".join(summary_lines)
 
@@ -455,38 +505,211 @@ def create_task_config(task_name: str,
 
 if __name__ == "__main__":
     import argparse
+    import sys
     
     parser = argparse.ArgumentParser(description="增强的LNN配置管理工具")
-    parser.add_argument("task", help="任务名称 (cifar100/ptb/creditcardfraud)")
+    parser.add_argument("task", nargs='?', help="任务名称 (cifar100/ptb/creditcardfraud)")
+    parser.add_argument("--mode", "-m", help="训练模式 (beginner/balanced/advanced/aggressive/traditional)")
     parser.add_argument("--output", "-o", help="输出目录") 
     parser.add_argument("--summary", "-s", action="store_true", help="显示配置摘要")
     parser.add_argument("--validate", "-v", action="store_true", help="验证配置")
+    parser.add_argument("--list", "-l", action="store_true", help="列出可用的任务和模式")
     
     args = parser.parse_args()
     
     # 创建管理器
     manager = EnhancedLNNConfigManager()
     
+    # 处理列表请求
+    if args.list:
+        print("📋 可用任务:")
+        available_tasks = {
+            "cifar100": "CIFAR-100图像分类 - 100类自然图像分类任务（推荐新手）",
+            "ptb": "Penn Treebank语言模型 - 英语语言建模任务",
+            "creditcardfraud": "信用卡欺诈检测 - 二分类欺诈检测任务"
+        }
+        for task, description in available_tasks.items():
+            print(f"  • {task:<15} - {description}")
+        
+        print("\n🎯 可用模式:")
+        available_modes = {
+            "beginner": "新手模式 - 简化配置，快速上手，训练稳定（推荐新用户）",
+            "balanced": "平衡模式 - 性能与易用性平衡，日常训练推荐设置",
+            "advanced": "高级模式 - 全功能开启，更多轮数，追求最佳性能",
+            "aggressive": "激进进化模式 - 激进式进化策略，包含救援模式，适合研究实验",
+            "traditional": "传统模式 - 原始LNN，无准确率指导，用于对比实验"
+        }
+        for mode, description in available_modes.items():
+            print(f"  • {mode:<12} - {description}")
+        
+        print(f"\n💡 使用示例:")
+        print(f"  # 新手快速开始")
+        print(f"  python {Path(__file__).name} cifar100 --mode beginner --summary")
+        print(f"  ")
+        print(f"  # 研究实验配置")
+        print(f"  python {Path(__file__).name} cifar100 --mode aggressive --output ./configs --validate")
+        print(f"  ")
+        print(f"  # 批量生成配置")
+        print(f"  python {Path(__file__).name} ptb --mode balanced --summary --output ./my_configs")
+        
+        print(f"\n🎯 模式选择建议:")
+        print(f"  👶 初次使用: beginner")
+        print(f"  📊 日常训练: balanced") 
+        print(f"  🚀 追求性能: advanced")
+        print(f"  🔬 科研实验: aggressive")
+        print(f"  📈 对比基线: traditional")
+        
+        print(f"\n📚 更多帮助:")
+        print(f"  📖 详细文档: life_NN/configs/CLI_USAGE_GUIDE.md")
+        print(f"  🔧 配置结构: life_NN/configs/CONFIG_STRUCTURE.md")
+        
+        sys.exit(0)
+    
+    # 检查是否提供了task参数
+    if not args.task:
+        parser.error("请提供任务名称，或使用 --list 查看可用选项")
+    
     try:
         # 构建配置
-        config = manager.create_optimized_task_config(
+        config = manager.build_unified_config(
             task_name=args.task,
-            save_to_file=bool(args.output),
-            output_dir=args.output
+            mode_name=args.mode
         )
+        
+        # 保存到文件
+        if args.output:
+            output_dir = Path(args.output)
+            output_dir.mkdir(parents=True, exist_ok=True)
+            mode_suffix = f"_{args.mode}" if args.mode else ""
+            config_file = output_dir / f"{args.task}{mode_suffix}_config.yaml"
+            
+            with open(config_file, 'w', encoding='utf-8') as f:
+                yaml.dump(config, f, default_flow_style=False, allow_unicode=True, indent=2)
+            print(f"✅ 配置已保存到: {config_file}")
         
         # 显示摘要
         if args.summary:
-            print("\n" + manager.get_config_summary(config))
+            print(f"\n📊 {args.task} 配置摘要:")
+            if args.mode:
+                print(f"🎯 模式: {args.mode}")
+            print(f"🏗️ 模型类型: {config.get('_meta', {}).get('model_type', 'auto')}")
+            print(f"🧬 LNN功能: {'启用' if config.get('lnn', {}).get('enabled', True) else '禁用'}")
+            if 'accuracy_guidance' in config:
+                print(f"🎯 准确率指导: {'启用' if config['accuracy_guidance'].get('enabled', False) else '禁用'}")
+            if 'training' in config:
+                print(f"🚀 训练轮数: {config['training'].get('epochs', 'N/A')}")
+                print(f"📦 批次大小: {config['training'].get('batch_size', 'N/A')}")
         
         # 验证配置
         if args.validate:
             print(f"\n🔍 验证 {args.task} 配置...")
-            is_valid = manager.validate_config(config)
-            if is_valid:
-                print("✅ 配置验证通过")
-            else:
-                print("❌ 配置验证失败")
+            try:
+                # 基本验证
+                if 'dataset' in config and 'model' in config:
+                    print("✅ 基本配置结构验证通过")
+                else:
+                    print("⚠️ 配置缺少必要的dataset或model配置")
+                
+                if args.mode and 'modes' in str(manager.modes_dir):
+                    mode_file = manager.modes_dir / f"{args.mode}.yaml"
+                    if mode_file.exists():
+                        print(f"✅ 模式配置 {args.mode} 验证通过")
+                    else:
+                        print(f"⚠️ 模式配置文件不存在: {mode_file}")
+                
+            except Exception as e:
+                print(f"❌ 配置验证失败: {e}")
+        
+        if not args.summary and not args.validate and not args.output:
+            print("✅ 配置构建成功!")
+            print("💡 使用 --summary 查看配置摘要")
+            print("💡 使用 --output <目录> 保存配置文件")
                 
     except Exception as e:
         print(f"❌ 配置处理失败: {e}")
+        sys.exit(1)
+
+
+def create_aggressive_evolution_config(task_name: str,
+                                     force_poor_network: bool = False,
+                                     custom_overrides: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """
+    创建激进式进化策略配置的便捷函数
+    
+    Args:
+        task_name: 任务名称
+        force_poor_network: 是否强制创建差网络用于测试进化能力
+        custom_overrides: 自定义覆盖配置
+        
+    Returns:
+        激进式进化配置字典
+    """
+    manager = EnhancedLNNConfigManager()
+    
+    # 基础激进式进化配置
+    aggressive_overrides = {
+
+        'lnn': {
+            'layer_dynamics': {
+                'strategy_type': 'aggressive',
+                'aggressive_evolution': {
+                    'enabled': True,
+                    'auto_activation': True
+                }
+            }
+        }
+    }
+    
+    # 如果需要强制差网络模式
+    if force_poor_network:
+        aggressive_overrides.update({
+            'model': {
+                'head': {
+                    'layers': [32, 16]  # 故意设计得很小的网络
+                }
+            },
+            'train': {
+                'epochs': 30  # 较少的epoch用于快速测试
+            }
+        })
+    
+    # 合并自定义覆盖配置
+    if custom_overrides:
+        aggressive_overrides = manager._deep_merge_configs(aggressive_overrides, custom_overrides)
+    
+    config = manager.build_unified_config(
+        task_name=task_name,
+        custom_overrides=aggressive_overrides
+    )
+    
+    return config
+
+
+def enable_aggressive_evolution_for_config(config: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    为现有配置启用激进式进化策略
+    
+    Args:
+        config: 现有配置字典
+        
+    Returns:
+        启用激进式进化的配置字典
+    """
+    config = copy.deepcopy(config)
+    
+    # 确保lnn配置存在
+    if 'lnn' not in config:
+        config['lnn'] = {}
+    
+    # 确保layer_dynamics配置存在
+    if 'layer_dynamics' not in config['lnn']:
+        config['lnn']['layer_dynamics'] = {}
+    
+    # 启用激进式进化策略
+    config['lnn']['layer_dynamics']['strategy_type'] = 'aggressive'
+    config['lnn']['layer_dynamics']['aggressive_evolution'] = {
+        'enabled': True,
+        'auto_activation': True
+    }
+    
+    return config

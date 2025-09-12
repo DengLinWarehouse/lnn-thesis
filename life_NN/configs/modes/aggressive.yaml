@@ -1,0 +1,94 @@
+# 激进进化模式配置
+# 激进式进化策略，包含救援模式
+
+# 🎯 训练参数（激进设置）
+training:
+  epochs: 100                       # 标准轮数，依赖进化优化
+  batch_size: 128                   # 标准批次大小
+  log_interval: 50                  # 详细日志
+  val_interval: 400                 # 适中验证间隔
+  checkpoint_interval_epochs: 2     # 标准检查点
+
+# ⚙️ 优化器配置（激进设置）
+optimizer:
+  type: AdamW
+  lr: 0.001                         # 标准学习率，依赖进化调整
+  weight_decay: 1e-4
+  betas: [0.9, 0.999]
+
+# 🧬 LNN核心配置（激进进化）
+lnn:
+  life_decay: 1e-4
+  death_threshold: 2.0
+  surgery_interval: 1500
+  kill_fraction_max: 0.01
+
+# 🚨 激进式进化配置
+aggressive_evolution:
+  enabled: true
+  
+  # 救援模式触发条件
+  rescue_triggers:
+    low_accuracy_threshold: 0.35    # 准确率低于35%触发
+    high_loss_threshold: 3.5        # 损失高于3.5触发
+    gradient_vanishing_threshold: 1e-6  # 梯度消失阈值
+    poor_health_threshold: 0.3      # 网络健康度阈值
+    
+  # 任务复杂度分析
+  task_complexity:
+    enable_analysis: true
+    complexity_factors:
+      data_complexity: 0.4
+      label_complexity: 0.3
+      learning_complexity: 0.3
+      
+  # 进化策略配置
+  evolution_strategies:
+    conservative:
+      insertion_probability: 0.1
+      max_insertions_per_step: 1
+      depth_bias: 0.7
+    balanced:
+      insertion_probability: 0.2
+      max_insertions_per_step: 2
+      depth_bias: 0.6
+    aggressive:
+      insertion_probability: 0.4
+      max_insertions_per_step: 3
+      depth_bias: 0.5
+      
+  # 插入模板配置
+  insertion_templates:
+    linear_small: {type: "linear", size: 64}
+    linear_medium: {type: "linear", size: 128}
+    linear_large: {type: "linear", size: 256}
+    conv_small: {type: "conv", filters: 32, kernel_size: 3}
+    conv_medium: {type: "conv", filters: 64, kernel_size: 3}
+    
+  # 安全保护配置
+  safety_protection:
+    max_network_size: 10000000      # 最大网络参数数量
+    min_network_size: 1000          # 最小网络参数数量
+    max_depth: 20                   # 最大网络深度
+    stability_check_interval: 5     # 稳定性检查间隔
+
+# 🎯 准确率指导配置（配合激进进化）
+accuracy_guidance:
+  enabled: true
+  weights:
+    accuracy_weight: 0.5            # 平衡权重，配合进化
+    gradient_weight: 0.5
+  sensitivity_analysis:
+    enabled: true
+    analysis_interval: 300          # 适中分析频率
+    max_samples: 150
+    enable_batch_analysis: true
+    enable_smart_sampling: true
+  adaptive_weights:
+    enabled: true
+    min_accuracy_weight: 0.3
+    max_accuracy_weight: 0.7
+  training_integration:
+    guidance_interval: 50
+    full_analysis_interval: 1000
+    enable_adaptive_guidance: true

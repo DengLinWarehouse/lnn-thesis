@@ -6,6 +6,16 @@ experiment: cifar100_lnn                    # 实验标识符 区分不同的实
 output_dir: life_NN/experiments/cifar100    # 输出目录 存储模型日志检查点的根路径
 seed_list: [0]                              # 随机种子列表 确保实验可重现性的多次运行
 
+# 🔄 恢复训练配置
+resume_from: life_NN/experiments/cifar100/checkpoints/best_model.pth  # 指定继续训练的检查点路径
+resume_policy: resume                       # 恢复策略 控制如何恢复训练状态
+                                            # 可选参数:
+                                            # - resume: 完全恢复训练状态(模型+优化器+调度器+epoch)
+                                            # - finetune: 仅加载模型权重进行微调(重置优化器和epoch)
+                                            # - weights_only: 仅加载模型权重(用于迁移学习)
+                                            # - auto: 自动检测是否存在检查点并决定恢复策略
+                                            # - disabled: 禁用恢复功能总是从头开始训练
+
 # 📊 数据集配置（CIFAR-100特有）
 dataset:
   name: CIFAR100                            # 数据集名称 与代码中的数据加载器匹配
@@ -24,7 +34,21 @@ dataset:
 
 # 🏗️ 模型配置（CIFAR-100特有设置）
 model:
-  backbone: life_cnn                        # 主干网络类型 支持动态剪枝的生命卷积CNN,参数可选:cnn_small,life_cnn
+  backbone: optimized_life_cnn               # 主干网络类型 ✅ 优化的生命卷积网络架构
+  
+  # ✅ 优化的生命卷积网络参数
+  optimized_life_cnn_config:
+    enable_feature_fusion: true              # 启用特征融合 多尺度特征融合提升性能
+    enable_residual: true                    # 启用残差连接 解决深层网络训练问题
+    dropout_rate: 0.1                        # Dropout比例 防止过拟合
+    
+    # ✅ 优化的生命机制参数（针对卷积层调优）
+    life_config:
+      life_init: 3.0                         # 初始生命值 ✅ 提高初始生命值，增强稳定性
+      death_threshold: 0.08                  # 死亡阈值 ✅ 降低死亡阈值，更保守的剪枝
+      life_decay: 0.0008                     # 生命衰减率 ✅ 更慢的衰减速度
+      ema_alpha: 0.95                        # EMA平滑系数 ✅ 更强的平滑，减少噪声
+      kill_fraction_max: 0.12                # 最大剪枝比例 ✅ 适度的剪枝比例
   
   head:                                     # 分类头配置 针对CIFAR-100的100类分类
     type: LifeMLP                           # 分类头类型 生命多层感知机
@@ -33,12 +57,17 @@ model:
 
 # 🚀 训练配置（覆盖公共默认值的CIFAR-100特定设置）
 train:
+  run_mode: train_from_scratch             # 训练模式 从头开始训练,可选参数:train_from_scratch从头训练/resume_training恢复训练/evaluate_only仅评估
   epochs: 150                               # 训练轮数 CIFAR-100推荐的训练轮数
   batch_size: 256                          # 批次大小 适合CIFAR-100的批次设置
   
   optimizer:                               # 优化器配置 CIFAR-100优化的参数
     lr: 5.0e-4                             # 学习率 适合CIFAR-100的学习率
     weight_decay: 1.0e-4                   # 权重衰减 CIFAR-100推荐的正则化系数
+  
+  # 检查点和日志配置（与信用卡欺诈检测任务对齐）
+  checkpoint_interval_epochs: 10           # 检查点保存间隔 图像任务的保存频率
+  log_interval_steps: 50                   # 日志记录间隔 训练步骤的监控频率
   
   # 恢复训练配置
   resume_from: life_NN/experiments/cifar100/checkpoints/best_model.pth  # 恢复训练路径
@@ -52,12 +81,24 @@ lnn:
   # CIFAR-100优化的再生配置
   regrow:
     per_layer_fraction: 0.04               # 每层再生比例 图像任务较高的再生比例
+    max_fraction: 0.12                     # 最大再生比例 ✅ 新增：防止极端再生
+    min_fraction: 0.01                     # 最小再生比例 ✅ 新增：保证最小再生
     strategy: targeted                     # 再生策略类型 targeted目标化再生/random随机再生
     input_bias_gamma: 1.5                  # 输入偏置伽马参数 新神经元输入连接初始化参数
     init_scale: 1.0                        # 权重初始化缩放因子 新神经元权重初始化规模
     birth_life: 3.0                       # 新生神经元初始寿命 适中的保护期
   
-  neuron_report_interval: 1000             # 神经元报告间隔 神经元活动统计的输出频率
+  # ✅ 新增：增强再生管理配置
+  enhanced_regeneration:
+    enabled: true                          # 启用增强再生管理 集成自适应控制和内存安全
+    adaptive_control: true                 # 启用自适应控制 根据训练稳定性动态调整再生比例
+    memory_safety: true                    # 启用内存安全检查 防止OOM错误
+    stability_monitoring: true             # 启用稳定性监控 实时评估训练稳定性
+    memory_threshold_gb: 10.0              # 内存使用阈值 GPU内存使用上限(GB)
+    safety_margin: 0.15                    # 安全边际 内存使用的安全缓冲区比例
+    report_interval: 50                    # 报告间隔 每多少步输出一次增强再生报告
+  
+  neuron_report_interval: 1000             # 神经元报告间隔 神经元活动统计的输出频率（与信用卡欺诈检测任务对齐）
   
   # 层级动态变化配置（图像分类优化）
   layer_dynamics:
@@ -77,7 +118,131 @@ lnn:
       max_new_layers_per_epoch: 1          # 每轮最大新增层数
 
 # 🎯 准确率指导配置（可选高级功能）
-accuracy_guidance_mode: "disabled"         # 准确率指导模式 可选: disabled/beginner/balanced/aggressive/conservative/custom
+accuracy_guidance:
+  enabled: true                            # 启用准确率指导 是否启用基于准确率敏感性的神经元重要性评估
+  mode: "disabled"                          # 准确率指导模式 可选: disabled/beginner/balanced/aggressive/conservative/custom
+  sensitivity_analysis:
+    enabled: true                          # 启用敏感性分析 是否进行准确率敏感性分析
+    sample_ratio: 0.1                       # 采样比例 用于敏感性分析的数据采样率
+    parallel_analysis: true                 # 并行分析 是否使用并行计算加速敏感性分析
+    batch_size: 32                          # 分析批次大小 敏感性分析的批次大小
+  multi_objective:
+    enabled: true                          # 启用多目标优化 是否同时优化准确率效率泛化性
+    weights:
+      accuracy: 0.6                         # 准确率权重 在多目标优化中的重要性
+      efficiency: 0.2                       # 效率权重 参数和计算效率的重要性
+      generalization: 0.2                   # 泛化性权重 模型泛化能力的重要性
+
+# 🚀 深度-宽度平衡配置（CIFAR-100特化）
+balanced_growth:
+  enabled: true                            # 启用平衡增长 图像任务可考虑启用深度-宽度协调
+  task_type: "classification"               # 任务类型 图像分类任务
+  max_total_neurons: 200000                 # 最大总神经元数 适合CIFAR-100的规模
+  max_network_depth: 30                     # 最大网络深度 图像任务的深度限制
+  max_layer_width: 1024                     # 单层最大宽度 适合图像特征的宽度上限
+  depth_growth_preference: 0.7              # 深度增长偏好 图像任务推荐深度优先
+  width_growth_limit_ratio: 0.3             # 宽度增长限制 控制宽度无限扩展
+  
+  # 深度优先策略配置
+  depth_priority:
+    enabled: true                           # 启用深度优先 图像任务推荐启用
+    threshold: 0.8                          # 深度优先阈值
+    min_gradient_health: 0.3                # 最小梯度健康度 确保深层训练有效
+    min_feature_diversity: 0.5              # 最小特征多样性 保证特征提取质量
+    max_overfitting_tolerance: 0.15         # 最大过拟合容忍度
+    
+  # 增长控制配置
+  growth_control:
+    cooldown_epochs: 3                      # 增长冷却期 图像任务较短冷却期
+    max_growth_per_epoch: 2                 # 每epoch最大增长次数
+    conservative_threshold: 0.6             # 保守增长阈值
+    
+  # 性能监控配置
+  performance_monitoring:
+    gradient_flow_weight: 0.4               # 梯度流权重
+    feature_diversity_weight: 0.4           # 特征多样性权重 图像任务重要
+    memory_efficiency_weight: 0.2           # 记忆效率权重
+
+# 🧠 增强深度调整配置（智能自适应）
+enhanced_depth_adjustment:
+  enabled: true                            # 启用增强深度调整 高级用户可启用
+  
+  # 任务复杂度分析配置
+  task_complexity:
+    auto_analyze: true                      # 自动任务复杂度分析 自动分析CIFAR-100复杂度
+    data_analysis_ratio: 0.05               # 数据分析采样比例 图像数据采样率
+    complexity_factors:
+      data_complexity: 0.4                  # 数据复杂度权重 图像数据复杂度评估
+      label_complexity: 0.3                 # 标签复杂度权重 100类分类复杂度
+      learning_complexity: 0.3              # 学习复杂度权重 学习难度评估
+    
+  # 健康评估权重配置
+  health_evaluation:
+    weights:
+      activity_score: 0.3                   # 神经元活跃度权重 图像任务神经元活跃度重要
+      info_flow_efficiency: 0.25            # 信息流效率权重
+      gradient_health: 0.25                 # 梯度健康权重 确保深层网络训练
+      training_stability: 0.1               # 训练稳定性权重
+      generalization_contribution: 0.1      # 泛化贡献权重
+    
+  # 渐进式调整策略配置
+  progressive_adjustment:
+    initial_phase: "conservative"           # 初始调整阶段 图像任务保守开始
+    phase_transition_threshold: 0.8        # 阶段转换阈值 性能改善达到80%转换
+    stability_periods: 8                   # 稳定性观察周期 图像任务观察期
+    
+  # 进化协调器配置
+  coordinator:
+    enable_auto_adaptation: true           # 启用自动适应 智能调整策略
+    check_interval: 8                      # 智能检查间隔 图像任务检查频率
+    adaptation_sensitivity: 0.6            # 适应敏感度 图像任务敏感度
+
+# 🚨 激进式进化策略配置（救援模式）
+aggressive_evolution:
+  enabled: true                           # 激进式进化开关 默认关闭，网络表现差时可启用
+  auto_activation: true                    # 自动激活机制 根据CIFAR-100表现自动启用
+  
+  # 自动激活条件（CIFAR-100特化）
+  activation_conditions:
+    accuracy_threshold: 0.25               # 准确率阈值 CIFAR-100低于25%触发救援
+    loss_threshold: 3.0                    # 损失阈值 适合图像分类的损失阈值
+    stagnation_epochs: 8                   # 停滞epoch数 图像任务停滞检测
+    gradient_norm_threshold: 0.01          # 梯度范数阈值 梯度消失检测
+  
+  # 救援模式配置
+  rescue_mode:
+    activation_thresholds:
+      accuracy_threshold: 0.2              # 救援模式准确率阈值 极低准确率触发
+      loss_threshold: 4.0                  # 救援模式损失阈值
+      gradient_norm_threshold: 0.005       # 救援模式梯度范数阈值
+      stagnation_epochs: 12                # 救援模式停滞epoch阈值
+    rescue_parameters:
+      insertion_probability: 0.8           # 救援模式插入概率 激进插入
+      max_insertions_per_epoch: 3          # 救援模式每epoch最大插入数
+      compatibility_threshold: 0.3         # 救援模式兼容性阈值 降低要求
+      cooldown_period: 15                  # 救援模式冷却期
+      
+  # 三阶段进化策略（CIFAR-100优化）
+  evolution_strategies:
+    conservative:
+      insertion_probability: 0.25          # 保守阶段插入概率 图像任务保守策略
+      max_insertions_per_step: 1           # 保守阶段每步最大插入数
+      depth_bias: 0.8                      # 深度偏置 图像任务深度优先
+    balanced:
+      insertion_probability: 0.4           # 平衡阶段插入概率
+      max_insertions_per_step: 2           # 平衡阶段每步最大插入数
+      depth_bias: 0.7                      # 深度偏置
+    aggressive:
+      insertion_probability: 0.6           # 激进阶段插入概率
+      max_insertions_per_step: 3           # 激进阶段每步最大插入数
+      depth_bias: 0.6                      # 深度偏置
+      
+  # 安全保护配置
+  safety_protection:
+    max_network_size: 20000000             # 最大网络参数数量 适合CIFAR-100规模
+    min_network_size: 10000                # 最小网络参数数量
+    max_depth: 25                          # 最大网络深度 图像任务深度限制
+    stability_check_interval: 5            # 稳定性检查间隔
 
 # 📈 评估指标（CIFAR-100特有）
 metrics:
