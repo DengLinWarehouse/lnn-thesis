@@ -5,8 +5,54 @@
 """
 import yaml
 import copy
+import random
+import numpy as np
+import torch
+import sys
 from pathlib import Path
 from typing import Dict, Any, Union
+
+
+def load_config(config_path: str) -> Dict[str, Any]:
+    """
+    加载YAML配置文件，兼容接口
+    
+    Args:
+        config_path: 配置文件路径
+        
+    Returns:
+        Dict[str, Any]: 配置字典
+    """
+    config_path = Path(config_path)
+    if not config_path.exists():
+        raise FileNotFoundError(f"配置文件不存在: {config_path}")
+    
+    # 尝试使用增强配置管理器
+    try:
+        # 从路径推断任务名称
+        task_name = config_path.stem  # 获取文件名（不含扩展名）
+        
+        # 检查是否是tasks目录下的配置文件
+        if 'tasks' in str(config_path):
+            print(f"🔧 使用增强配置管理器加载任务: {task_name}")
+            
+            # 导入增强配置管理器
+            from .enhanced_config_manager import EnhancedLNNConfigManager
+            
+            manager = EnhancedLNNConfigManager(config_path.parent.parent)
+            config = manager.build_unified_config(task_name)
+            print(f"✅ 增强配置管理器加载成功")
+            return config
+            
+    except Exception as e:
+        print(f"⚠️  增强配置管理器加载失败: {e}")
+        print(f"🔄 回退到传统配置加载方式")
+    
+    # 传统方式：直接加载YAML文件
+    with open(config_path, 'r', encoding='utf-8') as f:
+        config = yaml.safe_load(f)
+        
+    return config
 
 
 def deep_merge_dict(base: Dict[str, Any], override: Dict[str, Any]) -> Dict[str, Any]:
@@ -265,6 +311,9 @@ def validate_config(config: Dict[str, Any]) -> None:
     
     # 检查配置间的一致性
     _validate_cross_config_consistency(config)
+    
+    # 如果所有验证都通过，返回True
+    return True
 
 
 def _validate_dataset_config(dataset: Dict[str, Any]) -> None:
@@ -420,9 +469,11 @@ def _validate_cross_config_consistency(config: Dict[str, Any]) -> None:
         model_config = config['model']
         
         # 检查head中的life_config是否与lnn配置同步
+        # 注意：允许death_threshold独立设定，以支持不同层级的精细化剪枝策略
         if 'head' in model_config and 'life_config' in model_config['head']:
             head_life_config = model_config['head']['life_config']
-            sync_params = ['life_decay', 'death_threshold', 'kill_fraction_max', 'ema_alpha']
+            # 移除death_threshold，允许独立设定
+            sync_params = ['life_decay', 'kill_fraction_max', 'ema_alpha']
             
             for param in sync_params:
                 if param in lnn_config and param in head_life_config:
@@ -431,6 +482,14 @@ def _validate_cross_config_consistency(config: Dict[str, Any]) -> None:
                             f"LNN配置中的{param}({lnn_config[param]})与"
                             f"模型head配置中的{param}({head_life_config[param]})不一致"
                         )
+            
+            # 为death_threshold提供友好的提示信息（如果不同）
+            if ('death_threshold' in lnn_config and 'death_threshold' in head_life_config 
+                and lnn_config['death_threshold'] != head_life_config['death_threshold']):
+                print(f"💡 检测到独立的death_threshold设置:")
+                print(f"   - LNN全局: {lnn_config['death_threshold']}")
+                print(f"   - Head层: {head_life_config['death_threshold']}")
+                print(f"   这允许对不同层级使用不同的剪枝策略")
 
 
 # 便捷函数：用于快速加载任务配置
@@ -447,6 +506,50 @@ def load_creditcard_config(config_dir: Union[str, Path] = None) -> Dict[str, Any
 def load_ptb_config(config_dir: Union[str, Path] = None) -> Dict[str, Any]:
     """加载PTB语言模型任务的完整配置"""
     return build_full_config('ptb', 'lstm', config_dir)
+
+
+def set_global_seed(seed: int) -> None:
+    """
+    设置全局随机种子
+    
+    Args:
+        seed: 随机种子
+    """
+    random.seed(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+    
+    if torch.cuda.is_available():
+        torch.cuda.manual_seed(seed)
+        torch.cuda.manual_seed_all(seed)
+        # 确保CUDA操作的确定性
+        torch.backends.cudnn.deterministic = True
+        torch.backends.cudnn.benchmark = False
+
+
+def ensure_dir(dir_path: str) -> Path:
+    """
+    确保目录存在，如果不存在则创建
+    
+    Args:
+        dir_path: 目录路径
+        
+    Returns:
+        Path: 目录路径对象
+    """
+    path = Path(dir_path)
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def get_device() -> str:
+    """
+    获取可用的计算设备
+    
+    Returns:
+        str: 设备名称 ('cuda' 或 'cpu')
+    """
+    return 'cuda' if torch.cuda.is_available() else 'cpu'
 
 
 # 示例用法

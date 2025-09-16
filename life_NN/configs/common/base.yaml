@@ -1,82 +1,65 @@
+# 生命神经网络统一基础配置
+# 注释格式说明：参数名称 # 参数含义/名称 作用
+# 如果有多个参数值：#参数值1：作用，参数值2：作用
 
-# 🏗️ 生命神经网络统一基础配置
-# 这个文件定义系统级公共配置，通过引用其他专门配置文件实现模块化管理
-
-# 📋 实验管理默认配置
 experiment_defaults:
-  resume_policy: resume             # 恢复策略 resume完全恢复/finetune微调/weights_only仅权重
+  resume_policy: resume             # 恢复策略 resume:完全恢复, finetune:微调, weights_only:仅权重
 
-# 🔄 配置文件引用机制（通过config_manager动态加载）
-# 以下配置将从专门的配置文件中加载：
-# - training_defaults    -> common/training_defaults.yaml
-# - lnn_defaults         -> common/lnn_defaults.yaml  
-# - model_life_defaults  -> common/model_life_defaults.yaml
-
-# 为了保持向后兼容性，这里保留简化的直接配置
-# 实际使用中，配置管理器会优先使用专门文件中的配置
-
-# 🚀 训练基础配置（简化版，完整版请参考 training_defaults.yaml）
 train_defaults:
   epochs: 100                       # 训练轮数 完整数据集的遍历次数
   batch_size: 256                   # 批次大小 每次前向传播的样本数量
   
-  optimizer:                        # 优化器配置 参数更新算法设置
+  optimizer:
     name: AdamW                     # 优化器名称 带权重衰减的自适应优化器
     lr: 2.0e-3                      # 学习率 参数更新步长大小
-    weight_decay: 5.0e-4            # 权重衰减 L2正则化系数防止过拟合
+    weight_decay: 5.0e-4            # 权重衰减 L2正则化系数
     
-  scheduler:                        # 学习率调度器配置 动态调整学习率
-    name: cosine                    # 调度器类型 余弦退火调度
-    warmup_epochs: 5                # 预热轮数 学习率逐渐增加到目标值的轮数
+  scheduler:
+    name: cosine                    # 调度器类型 cosine:余弦退火, linear:线性衰减, step:分段常数
+    warmup_epochs: 5                # 预热轮数 学习率逐渐增加的轮数
   
-  amp: true                         # 自动混合精度 使用float16加速训练节省显存
-  compile: false                    # PyTorch编译优化 启用torch.compile进行模型编译加速
+  amp: true                         # 自动混合精度开关 是否使用float16加速训练
+  compile: false                    # PyTorch编译优化开关 是否启用torch.compile加速
   
-  checkpoint_interval_epochs: 10    # 检查点保存间隔 每多少轮保存一次模型状态
+  checkpoint_interval_epochs: 10    # 检查点保存间隔 每多少轮保存一次模型
   log_interval_steps: 10            # 日志记录间隔 每多少步输出一次训练日志
 
-# 🧬 LNN核心配置（简化版，完整版请参考 lnn_defaults.yaml）
 lnn_defaults:
-  life_decay: 1.0e-4               # 生命衰减率 神经元生命值自然衰减速度
-  death_threshold: 2.0             # 死亡判定阈值 神经元生命值低于此值时死亡
-  kill_fraction_max: 0.01          # 最大剪枝比例 每次手术最多剪枝的神经元比例
+  life_decay: 1.0e-4               # 生命衰减率 神经元生命值的自然衰减速度
+  death_threshold: 2.0             # 死亡判定阈值 神经元被移除的生命值临界点
+  kill_fraction_max: 0.01          # 最大剪枝比例 每次手术最多移除的神经元比例
   ema_alpha: 0.9                   # EMA平滑系数 重要性评估的指数移动平均权重
-  ema_input_alpha: 0.95            # 输入EMA系数 输入维度重要性的指数移动平均权重
+  ema_input_alpha: 0.95            # 输入EMA系数 输入维度重要性的平滑参数
   surgery_interval_steps: 1500     # 手术间隔步数 神经元生死操作的执行频率
   
-  regrow_defaults:                  # 再生机制配置 神经元重新生长机制
-    enabled: true                   # 启用再生机制 是否允许神经元再生
-    per_layer_fraction: 0.03        # 每层再生比例 相对于当前存活神经元的再生比例
+  regrow_defaults:
+    enabled: true                   # 再生机制开关 是否允许神经元重新生长
+    per_layer_fraction: 0.03        # 每层再生比例 相对于当前存活神经元的比例
     min_new: 1                      # 最小新增数量 每层至少新增的神经元数
-    max_new_total: 128              # 最大总新增数量 全网络单次再生的神经元上限
-    strategy: targeted              # 再生策略类型 targeted目标化再生/random随机再生
-    input_bias_gamma: 1.5           # 输入偏置伽马参数 新神经元输入连接初始化参数
-    init_scale: 1.0                 # 权重初始化缩放因子 新神经元权重初始化规模
-    birth_life: 5.0                 # 新生神经元初始寿命 防止新生神经元过早死亡
+    max_new_total: 128              # 最大总新增数量 全网络单次再生的上限
+    strategy: targeted              # 再生策略类型 targeted:目标化再生, random:随机再生
+    input_bias_gamma: 1.5           # 输入偏置参数 新神经元输入连接的初始化参数
+    init_scale: 1.0                 # 权重初始化缩放 新神经元权重的初始化规模
+    birth_life: 5.0                 # 新生神经元初始生命值 防止新生神经元过早死亡
 
-# 🏗️ 模型生命机制配置（简化版，完整版请参考 model_life_defaults.yaml）
 model_defaults:
-  life_config:                      # 通用生命机制配置 应用到所有生命层的默认参数
+  life_config:
     life_init: 1.0                  # 神经元初始生命值 所有新生神经元的起始生命分数
     life_decay: 1.0e-4              # 生命衰减率 每步生命值的自然衰减速度
     death_threshold: 2.0            # 死亡判定阈值 神经元生命值低于此值时死亡
-    kill_fraction_max: 0.01         # 最大剪枝比例 每次手术最多剪枝的神经元比例
+    kill_fraction_max: 0.01         # 最大剪枝比例 每次手术最多移除的神经元比例
     ema_alpha: 0.9                  # EMA平滑系数 重要性评估的指数移动平均权重
 
 metrics_defaults:
-  - loss   # 训练损失 交叉熵损失值
-  
-  - step_time   # 步均时间 每个训练步骤的平均用时
-  - throughput   # 吞吐量 每秒处理的样本数
-  - max_cuda_mem   # 峰值GPU内存 训练过程中的最大显存使用
-  
-  - params   # 参数量 模型总参数数
-  - neurons   # 神经元数 各层神经元总数
-  - flops_eval   # 浮点运算数 推理时的计算复杂度
+  - loss                            # 训练损失 交叉熵损失值
+  - step_time                       # 步均时间 每个训练步骤的平均用时
+  - throughput                      # 吞吐量 每秒处理的样本数
+  - max_cuda_mem                    # 峰值GPU内存 训练过程中的最大显存使用
+  - params                          # 参数量 模型总参数数
+  - neurons                         # 神经元数 各层神经元总数
+  - flops_eval                      # 浮点运算数 推理时的计算复杂度
 
 fairness_defaults:
-  align: [fixed_steps, fixed_time]   # 对齐方式 公平性对比的对齐策略
-  
-  fixed_steps: {epochs: 150}   # 固定步数 相同的训练轮数
-  
-  fixed_time: {minutes: 120}   # 固定时间 相同的训练时长
+  align: [fixed_steps, fixed_time]  # 对齐方式 公平性对比的对齐策略
+  fixed_steps: {epochs: 150}        # 固定步数对齐 相同的训练轮数
+  fixed_time: {minutes: 120}        # 固定时间对齐 相同的训练时长

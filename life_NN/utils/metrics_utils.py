@@ -64,16 +64,21 @@ def binary_cls_metrics(outputs: torch.Tensor, targets: torch.Tensor) -> Tuple[fl
         return precision, recall, f1_score
 
 
-def perplexity(loss: float) -> float:
+def perplexity(loss) -> float:
     """
     计算困惑度（用于语言模型）
     
     Args:
-        loss: 交叉熵损失
+        loss: 交叉熵损失 (可以是tensor或标量)
         
     Returns:
         float: 困惑度
     """
+    # 如果是tensor，转换为CPU并获取标量值
+    if hasattr(loss, 'cpu'):
+        loss = loss.cpu().item()
+    elif hasattr(loss, 'item'):
+        loss = loss.item()
     return np.exp(loss)
 
 

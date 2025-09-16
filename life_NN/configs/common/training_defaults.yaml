@@ -1,79 +1,58 @@
 # 训练过程公共配置
-# 这个文件包含所有训练相关的公共参数，适用于各种深度学习任务
+# 注释格式说明：参数名称 # 参数含义/名称 作用
+# 如果有多个参数值：#参数值1：作用，参数值2：作用
 
-# 🚀 训练执行配置
 execution:
-  run_mode: resume_training         # 运行模式 train_from_scratch从头训练/resume_training恢复训练/evaluate_only仅评估
-  resume_policy: resume             # 恢复策略 resume完全恢复/finetune微调/weights_only仅权重
+  run_mode: resume_training         # 运行模式 train_from_scratch:从头训练, resume_training:恢复训练, evaluate_only:仅评估
+  resume_policy: resume             # 恢复策略 resume:完全恢复, finetune:微调, weights_only:仅权重
 
-# 🎯 基础训练参数
 basic_training:
   epochs: 100                       # 训练轮数 完整数据集的遍历次数
   batch_size: 256                   # 批次大小 每次前向传播的样本数量
   
-# ⚙️ 优化器配置
 optimizer:
-  name: AdamW                       # 优化器类型 AdamW带权重衰减的自适应优化器/SGD随机梯度下降/Adam自适应优化器
+  name: AdamW                       # 优化器类型 AdamW:带权重衰减的自适应优化器, SGD:随机梯度下降, Adam:自适应优化器
   lr: 2.0e-3                       # 学习率 参数更新的步长大小
-  weight_decay: 5.0e-4             # 权重衰减 L2正则化系数防止过拟合
+  weight_decay: 5.0e-4             # 权重衰减 L2正则化系数
   betas: [0.9, 0.999]              # AdamW动量参数 一阶二阶矩估计的指数衰减率
   eps: 1.0e-8                      # 数值稳定性参数 防止除零错误的小常数
 
-# 📅 学习率调度器
 scheduler:
-  name: cosine                      # 调度器类型 cosine余弦退火/step阶段衰减/exponential指数衰减/plateau平台衰减
+  name: cosine                      # 调度器类型 cosine:余弦退火, step:阶段衰减, exponential:指数衰减, plateau:平台衰减
   warmup_epochs: 5                 # 预热轮数 学习率逐渐增加到目标值的轮数
   eta_min: 1.0e-6                  # 余弦调度最小学习率 cosine调度器的最低学习率
   
-  # 阶段衰减参数（当name为step时使用）
-  step_size: 30                    # 衰减步长 每多少轮进行一次学习率衰减
+  step_size: 30                    # 衰减步长 step调度器每多少轮进行一次衰减
   gamma: 0.1                       # 衰减因子 学习率衰减的倍数
   
-  # 平台衰减参数（当name为plateau时使用）
-  patience: 10                     # 容忍轮数 性能不提升时等待的轮数
-  factor: 0.5                      # 衰减倍数 触发衰减时的学习率缩放因子
+  patience: 10                     # 容忍轮数 plateau调度器性能不提升时等待的轮数
+  factor: 0.5                      # 衰减倍数 plateau调度器触发衰减时的缩放因子
 
-# 🔧 训练优化技术
 optimization:
-  amp: true                        # 自动混合精度 使用float16加速训练并节省显存
-  compile: false                   # PyTorch编译优化 启用torch.compile进行模型编译加速
-  gradient_clip_norm: null         # 梯度裁剪范数 防止梯度爆炸的裁剪阈值null表示不裁剪
+  amp: true                        # 自动混合精度开关 是否使用float16加速训练
+  compile: false                   # PyTorch编译优化开关 是否启用torch.compile加速
+  gradient_clip_norm: null         # 梯度裁剪范数 防止梯度爆炸的裁剪阈值
   
-# 💾 检查点与日志配置  
 checkpointing:
   checkpoint_interval_epochs: 10   # 检查点保存间隔 每多少轮保存一次模型状态
-  save_best_only: true             # 仅保存最佳模型 是否只保存验证集性能最好的检查点
-  save_last: true                  # 保存最后状态 是否保存训练结束时的检查点
+  save_best_only: true             # 仅保存最佳模型开关 是否只保存验证集性能最好的检查点
+  save_last: true                  # 保存最后状态开关 是否保存训练结束时的检查点
   
 logging:
   log_interval_steps: 10           # 日志记录间隔 每多少步输出一次训练日志
-  log_level: INFO                  # 日志级别 DEBUG详细调试/INFO一般信息/WARNING警告/ERROR错误
-  enable_tensorboard: true         # 启用TensorBoard 是否启用可视化监控
-  
-# 🎲 随机性控制
-randomization:
-  seed: 42                         # 随机种子 确保实验可重现性的基础种子
-  deterministic: false             # 确定性模式 是否启用完全确定性训练牺牲性能换取可重现性
-  benchmark: true                  # CUDNN基准模式 启用CUDNN自动寻找最优算法提升性能
+  log_level: INFO                  # 日志级别 DEBUG:详细调试, INFO:一般信息, WARNING:警告, ERROR:错误
+  enable_wandb: false              # WandB日志开关 是否启用Weights & Biases记录
+  enable_tensorboard: false        # TensorBoard日志开关 是否启用TensorBoard记录
 
-# 🔄 数据加载配置
-data_loading:
-  num_workers: 4                   # 数据加载进程数 并行加载数据的进程数量
-  pin_memory: true                 # 内存锁定 将数据载入锁定内存加速GPU传输
-  persistent_workers: true         # 持久化工作进程 保持工作进程存活减少启动开销
-  prefetch_factor: 2               # 预取因子 每个worker预取的batch数量
-
-# 🔍 验证与测试配置
 validation:
   val_interval_epochs: 1           # 验证间隔 每多少轮进行一次验证
-  test_after_training: true        # 训练后测试 训练完成后是否自动进行测试
   early_stopping:
-    enabled: false                 # 启用早停 是否根据验证性能自动停止训练
-    patience: 15                   # 早停容忍轮数 验证性能不提升时的等待轮数
-    min_delta: 1.0e-4              # 最小改进阈值 认为性能提升的最小变化量
+    enabled: false                 # 早停机制开关 是否启用基于验证集性能的早停
+    patience: 20                   # 早停容忍轮数 验证性能不提升时等待的轮数
+    min_delta: 1.0e-4              # 最小改善幅度 认为性能提升的最小变化量
+    restore_best_weights: true     # 恢复最佳权重开关 早停时是否恢复最佳性能的权重
 
-# 💡 使用说明：
-# 1. 任务特定配置会覆盖这里的默认值
-# 2. 学习率和批次大小通常需要根据具体任务调整
-# 3. 混合精度(amp)可显著加速训练，但可能影响数值稳定性
-# 4. 编译优化(compile)适合生产环境，调试时建议关闭
+data_loading:
+  num_workers: 4                   # 数据加载进程数 DataLoader的工作进程数量
+  pin_memory: true                 # 固定内存开关 是否将数据固定在内存中加速GPU传输
+  persistent_workers: true         # 持久化工作进程开关 是否保持数据加载进程持续运行

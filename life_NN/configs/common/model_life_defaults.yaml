@@ -1,91 +1,74 @@
 # 模型生命机制公共配置
-# 这个文件包含应用到模型各层的生命机制默认参数
+# 注释格式说明：参数名称 # 参数含义/名称 作用
+# 如果有多个参数值：#参数值1：作用，参数值2：作用
 
-# 🧬 通用生命机制配置（适用于所有生命层）
 universal_life_config:
   life_init: 1.0                   # 神经元初始生命值 所有新生神经元的起始生命分数
   life_min: 0.0                    # 生命值下界 神经元生命值的最小允许值
   life_max: 10.0                   # 生命值上界 神经元生命值的最大允许值
   life_decay: 1.0e-4               # 生命衰减率 每步生命值的自然衰减速度
-  death_threshold: 2.0             # 死亡判定阈值 神经元生命值低于此值时死亡
-  kill_fraction_max: 0.01          # 最大剪枝比例 每次手术最多剪枝的神经元比例
+  death_threshold: 2.0             # 死亡判定阈值 神经元生命值低于此值时被移除
+  kill_fraction_max: 0.01          # 最大剪枝比例 每次手术最多移除的神经元比例
   ema_alpha: 0.9                   # EMA平滑系数 重要性评估的指数移动平均权重
-  ema_input_alpha: 0.95            # 输入EMA系数 输入维度重要性的指数移动平均权重
+  ema_input_alpha: 0.95            # 输入EMA系数 输入维度重要性的平滑参数
 
-# 🏗️ 卷积层生命机制配置
 conv_life_config:
-  life_init: 1.0                   # 卷积层神经元初始生命值
-  life_decay: 1.0e-4               # 卷积层生命衰减率
-  death_threshold: 2.0             # 卷积层死亡阈值
-  kill_fraction_max: 0.01          # 卷积层最大剪枝比例（通道级别）
-  ema_alpha: 0.9                   # 卷积层重要性EMA系数
-  channel_importance_mode: "energy" # 通道重要性评估模式 energy能量模式/gradient梯度模式/mixed混合模式
+  life_init: 1.0                   # 卷积层神经元初始生命值 卷积核的起始生命分数
+  life_decay: 1.0e-4               # 卷积层生命衰减率 卷积核生命值的衰减速度
+  death_threshold: 2.0             # 卷积层死亡阈值 卷积核被移除的生命值临界点
+  kill_fraction_max: 0.01          # 卷积层最大剪枝比例 每次最多移除的通道比例
+  ema_alpha: 0.9                   # 卷积层重要性EMA系数 通道重要性的平滑参数
+  channel_importance_mode: "energy" # 通道重要性评估模式 energy:能量模式, gradient:梯度模式, mixed:混合模式
 
-# 🔗 全连接层生命机制配置  
 fc_life_config:
-  life_init: 1.0                   # 全连接层神经元初始生命值
-  life_decay: 1.0e-4               # 全连接层生命衰减率
-  death_threshold: 1.5             # 全连接层死亡阈值（通常比卷积层更敏感）
-  kill_fraction_max: 0.02          # 全连接层最大剪枝比例
-  ema_alpha: 0.9                   # 全连接层重要性EMA系数
+  life_init: 1.0                   # 全连接层神经元初始生命值 线性层神经元的起始生命分数
+  life_decay: 1.0e-4               # 全连接层生命衰减率 线性层神经元生命值的衰减速度
+  death_threshold: 1.5             # 全连接层死亡阈值 线性层神经元被移除的临界点
+  kill_fraction_max: 0.02          # 全连接层最大剪枝比例 每次最多移除的神经元比例
+  ema_alpha: 0.9                   # 全连接层重要性EMA系数 神经元重要性的平滑参数
 
-# 🔄 循环层生命机制配置（LSTM/GRU等）
 rnn_life_config:
-  life_init: 1.0                   # 循环层神经元初始生命值
-  life_decay: 1.0e-3               # 循环层生命衰减率（通常更快适应序列变化）
-  death_threshold: 0.08            # 循环层死亡阈值（更低适应语言模型特性）
-  kill_fraction_max: 0.10          # 循环层最大剪枝比例
-  ema_alpha: 0.9                   # 循环层重要性EMA系数
-  sequence_importance_mode: "temporal" # 序列重要性模式 temporal时序模式/spatial空间模式
+  life_init: 1.0                   # 循环层神经元初始生命值 RNN单元的起始生命分数
+  life_decay: 1.0e-3               # 循环层生命衰减率 RNN单元生命值的衰减速度
+  death_threshold: 0.08            # 循环层死亡阈值 RNN单元被移除的生命值临界点
+  kill_fraction_max: 0.10          # 循环层最大剪枝比例 每次最多移除的单元比例
+  ema_alpha: 0.9                   # 循环层重要性EMA系数 单元重要性的平滑参数
+  sequence_importance_mode: "temporal" # 序列重要性模式 temporal:时序模式, spatial:空间模式
 
-# 🎯 分类头生命机制配置
 head_life_config:
-  life_init: 1.0                   # 分类头神经元初始生命值
-  life_decay: 1.0e-4               # 分类头生命衰减率
-  death_threshold: 1.0             # 分类头死亡阈值
-  kill_fraction_max: 0.05          # 分类头最大剪枝比例
-  ema_alpha: 0.9                   # 分类头重要性EMA系数
-  last_layer_protection: true      # 最后层保护 防止输出层神经元被完全剪枝
+  life_init: 1.0                   # 分类头神经元初始生命值 输出层神经元的起始生命分数
+  life_decay: 1.0e-4               # 分类头生命衰减率 输出层神经元生命值的衰减速度
+  death_threshold: 1.0             # 分类头死亡阈值 输出层神经元被移除的临界点
+  kill_fraction_max: 0.05          # 分类头最大剪枝比例 每次最多移除的神经元比例
+  ema_alpha: 0.9                   # 分类头重要性EMA系数 神经元重要性的平滑参数
+  last_layer_protection: true      # 最后层保护开关 是否防止输出层神经元被完全移除
 
-# 🌟 特殊层级生命机制配置
 special_layers:
-  # 注意力层配置
   attention_life_config:
-    life_init: 1.0                 # 注意力层神经元初始生命值
-    life_decay: 5.0e-5             # 注意力层生命衰减率（更保守）
-    death_threshold: 2.5           # 注意力层死亡阈值（更高保护重要结构）
-    kill_fraction_max: 0.005       # 注意力层最大剪枝比例（更保守）
+    life_init: 1.0                 # 注意力层神经元初始生命值 注意力头的起始生命分数
+    life_decay: 5.0e-5             # 注意力层生命衰减率 注意力头生命值的衰减速度
+    death_threshold: 2.5           # 注意力层死亡阈值 注意力头被移除的临界点
+    kill_fraction_max: 0.005       # 注意力层最大剪枝比例 每次最多移除的注意力头比例
   
-  # 批归一化层配置
   batchnorm_life_config:
-    enabled: false                 # 批归一化层通常不启用生命机制
-    sync_with_conv: true           # 与对应卷积层同步生死
+    enabled: false                 # 批归一化层生命机制开关 是否对BN层应用生命机制
+    sync_with_conv: true           # 与卷积层同步开关 是否与对应卷积层同步生死
   
-  # 残差连接配置
   residual_life_config:
-    protection_enabled: true       # 启用残差连接保护
-    min_survival_rate: 0.8         # 残差块最小存活率
+    protection_enabled: true       # 残差连接保护开关 是否启用残差块的保护机制
+    min_survival_rate: 0.8         # 残差块最小存活率 残差块中神经元的最小保留比例
 
-# 🔧 层级同步机制
 layer_synchronization:
-  enable_cross_layer_sync: true    # 启用跨层同步 确保层间维度匹配
-  sync_death_events: true          # 同步死亡事件 上游神经元死亡时同步清理下游连接
-  sync_birth_events: true          # 同步再生事件 上游神经元再生时同步扩展下游连接
+  enable_cross_layer_sync: true    # 跨层同步开关 是否确保层间维度匹配
+  sync_death_events: true          # 死亡事件同步开关 是否同步处理神经元死亡的连锁反应
+  sync_birth_events: true          # 再生事件同步开关 是否同步处理神经元再生的连锁反应
 
-# 📊 生命机制监控配置
 life_monitoring:
-  track_individual_neurons: false  # 跟踪单个神经元 是否记录每个神经元的详细历史
-  track_layer_statistics: true     # 跟踪层级统计 记录每层的整体生命统计信息
-  save_lifecycle_logs: false       # 保存生命周期日志 是否持久化神经元生命历史
-  
-# 🎛️ 自适应参数配置
-adaptive_parameters:
-  enable_adaptive_thresholds: false # 启用自适应阈值 根据训练状态动态调整死亡阈值
-  threshold_adaptation_rate: 0.01  # 阈值适应速率 自适应调整的学习率
-  enable_adaptive_decay: false     # 启用自适应衰减 根据网络健康状态调整衰减率
+  track_individual_neurons: false  # 单个神经元跟踪开关 是否记录每个神经元的详细历史
+  track_layer_statistics: true     # 层级统计跟踪开关 是否记录每层的整体生命统计
+  save_lifecycle_logs: false       # 生命周期日志保存开关 是否持久化神经元生命历史
 
-# 💡 使用指南：
-# 1. 大多数情况下使用 universal_life_config 即可
-# 2. 对于特定层类型，可以使用对应的专用配置覆盖通用配置
-# 3. 分类头建议启用 last_layer_protection 确保输出稳定性
-# 4. 序列模型（LSTM等）建议使用 rnn_life_config 的特化参数
+adaptive_parameters:
+  enable_adaptive_thresholds: false # 自适应阈值开关 是否根据训练状态动态调整死亡阈值
+  threshold_adaptation_rate: 0.01  # 阈值适应速率 自适应调整的学习率
+  enable_adaptive_decay: false     # 自适应衰减开关 是否根据网络健康状态调整衰减率

@@ -42,10 +42,11 @@ from .layer_birth import (
     SimpleSelfAttention
 )
 
-from .layer_coordinator_core import (
-    StructuralCheckpoint,
-    NetworkIntegrityValidator
-)
+# layer_coordinator_core已删除，功能已整合到layer_coordinator_main
+# from .layer_coordinator_core import (
+#     StructuralCheckpoint,
+#     NetworkIntegrityValidator
+# )
 
 from .layer_coordinator_main import (
     LayerDynamicsCoordinator
@@ -103,8 +104,8 @@ __all__ = [
     "EmergencyController",
     
     # 工具组件
-    "StructuralCheckpoint",
-    "NetworkIntegrityValidator",
+    # "StructuralCheckpoint",  # 已删除，功能整合到LayerDynamicsCoordinator
+    # "NetworkIntegrityValidator",  # 已删除，功能整合到LayerDynamicsCoordinator
     "SkipConnection",
     
     # 神经元级别操作（兼容现有接口）

@@ -2,8 +2,13 @@
 """
 准确率指导的生命神经网络训练示例
 
-这个示例展示了如何使用准确率敏感性分析来指导神经元进化，
+这个示例展示了如何使用统一的CIFAR-100训练器启用准确率敏感性分析功能，
 包括完整的训练流程、配置管理和结果分析。
+
+重要说明：
+- 现在使用统一的 life_NN.trainers.cifar100 训练器
+- 准确率指导功能通过 accuracy_guidance.enabled 配置开关控制
+- 不再需要单独的 AccuracyGuidedCIFAR100Trainer
 
 使用方法:
     python examples/accuracy_guided_training_example.py
@@ -24,7 +29,7 @@ sys.path.insert(0, str(project_root))
 
 import torch
 import torch.nn as nn
-from life_NN.trainers.accuracy_guided_cifar100 import AccuracyGuidedCIFAR100Trainer, run_accuracy_guided_training
+from life_NN.trainers.cifar100 import train as cifar100_train
 from life_NN.utils.accuracy_guidance_logger import AccuracyGuidanceLogger
 
 
@@ -182,7 +187,7 @@ def run_basic_example():
     try:
         # 运行训练
         print("Starting training...")
-        results = run_accuracy_guided_training(config)
+        results = cifar100_train(config)
         
         if results["success"]:
             print("\n✅ Training completed successfully!")
@@ -235,8 +240,9 @@ def run_advanced_example():
     config["accuracy_guidance"]["analyzer"]["enable_multi_objective_analysis"] = True
     config["training"]["epochs"] = 30  # 更少的epoch用于演示
     
-    # 创建训练器
-    trainer = AccuracyGuidedCIFAR100Trainer(config)
+    # 注意：现在使用统一的CIFAR-100训练器，准确率指导功能通过配置控制
+    # 确保配置中启用了准确率指导功能
+    config.setdefault('accuracy_guidance', {})['enabled'] = True
     
     # 创建专用日志记录器
     logger = AccuracyGuidanceLogger(
@@ -391,7 +397,7 @@ def run_comparison_example():
     traditional_config["accuracy_guidance"]["adaptive_weights"] = False
     
     try:
-        traditional_results = run_accuracy_guided_training(traditional_config)
+        traditional_results = cifar100_train(traditional_config)
         results["traditional"] = traditional_results
         print(f"Traditional LNN - Best Val Acc: {traditional_results['results']['best_val_accuracy']:.4f}")
     except Exception as e:
@@ -408,7 +414,7 @@ def run_comparison_example():
     guided_config["accuracy_guidance"]["adaptive_weights"] = True
     
     try:
-        guided_results = run_accuracy_guided_training(guided_config)
+        guided_results = cifar100_train(guided_config)
         results["guided"] = guided_results
         print(f"Accuracy-Guided LNN - Best Val Acc: {guided_results['results']['best_val_accuracy']:.4f}")
     except Exception as e:

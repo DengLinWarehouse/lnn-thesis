@@ -27,6 +27,7 @@ from life_NN.models.layers import LifeLinear, LifeSequential
 from life_NN.utils.device_utils import get_device
 from life_NN.utils.metrics_utils import perplexity
 from life_NN.utils.profiler_utils import step_timer
+from life_NN.utils.accuracy_sensitivity_analyzer import AccuracySensitivityAnalyzer
 
 
 
@@ -148,8 +149,8 @@ def train(cfg: Dict) -> None:
     log_data = []
     log_interval_steps = cfg["train"].get("log_interval_steps", 10)
     
-    # 处理训练模式
-    training_mode = cfg.get("training_mode", "resume_training")
+    # 处理训练模式 - 支持两种参数名格式
+    training_mode = cfg.get("training_mode", cfg.get("train", {}).get("run_mode", "resume_training"))
     latest_checkpoint_path = checkpoint_dir / "latest.pth"
     explicit_resume_path = cfg.get("train", {}).get("resume_from", None)
     resume_policy = str(cfg.get("train", {}).get("resume_policy", "resume")).lower()
@@ -164,13 +165,18 @@ def train(cfg: Dict) -> None:
         print("=== TRAINING FROM SCRATCH MODE ===")
         print("Ignoring any existing checkpoints and starting fresh training.")
         
+        # 创建时间戳格式的备份目录名
+        from datetime import datetime
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        
         # 备份现有检查点
-        if latest_checkpoint_path.exists():
-            backup_dir = checkpoint_dir / f"backup_{int(torch.randn(1).item() * 1000000)}"
+        checkpoint_files = list(checkpoint_dir.glob("*.pth"))
+        if checkpoint_files:
+            backup_dir = checkpoint_dir / f"backup_{timestamp}"
             backup_dir.mkdir(exist_ok=True)
             import shutil
-            for ckpt_file in checkpoint_dir.glob("*.pth"):
-                if ckpt_file.name != "backup":
+            for ckpt_file in checkpoint_files:
+                if not ckpt_file.name.startswith("backup"):
                     shutil.move(str(ckpt_file), str(backup_dir / ckpt_file.name))
             print(f"Existing checkpoints backed up to: {backup_dir}")
         
@@ -183,7 +189,7 @@ def train(cfg: Dict) -> None:
                         log_files.append(file_path)
             if log_files:
                 import shutil
-                backup_dir = log_dir / f"backup_{int(torch.randn(1).item() * 1000000)}"
+                backup_dir = log_dir / f"backup_{timestamp}"
                 backup_dir.mkdir(exist_ok=True)
                 for log_file in log_files:
                     shutil.move(str(log_file), str(backup_dir / log_file.name))
@@ -244,6 +250,13 @@ def train(cfg: Dict) -> None:
     # 模型与优化器
     model = build_model(vocab_size, cfg).to(device)
     opt = torch.optim.AdamW(model.parameters(), lr=float(cfg["train"]["optimizer"]["lr"]), weight_decay=float(cfg["train"]["optimizer"].get("weight_decay", 0.0)))
+    
+    # 初始化敏感性分析器（如果启用准确率指导功能）
+    sensitivity_analyzer = None
+    if cfg.get("accuracy_guidance", {}).get("enabled", False):
+        print("⚠️ 注意：PTB语言模型任务不支持准确率敏感性分析，该功能已被禁用")
+        print("💡 提示：敏感性分析器专为分类任务设计，不适用于语言建模任务")
+        # 不初始化敏感性分析器，保持为None
     
     # 学习率调度器设置
     sched: _LRScheduler | None = None
@@ -448,9 +461,17 @@ def train(cfg: Dict) -> None:
                     # 记录警告和错误
                     if coord_result.get('warnings'):
                         for warning in coord_result['warnings']:
-                            # 使用协调器的去重警告方法
+                            # 使用协调器的去重警告方法，为每种警告类型指定唯一键
                             if hasattr(train._layer_coordinator, 'print_warning_once'):
-                                train._layer_coordinator.print_warning_once(warning)
+                                # 为"未找到合适的层级插入位置"这类警告使用特定键
+                                if "未找到合适的层级插入位置" in warning:
+                                    warning_key = "insertion_position_not_found"
+                                elif "层级插入失败" in warning:
+                                    warning_key = "layer_insertion_failed"
+                                else:
+                                    warning_key = warning  # 其他警告使用原文作为键
+                                
+                                train._layer_coordinator.print_warning_once(warning, warning_key)
                             else:
                                 print(f"⚠️ 层级动态变化警告: {warning}")
                     
@@ -477,6 +498,20 @@ def train(cfg: Dict) -> None:
                     )
                     if new_opt is not None:
                         opt = new_opt
+            
+            # 执行敏感性分析（如果启用且到达分析间隔）
+            sensitivity_analysis_interval = cfg.get("accuracy_guidance", {}).get("sensitivity_analysis", {}).get("analysis_interval", 2000)
+            if sensitivity_analyzer and global_step > 0 and global_step % sensitivity_analysis_interval == 0:
+                try:
+                    print(f"🔍 执行敏感性分析 (步骤 {global_step})...")
+                    analysis_result = sensitivity_analyzer.analyze_network_sensitivity(
+                        val_loader=dl_valid,
+                        global_step=global_step,
+                        save_report=True
+                    )
+                    print(f"✅ 敏感性分析完成 - 基准困惑度: {analysis_result.baseline_accuracy:.4f}, 建议: {len(analysis_result.recommendations)} 条")
+                except Exception as e:
+                    print(f"⚠️ 敏感性分析失败: {e}")
             
             # 记录训练日志
             if global_step % log_interval_steps == 0:

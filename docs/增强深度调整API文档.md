@@ -1,4 +1,4 @@
-# 📚 增强深度调整 API 文档
+# 📚 生命神经网络增强深度调整功能 API 文档
 
 > **版本**: v2.1  
 > **更新日期**: 2025年1月  
@@ -8,7 +8,7 @@
 
 ## 📋 API 概览
 
-增强深度调整模块提供了5个核心类和多个便捷函数：
+LNN的增强深度调整功能模块提供了5个核心类和多个便捷函数：
 
 ```python
 from life_NN.utils.surgery.enhanced_depth_adjustment import (

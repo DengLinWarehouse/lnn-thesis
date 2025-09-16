@@ -23,7 +23,7 @@
 适合需要深入了解代码结构的开发者
 
 1. **[File_index.md](File_index.md)** - 完整项目文件索引
-2. **[TRAINING_COMMANDS.md](TRAINING_COMMANDS.md)** - 完整训练命令指南
+2. **[COMMAND_REFERENCE.md](COMMAND_REFERENCE.md)** - 统一命令参考手册
 3. **[项目管理规范](docs/technical_docs/项目管理规范.md)** - 开发和维护规范
 
 ## 📖 专题指南
@@ -40,23 +40,19 @@
 
 ## 🔧 工具使用
 
-### 启动器
-- **超级启动器**: `python super_launcher.py` - 一键解决所有需求 🆕
-- **统一实验运行器**: `python life_NN/run_unified_experiment.py --config <config_file>` - 统一实验管理
-- **直接启动**: `python life_NN/run_unified_experiment.py` - 直接训练
-
-### 分析工具
-- **日志分析**: `python -m analyze_logs` - 训练结果分析
-- **历史分析**: `python historical_data_analysis/run_dashboard.py` - 历史数据分析
-- **系统状态**: `python super_launcher.py --status` - 系统检查 🆕
+### 核心工具
+- **[COMMAND_REFERENCE.md](COMMAND_REFERENCE.md)** - 完整命令参考手册 🆕
+- **超级启动器**: 一键解决所有需求
+- **统一实验运行器**: 统一实验管理
+- **分析工具集**: 训练结果分析和可视化
 
 ## 📈 学习路径建议
 
 ### 第一周：入门体验
 1. 阅读 README.md 了解项目概况
 2. 阅读新手使用指南，了解基本概念
-3. 使用超级启动器完成第一次训练：`python super_launcher.py`
-4. 学习训练模式操作手册
+3. 查看 COMMAND_REFERENCE.md 学习基本命令
+4. 使用超级启动器完成第一次训练
 
 ### 第二周：深入理解  
 1. 阅读技术对比要点，理解技术优势

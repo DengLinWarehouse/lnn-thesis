@@ -1,0 +1,12 @@
+# LNN增强再生管理功能配置
+# 注释格式说明：参数名称 # 参数含义/名称 作用
+# 如果有多个参数值：#参数值1：作用，参数值2：作用
+
+enhanced_regeneration:
+  enabled: false                          # 功能开关 控制是否启用增强再生管理
+  adaptive_control: true                  # 自适应控制开关 是否根据训练状态调整再生策略
+  memory_safety: true                     # 内存安全检查开关 是否监控内存使用防止OOM
+  stability_monitoring: true              # 稳定性监控开关 是否监控训练稳定性
+  memory_threshold_gb: 10.0               # 内存使用阈值 内存使用上限(GB)
+  safety_margin: 0.15                     # 安全边际比例 内存使用的安全缓冲区
+  report_interval: 50                     # 报告间隔 每多少步输出一次状态报告

@@ -14,7 +14,129 @@ from life_NN.models.layers import LifeLinear, LifeConv2d, LifeSequential
 from .layer_lifecycle import LayerLifecycleManager, LayerDynamicsConfig
 from .layer_death import LayerDeathExecutor, GradualLayerDeath
 from .layer_birth import LayerBirthExecutor, AdaptiveLayer
-from .layer_coordinator_core import StructuralCheckpoint, NetworkIntegrityValidator
+# 从已删除的layer_coordinator_core中迁移的类定义
+import copy
+from typing import Union
+
+
+class StructuralCheckpoint:
+    """结构检查点 - 支持网络结构变化的回滚"""
+
+    def __init__(self, network: LifeSequential, optimizer: Optional[optim.Optimizer] = None):
+        self.timestamp = torch.tensor(0.0)
+        self.network_state = self._capture_network_state(network)
+        self.optimizer_state = self._capture_optimizer_state(optimizer) if optimizer else None
+
+    def _capture_network_state(self, network: LifeSequential) -> Dict[str, Any]: 
+        """捕获网络状态"""
+        state = {
+            'layer_count': len(network.layers),
+            'layer_types': [type(layer).__name__ for layer in network.layers],   
+            'layer_states': [],
+            'layer_configs': []
+        }
+
+        for i, layer in enumerate(network.layers):
+            # 保存层的状态字典
+            layer_state = copy.deepcopy(layer.state_dict())
+            state['layer_states'].append(layer_state)
+
+            # 保存层的配置信息
+            layer_config = self._extract_layer_config(layer)
+            state['layer_configs'].append(layer_config)
+
+        return state
+
+    def _extract_layer_config(self, layer: nn.Module) -> Dict[str, Any]:
+        """提取层的配置信息"""
+        config = {'type': type(layer).__name__}
+
+        if isinstance(layer, LifeLinear):
+            config.update({
+                'in_features': layer.in_features,
+                'out_features': layer.out_features,
+                'bias': layer.bias is not None,
+                'life_init': getattr(layer, 'life_init_default', 1.0),
+                'life_min': layer.life_min,
+                'life_max': layer.life_max,
+                'life_decay': layer.life_decay,
+                'death_threshold': layer.death_threshold,
+                'kill_fraction_max': layer.kill_fraction_max
+            })
+        elif isinstance(layer, LifeConv2d):
+            config.update({
+                'in_channels': layer.in_channels,
+                'out_channels': layer.out_channels,
+                'kernel_size': layer.kernel_size,
+                'stride': layer.stride,
+                'padding': layer.padding,
+                'bias': layer.bias is not None
+            })
+
+        return config
+
+    def _capture_optimizer_state(self, optimizer: optim.Optimizer) -> Dict[str, Any]:
+        """捕获优化器状态"""
+        return {
+            'type': type(optimizer).__name__,
+            'state_dict': copy.deepcopy(optimizer.state_dict()),
+            'param_groups': copy.deepcopy(optimizer.param_groups)
+        }
+
+
+class NetworkIntegrityValidator:
+    """网络完整性验证器"""
+
+    @staticmethod
+    def validate_network_structure(network: LifeSequential) -> Tuple[bool, List[str]]:
+        """验证网络结构的完整性"""
+        issues = []
+        layers = network.layers
+
+        if len(layers) == 0:
+            issues.append("网络没有任何层")
+            return False, issues
+
+        # 检查层间维度匹配
+        for i in range(len(layers) - 1):
+            current_layer = layers[i]
+            next_layer = layers[i + 1]
+
+            # 获取输出和输入维度
+            current_out_dim = NetworkIntegrityValidator._get_output_dim(current_layer)
+            next_in_dim = NetworkIntegrityValidator._get_input_dim(next_layer)   
+
+            # 跳过无法检查的层
+            if current_out_dim is None or next_in_dim is None:
+                continue
+
+            # 检查维度匹配
+            if current_out_dim != next_in_dim:
+                issues.append(f"第{i}层输出维度({current_out_dim})与第{i+1}层输入维度({next_in_dim})不匹配")
+
+        return len(issues) == 0, issues
+
+    @staticmethod
+    def _get_output_dim(layer: nn.Module) -> Optional[int]:
+        """获取层的输出维度"""
+        if isinstance(layer, LifeLinear):
+            return layer.out_features
+        elif isinstance(layer, LifeConv2d):
+            return layer.out_channels
+        elif isinstance(layer, nn.Linear):
+            return layer.out_features
+        return None
+
+    @staticmethod
+    def _get_input_dim(layer: nn.Module) -> Optional[int]:
+        """获取层的输入维度"""
+        if isinstance(layer, LifeLinear):
+            return layer.in_features
+        elif isinstance(layer, LifeConv2d):
+            return layer.in_channels
+        elif isinstance(layer, nn.Linear):
+            return layer.in_features
+        return None
 
 
 class LayerDynamicsCoordinator:

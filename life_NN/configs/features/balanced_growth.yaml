@@ -1,0 +1,29 @@
+# LNN深度-宽度平衡增长功能配置
+# 注释格式说明：参数名称 # 参数含义/名称 作用
+# 如果有多个参数值：#参数值1：作用，参数值2：作用
+
+balanced_growth:
+  enabled: false                           # 功能开关 控制是否启用深度-宽度平衡增长
+  task_type: "classification"              # 任务类型 classification:分类, regression:回归, language:语言
+  max_total_neurons: 200000                # 最大神经元总数 网络神经元数量上限
+  max_network_depth: 30                    # 最大网络深度 网络层数上限
+  max_layer_width: 1024                    # 单层最大宽度 每层神经元数量上限
+  depth_growth_preference: 0.7             # 深度增长偏好 深度vs宽度增长权重分配
+  width_growth_limit_ratio: 0.3            # 宽度增长限制比例 限制宽度无限扩张
+  
+  depth_priority:
+    enabled: true                          # 深度优先开关 是否优先增加网络深度
+    threshold: 0.8                         # 深度优先阈值 触发深度增长的性能阈值
+    min_gradient_health: 0.3               # 最小梯度健康度 深层梯度传播质量要求
+    min_feature_diversity: 0.5             # 最小特征多样性 特征提取多样性要求
+    max_overfitting_tolerance: 0.15        # 最大过拟合容忍度 允许的过拟合程度
+    
+  growth_control:
+    cooldown_epochs: 3                     # 增长冷却期 连续增长操作间隔的epoch数
+    max_growth_per_epoch: 2                # 每epoch最大增长次数 限制增长频率
+    conservative_threshold: 0.6            # 保守增长阈值 触发保守增长的性能阈值
+    
+  performance_monitoring:
+    gradient_flow_weight: 0.4              # 梯度流权重 梯度传播质量的重要性
+    feature_diversity_weight: 0.4          # 特征多样性权重 特征提取多样性的重要性
+    memory_efficiency_weight: 0.2          # 内存效率权重 内存使用效率的重要性

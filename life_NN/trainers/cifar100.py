@@ -26,6 +26,8 @@ from life_NN.utils.profiler_utils import step_timer
 from life_NN.data.cifar import make_cifar100_loaders
 from life_NN.models.backbones import CnnSmall, LifeCnnBackbone
 from life_NN.models.layers import LifeSequential, LifeLinear
+from life_NN.models.layers.accuracy_guided_life_linear import AccuracyGuidedLifeLinear
+from life_NN.utils.accuracy_sensitivity_analyzer import AccuracySensitivityAnalyzer
 from life_NN.utils.surgery import surgery_step # Import surgery_step
 
 
@@ -50,6 +52,20 @@ def _build_dynamic_head_from_cfg(cfg: Dict, in_features: int, num_classes: int) 
     kill_fraction_max = float(lnn_cfg.get("kill_fraction_max", 0.1))
     ema_alpha = float(lnn_cfg.get("ema_alpha", 0.9))
     ema_input_alpha = float(lnn_cfg.get("ema_input_alpha", 0.95))
+    
+    # 检查是否启用准确率指导功能
+    accuracy_guidance_enabled = cfg.get("accuracy_guidance", {}).get("enabled", False)
+    
+    # 如果启用准确率指导，读取相关参数
+    if accuracy_guidance_enabled:
+        accuracy_guidance_cfg = cfg.get("accuracy_guidance", {})
+        accuracy_weight = float(accuracy_guidance_cfg.get("accuracy_weight", 1.0))
+        gradient_weight = float(accuracy_guidance_cfg.get("gradient_weight", 0.1))
+        sensitivity_ema_alpha = float(accuracy_guidance_cfg.get("sensitivity_ema_alpha", 0.95))
+        sensitivity_analysis_interval = int(accuracy_guidance_cfg.get("sensitivity_analysis_interval", 1000))
+        max_sensitivity_samples = int(accuracy_guidance_cfg.get("max_sensitivity_samples", 100))
+        enable_batch_sensitivity = accuracy_guidance_cfg.get("enable_batch_sensitivity", True)
+        adaptive_weights = accuracy_guidance_cfg.get("adaptive_weights", True)
 
     modules: List[nn.Module] = []
     prev = int(layers[0])
@@ -61,16 +77,39 @@ def _build_dynamic_head_from_cfg(cfg: Dict, in_features: int, num_classes: int) 
     for i in range(1, len(layers)):
         out_dim = int(layers[i])
         is_last = (i == len(layers) - 1)
-        # 输出层：强制保护不剪枝（kill_fraction_max=0.0）
-        layer = LifeLinear(
-            prev,
-            out_dim,
-            life_decay=life_decay,
-            death_threshold=death_threshold,
-            kill_fraction_max=(0.0 if is_last else kill_fraction_max),
-            ema_alpha=ema_alpha,
-            ema_input_alpha=ema_input_alpha,
-        )
+        
+        # 根据配置选择层类型
+        if accuracy_guidance_enabled and not is_last:  # 输出层不使用准确率指导
+            # 使用准确率指导的LifeLinear
+            layer = AccuracyGuidedLifeLinear(
+                prev,
+                out_dim,
+                life_decay=life_decay,
+                death_threshold=death_threshold,
+                kill_fraction_max=kill_fraction_max,
+                ema_alpha=ema_alpha,
+                ema_input_alpha=ema_input_alpha,
+                # 准确率指导参数
+                accuracy_weight=accuracy_weight,
+                gradient_weight=gradient_weight,
+                sensitivity_ema_alpha=sensitivity_ema_alpha,
+                sensitivity_analysis_interval=sensitivity_analysis_interval,
+                max_sensitivity_samples=max_sensitivity_samples,
+                enable_batch_sensitivity=enable_batch_sensitivity,
+                adaptive_weights=adaptive_weights,
+                name=f"head_layer_{i-1}"
+            )
+        else:
+            # 使用标准的LifeLinear（输出层强制保护不剪枝）
+            layer = LifeLinear(
+                prev,
+                out_dim,
+                life_decay=life_decay,
+                death_threshold=death_threshold,
+                kill_fraction_max=(0.0 if is_last else kill_fraction_max),
+                ema_alpha=ema_alpha,
+                ema_input_alpha=ema_input_alpha,
+            )
         modules.append(layer)
         if not is_last:
             modules.append(nn.ReLU())
@@ -119,6 +158,28 @@ def build_model_from_cfg(cfg: Dict, num_classes: int = 100) -> nn.Module:
             dropout_rate=life_cnn_cfg.get('dropout_rate', 0.1),
         )
         backbone_out_features = backbone.output_dim
+    elif backbone_type == "optimized_life_cnn":
+        # ✅ 新增：支持优化的生命卷积网络
+        from life_NN.models.optimized_life_cnn import OptimizedLifeCnnBackbone
+        
+        optimized_cfg = cfg.get("model", {}).get("optimized_life_cnn_config", {})
+        
+        # 从LNN配置中获取生命机制参数
+        lnn_config = cfg.get("lnn", {})
+        if 'life_config' not in optimized_cfg and lnn_config:
+            optimized_cfg['life_config'] = {
+                'life_init': lnn_config.get('life_init', 3.0),
+                'life_decay': lnn_config.get('life_decay', 0.0008),
+                'death_threshold': lnn_config.get('death_threshold', 0.08),
+                'kill_fraction_max': lnn_config.get('kill_fraction_max', 0.12),
+                'ema_alpha': lnn_config.get('ema_alpha', 0.95),
+            }
+        
+        backbone = OptimizedLifeCnnBackbone(
+            num_classes=cfg["dataset"]["num_classes"],
+            **optimized_cfg
+        )
+        backbone_out_features = backbone.output_dim
     else:
         raise ValueError(f"Unsupported backbone type: {backbone_type}")
     
@@ -155,6 +216,25 @@ def train(cfg: Dict) -> None:
 
     # 构建模型、优化器与调度器（支持 warmup + cosine）
     model = build_model_from_cfg(cfg, cfg["dataset"]["num_classes"]).to(device)
+    
+    # 初始化准确率敏感性分析器（如果启用了准确率指导功能）
+    sensitivity_analyzer = None
+    if cfg.get("accuracy_guidance", {}).get("enabled", False):
+        analyzer_cfg = cfg.get("accuracy_guidance", {}).get("analyzer", {})
+        
+        # 构建任务特定的报告保存目录
+        base_report_dir = analyzer_cfg.get("report_save_dir", "./accuracy_analysis_reports")
+        task_report_dir = f"{base_report_dir}/cifar100"
+        
+        sensitivity_analyzer = AccuracySensitivityAnalyzer(
+            model=model,
+            device=device,
+            default_max_samples=int(analyzer_cfg.get("default_max_samples", 100)),
+            max_analysis_time=float(analyzer_cfg.get("max_analysis_time", 30.0)),
+            enable_smart_sampling=bool(analyzer_cfg.get("enable_smart_sampling", True)),
+            save_detailed_reports=bool(analyzer_cfg.get("save_detailed_reports", True)),
+            report_save_dir=task_report_dir,
+        )
     opt = torch.optim.AdamW(
         model.parameters(),
         lr=float(cfg["train"]["optimizer"]["lr"]),
@@ -346,6 +426,36 @@ def train(cfg: Dict) -> None:
 
             # 生命神经网络监控和动态调整
             global_step = epoch * steps_per_epoch + it + 1
+            
+            # 执行准确率敏感性分析（如果启用）
+            if sensitivity_analyzer is not None and (epoch + 1) > surgery_warmup_epochs:
+                analysis_interval = cfg.get("accuracy_guidance", {}).get("analyzer", {}).get("analysis_interval", 1000)
+                if global_step % analysis_interval == 0:
+                    print(f"🔍 执行敏感性分析 (步骤 {global_step})...")
+                    try:
+                        # 准备分析数据
+                        analysis_data = []
+                        for batch_x, batch_y in dl_val:
+                            batch_x, batch_y = batch_x.to(device), batch_y.to(device)
+                            analysis_data.append((batch_x, batch_y))
+                            if len(analysis_data) >= 5:  # 限制分析数据量
+                                break
+                        
+                        # 执行敏感性分析
+                        report_path = sensitivity_analyzer.analyze_network_sensitivity(
+                            data=analysis_data,
+                            current_step=global_step
+                        )
+                        
+                        if report_path:
+                            print(f"Analysis report saved to: {report_path}")
+                            suggestions = sensitivity_analyzer.get_latest_suggestions()
+                            if suggestions:
+                                print(f"✅ 敏感性分析完成 - 建议: {len(suggestions)} 条")
+                            else:
+                                print("✅ 敏感性分析完成 - 无特殊建议")
+                    except Exception as e:
+                        print(f"⚠️ 敏感性分析失败: {e}")
             
             # 初始化神经元活动跟踪器（如果还没有初始化）
             if (epoch + 1) > surgery_warmup_epochs and isinstance(model[1], LifeSequential):

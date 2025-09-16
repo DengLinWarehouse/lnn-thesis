@@ -32,6 +32,7 @@ class EnhancedLNNConfigManager:
         self.models_dir = self.config_root / "models" 
         self.modes_dir = self.config_root / "modes"
         self.tasks_dir = self.config_root / "tasks"
+        self.features_dir = self.config_root / "features"
         
         # 配置缓存
         self._config_cache = {}
@@ -45,6 +46,11 @@ class EnhancedLNNConfigManager:
         for dir_path in required_dirs:
             if not dir_path.exists():
                 raise FileNotFoundError(f"必需的配置目录不存在: {dir_path}")
+        
+        # features目录是可选的，如果不存在则创建
+        if not self.features_dir.exists():
+            print(f"⚠️ features目录不存在，将创建: {self.features_dir}")
+            self.features_dir.mkdir(exist_ok=True)
         
         # 验证关键公共配置文件
         required_common_files = [
@@ -135,6 +141,51 @@ class EnhancedLNNConfigManager:
         
         return copy.deepcopy(self._config_cache[cache_key])
     
+    def load_feature_config(self, feature_name: str) -> Dict[str, Any]:
+        """
+        加载功能特性配置
+        
+        Args:
+            feature_name: 功能名称 (enhanced_depth_adjustment/aggressive_evolution/balanced_growth等)
+            
+        Returns:
+            功能配置字典
+        """
+        cache_key = f"feature_{feature_name}"
+        if cache_key not in self._config_cache:
+            config_path = self.features_dir / f"{feature_name}.yaml"
+            if config_path.exists():
+                with open(config_path, 'r', encoding='utf-8') as f:
+                    self._config_cache[cache_key] = yaml.safe_load(f)
+            else:
+                print(f"⚠️ 功能配置文件不存在: {config_path}")
+                return {}
+        
+        return copy.deepcopy(self._config_cache[cache_key])
+    
+    def load_features_by_switches(self, feature_switches: Dict[str, bool]) -> Dict[str, Any]:
+        """
+        根据功能开关加载相应的功能配置
+        
+        Args:
+            feature_switches: 功能开关字典，例如 {"enhanced_depth_adjustment": True, "aggressive_evolution": False}
+            
+        Returns:
+            合并后的功能配置字典
+        """
+        combined_features = {}
+        
+        for feature_name, enabled in feature_switches.items():
+            print(f"  🔧 加载功能配置: {feature_name}")
+            feature_config = self.load_feature_config(feature_name)
+            if feature_config:
+                # 根据开关设置功能的enabled状态
+                if feature_name in feature_config:
+                    feature_config[feature_name]['enabled'] = enabled
+                combined_features = self._deep_merge_config(combined_features, feature_config)
+        
+        return combined_features
+    
     def build_unified_config(self, task_name: str, 
                            mode_name: Optional[str] = None,
                            custom_overrides: Optional[Dict[str, Any]] = None,
@@ -209,6 +260,29 @@ class EnhancedLNNConfigManager:
         print(f"  🎯 加载 {task_name} 任务配置...")
         task_config = self.load_task_config(task_name)
         unified_config = self._deep_merge_config(unified_config, task_config)
+        
+        # 5.5. 处理LNN功能配置
+        if 'lnn_features' in unified_config:
+            print("  🔧 处理LNN功能配置...")
+            feature_switches = unified_config.get('lnn_features', {})
+            feature_configs = self.load_features_by_switches(feature_switches)
+            
+            # 合并功能配置
+            if feature_configs:
+                unified_config = self._deep_merge_config(unified_config, feature_configs)
+            
+            # 应用功能特定的覆盖配置
+            if 'feature_overrides' in unified_config:
+                print("  🔧 应用功能特定覆盖配置...")
+                feature_overrides = unified_config.pop('feature_overrides')
+                for feature_name, overrides in feature_overrides.items():
+                    if feature_switches.get(feature_name, False):
+                        # 将覆盖配置应用到对应的功能配置上
+                        if feature_name in unified_config:
+                            unified_config[feature_name] = self._deep_merge_config(
+                                unified_config.get(feature_name, {}), 
+                                overrides
+                            )
         
         # 6. 应用自定义覆盖
         if custom_overrides:

@@ -43,11 +43,8 @@
 # 一键启动，智能引导
 python super_launcher.py
 
-# 或指定快速配置
+# 快速启动CIFAR-100训练
 python super_launcher.py --task cifar100 --strategy balanced --auto-yes
-
-# 系统状态检查
-python super_launcher.py --status
 ```
 
 ### 📊 方式二：配置文件直接训练（推荐专业用户）
@@ -61,12 +58,9 @@ python life_NN/run_unified_experiment.py --config life_NN/configs/tasks/ptb.yaml
 
 # 信用卡欺诈检测训练
 python life_NN/run_unified_experiment.py --config life_NN/configs/tasks/creditcardfraud.yaml
-
-
-
-# 自定义恢复策略训练
-python life_NN/run_unified_experiment.py --config life_NN/configs/tasks/cifar100.yaml --resume_policy finetune
 ```
+
+> 📚 **完整命令参考**: 查看 [COMMAND_REFERENCE.md](COMMAND_REFERENCE.md) 获取所有可用命令和详细使用说明
 
 ---
 
@@ -95,18 +89,17 @@ python life_NN/configs/enhanced_config_manager.py cifar100 --summary
 
 #### 2. 训练启动方式
 ```bash
-# 方式一：智能引导（推荐新手）
+# 智能引导启动（推荐新手）
 python super_launcher.py
 
-# 方式二：直接配置文件训练（推荐专业用户）
+# 直接配置文件训练（推荐专业用户）
 python life_NN/run_unified_experiment.py --config life_NN/configs/tasks/cifar100.yaml
-
-# 恢复训练（resume_policy在配置文件中设置）
-python life_NN/run_unified_experiment.py --config life_NN/configs/tasks/cifar100.yaml --resume_policy finetune
 
 # 系统状态检查
 python super_launcher.py --status
 ```
+
+> 📚 **更多命令**: 查看 [COMMAND_REFERENCE.md](COMMAND_REFERENCE.md) 获取完整的命令列表和使用说明
 
 #### 3. 恢复训练策略说明
 三个配置文件都支持以下恢复策略（通过修改配置文件中的`resume_policy`）：
@@ -123,11 +116,10 @@ python super_launcher.py --status
 python historical_data_analysis/run_dashboard.py
 
 # 详细日志分析
-python -m analyze_logs path/to/experiment/dir
-
-# 交互式分析
-python analyze_logs/interactive_analyzer.py
+python -m analyze_logs
 ```
+
+> 📚 **完整功能**: 查看 [COMMAND_REFERENCE.md](COMMAND_REFERENCE.md) 了解所有高级功能和分析工具
 
 ---
 
@@ -178,7 +170,7 @@ graph TB
 ### 🛠️ 开发文档
 - [项目管理规范](docs/technical_docs/项目管理规范.md) - 开发规范
 - [文件索引](File_index.md) - 完整文件清单
-- [TRAINING_COMMANDS.md](TRAINING_COMMANDS.md) - 训练命令完整指南
+- [COMMAND_REFERENCE.md](COMMAND_REFERENCE.md) - 统一命令参考手册
 - [增强深度调整API文档](docs/增强深度调整API文档.md) - API接口文档
 
 ---

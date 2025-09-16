@@ -1,0 +1,32 @@
+# LNN增强深度调整功能配置
+# 注释格式说明：参数名称 # 参数含义/名称 作用
+# 如果有多个参数值：#参数值1：作用，参数值2：作用
+
+enhanced_depth_adjustment:
+  enabled: false                           # 功能开关 控制是否启用增强深度调整
+  
+  task_complexity:
+    auto_analyze: true                      # 自动分析开关 是否自动分析任务复杂度
+    data_analysis_ratio: 0.05               # 数据采样比例 用于复杂度分析的数据比例
+    complexity_factors:
+      data_complexity: 0.4                  # 数据复杂度权重 评估数据本身的复杂度
+      label_complexity: 0.3                 # 标签复杂度权重 评估标签分布的复杂度
+      learning_complexity: 0.3              # 学习复杂度权重 评估学习过程的复杂度
+    
+  health_evaluation:
+    weights:
+      activity_score: 0.3                   # 神经元活跃度权重 活跃神经元比例的重要性
+      info_flow_efficiency: 0.25            # 信息流效率权重 信息传递效果的重要性
+      gradient_health: 0.25                 # 梯度健康权重 梯度传播质量的重要性
+      training_stability: 0.1               # 训练稳定性权重 训练过程稳定性的重要性
+      generalization_contribution: 0.1      # 泛化贡献权重 泛化能力提升的重要性
+    
+  progressive_adjustment:
+    initial_phase: "conservative"           # 初始阶段策略 conservative:保守, balanced:平衡, aggressive:激进
+    phase_transition_threshold: 0.8        # 阶段转换阈值 性能改善达到此比例时切换策略
+    stability_periods: 8                   # 稳定观察周期 观察性能稳定性的epoch数
+    
+  coordinator:
+    enable_auto_adaptation: true           # 自动适应开关 是否根据训练状态自动调整策略
+    check_interval: 8                      # 检查间隔 每多少个epoch检查一次状态
+    adaptation_sensitivity: 0.6            # 适应敏感度 对性能变化的敏感程度

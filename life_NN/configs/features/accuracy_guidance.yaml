@@ -1,0 +1,28 @@
+# LNN准确率指导功能配置
+# 注释格式说明：参数名称 # 参数含义/名称 作用
+# 如果有多个参数值：#参数值1：作用，参数值2：作用
+
+accuracy_guidance:
+  enabled: false                           # 功能开关 控制是否启用准确率指导
+  mode: "disabled"                         # 指导模式 disabled:禁用, beginner:新手, balanced:平衡, aggressive:激进, conservative:保守, custom:自定义
+  
+  sensitivity_analysis:
+    enabled: true                          # 敏感性分析开关 是否分析神经元对准确率的敏感性
+    sample_ratio: 0.1                      # 采样比例 用于敏感性分析的数据比例
+    parallel_analysis: true                # 并行分析开关 是否使用多进程并行分析
+    batch_size: 32                         # 分析批次大小 敏感性分析的批处理大小
+    analysis_interval: 1000                # 分析间隔 每多少步执行一次敏感性分析
+    
+  analyzer:
+    default_max_samples: 100               # 默认最大样本数 用于敏感性分析的样本数量
+    max_analysis_time: 300.0               # 最大分析时间 单次分析的时间限制(秒)
+    enable_smart_sampling: true            # 智能采样开关 是否启用智能采样策略
+    save_detailed_reports: true            # 详细报告保存开关 是否保存详细分析报告
+    report_save_dir: "./accuracy_analysis_reports"  # 报告保存目录 分析报告的存储路径
+    
+  multi_objective:
+    enabled: true                          # 多目标优化开关 是否同时优化多个目标
+    weights:
+      accuracy: 0.6                        # 准确率权重 准确率在多目标中的重要性
+      efficiency: 0.2                      # 效率权重 计算效率在多目标中的重要性
+      generalization: 0.2                  # 泛化性权重 泛化能力在多目标中的重要性

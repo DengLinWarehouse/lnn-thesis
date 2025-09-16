@@ -1,7 +1,7 @@
-# 传统模式配置
-# 原始LNN，无准确率指导
+# LNN基础模式配置
+# 生命神经网络基础功能，无准确率指导增强
 
-# 🎯 训练参数（传统设置）
+# 🎯 训练参数（基础设置）
 training:
   epochs: 100                       # 标准轮数
   batch_size: 128                   # 标准批次大小
@@ -9,14 +9,14 @@ training:
   val_interval: 500                 # 标准验证间隔
   checkpoint_interval_epochs: 5     # 标准检查点保存
 
-# ⚙️ 优化器配置（传统设置）
+# ⚙️ 优化器配置（基础设置）
 optimizer:
   type: AdamW
   lr: 0.001                         # 标准学习率
   weight_decay: 1e-4
   betas: [0.9, 0.999]
 
-# 🧬 LNN核心配置（传统）
+# 🧬 LNN核心配置（基础功能）
 lnn:
   life_decay: 1e-4
   death_threshold: 2.0
@@ -27,10 +27,10 @@ lnn:
 
 # 🎯 准确率指导配置（禁用）
 accuracy_guidance:
-  enabled: false                    # 传统模式禁用准确率指导
+  enabled: false                    # 基础模式禁用准确率指导增强
 
-# 🔧 传统LNN特性
-traditional_features:
-  enable_basic_life_cycle: true     # 基础生命周期
-  enable_simple_surgery: true      # 简单手术
-  enable_gradient_based_pruning: true  # 基于梯度的剪枝
+# 🔧 LNN基础功能特性
+lnn_basic_features:
+  enable_life_cycle: true           # 神经元生命周期管理
+  enable_structure_surgery: true   # 网络结构手术
+  enable_importance_pruning: true  # 基于重要性的剪枝

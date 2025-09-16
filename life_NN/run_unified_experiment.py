@@ -1,21 +1,21 @@
 """
 生命神经网络统一实验入口脚本 v2.0
-支持传统LNN、增强深度调整和激进式进化策略的统一管理
+支持生命神经网络的多种运行模式和功能特性的统一管理
 
 主要功能：
-- 自动检测配置中的策略类型
-- 根据策略类型自动启用相应的进化机制
-- 统一的训练流程，支持所有LNN变体
+- 自动检测配置中的LNN运行模式
+- 根据模式自动启用相应的LNN功能特性
+- 统一的训练流程，支持LNN的所有功能配置
 - 智能的配置管理和验证
 
 使用示例：
-    # 传统LNN训练
+    # LNN基础模式训练
     python life_NN/run_unified_experiment.py --config life_NN/configs/tasks/cifar100.yaml
     
-    # 激进式进化策略训练
+    # LNN激进模式训练（启用激进式进化功能）
     python life_NN/run_unified_experiment.py --config life_NN/configs/tasks/cifar100_aggressive.yaml
     
-    # 启用激进式进化的传统配置
+    # 为基础配置启用激进进化功能
     python life_NN/run_unified_experiment.py --config life_NN/configs/tasks/cifar100.yaml --enable-aggressive
 """
 from __future__ import annotations
@@ -349,7 +349,7 @@ _ROOT = os.path.dirname(_HERE)
 if _ROOT not in sys.path:
     sys.path.insert(0, _ROOT)
 
-from life_NN.utils.config_utils import load_config, set_global_seed, ensure_dir, validate_config
+from life_NN.configs.config_utils import load_config, set_global_seed, ensure_dir, validate_config
 from life_NN.configs.enhanced_config_manager import (
     EnhancedLNNConfigManager, 
     enable_aggressive_evolution_for_config,
@@ -357,15 +357,15 @@ from life_NN.configs.enhanced_config_manager import (
 )
 
 
-def detect_evolution_strategy(config: Dict[str, Any]) -> str:
+def detect_lnn_mode(config: Dict[str, Any]) -> str:
     """
-    检测配置中的进化策略类型
+    检测配置中的LNN运行模式
     
     Args:
         config: 配置字典
         
     Returns:
-        策略类型: 'traditional', 'enhanced', 'aggressive'
+        LNN运行模式: 'basic', 'enhanced', 'aggressive'
     """
     # 检查lnn配置中的layer_dynamics
     lnn_config = config.get('lnn', {})
@@ -380,34 +380,34 @@ def detect_evolution_strategy(config: Dict[str, Any]) -> str:
     elif strategy_type == 'enhanced':
         return 'enhanced'
     else:
-        return 'traditional'
+        return 'basic'
 
 
-def setup_evolution_coordinator(config: Dict[str, Any], strategy_type: str) -> Optional[Any]:
+def setup_lnn_coordinator(config: Dict[str, Any], lnn_mode: str) -> Optional[Any]:
     """
-    根据策略类型设置进化协调器
+    根据LNN运行模式设置功能协调器
     
     Args:
         config: 配置字典
-        strategy_type: 策略类型
+        lnn_mode: LNN运行模式
         
     Returns:
-        进化协调器实例或None
+        LNN功能协调器实例或None
     """
-    if strategy_type == 'aggressive':
+    if lnn_mode == 'aggressive':
         try:
             from life_NN.utils.surgery.enhanced_depth_adjustment import EvolutionCoordinator
             
-            # 创建激进式进化协调器
+            # 创建LNN激进模式协调器
             coordinator = EvolutionCoordinator()
-            print("🚨 激进式进化协调器已启用")
+            print("🚨 LNN激进模式协调器已启用")
             return coordinator
         except ImportError as e:
-            print(f"⚠️ 无法导入激进式进化协调器: {e}")
-            print("   将使用传统训练模式")
+            print(f"⚠️ 无法导入LNN激进模式协调器: {e}")
+            print("   将使用LNN基础模式")
             return None
     
-    elif strategy_type == 'enhanced':
+    elif lnn_mode == 'enhanced':
         try:
             from life_NN.utils.surgery.enhanced_depth_adjustment import EnhancedDepthCoordinator
             
@@ -446,8 +446,12 @@ def run_experiment_with_evolution(config: Dict[str, Any], mode: str, evolution_c
     
     # 根据数据集类型选择训练器
     if dataset_name in ['cifar100', 'cifar-100']:
-        from life_NN.trainers.accuracy_guided_cifar100 import AccuracyGuidedCIFAR100Trainer as TrainerClass
-        trainer_class = TrainerClass
+        # 使用统一的CIFAR-100训练器，支持准确率指导功能开关
+        print("✅ 使用统一的CIFAR-100训练器")
+        
+        # 直接调用函数式训练器
+        from life_NN.trainers.cifar100 import train as cifar100_train
+        return cifar100_train(config)
     elif dataset_name in ['creditcardfraud', 'credit']:
         # 使用专门的信用卡欺诈检测训练器
         print("✅ 使用专门的信用卡欺诈检测训练器")
@@ -613,8 +617,8 @@ def main() -> None:
                        help="YAML配置文件路径")
     parser.add_argument("--mode", type=str, 
                        choices=["train_from_scratch", "resume_training"], 
-                       default="train_from_scratch",
-                       help="训练模式")
+                       default=None,
+                       help="训练模式（可选，覆盖配置文件中的设置）")
     parser.add_argument("--enable-aggressive", action="store_true",
                        help="为传统配置启用激进式进化策略")
     parser.add_argument("--force-poor-network", action="store_true",
@@ -667,9 +671,9 @@ def main() -> None:
             print("\n📊 配置摘要:")
             print(manager.get_config_summary(config))
         
-        # 检测进化策略类型
-        strategy_type = detect_evolution_strategy(config)
-        print(f"\n🔬 检测到进化策略: {strategy_type}")
+        # 检测LNN运行模式
+        lnn_mode = detect_lnn_mode(config)
+        print(f"\n🔬 检测到LNN运行模式: {lnn_mode}")
         
         # 设置随机种子
         # 优先从seed_list获取种子，如果没有则使用seed，最后默认为42
@@ -689,19 +693,29 @@ def main() -> None:
         ensure_dir(output_dir)
         print(f"📁 输出目录: {output_dir}")
         
-        # 设置进化协调器
-        evolution_coordinator = setup_evolution_coordinator(config, strategy_type)
+        # 设置LNN功能协调器
+        lnn_coordinator = setup_lnn_coordinator(config, lnn_mode)
+        
+        # 确定训练模式：优先使用配置文件中的设置，命令行参数作为覆盖
+        if args.mode is not None:
+            # 命令行指定了模式，使用命令行参数
+            training_mode = args.mode
+            print(f"🔧 使用命令行指定的训练模式: {training_mode}")
+        else:
+            # 从配置文件中获取训练模式
+            training_mode = config.get('train', {}).get('run_mode', 'train_from_scratch')
+            print(f"📋 使用配置文件中的训练模式: {training_mode}")
         
         # 运行实验
-        print(f"\n🎯 开始实验 - 模式: {args.mode}")
-        run_experiment_with_evolution(config, args.mode, evolution_coordinator)
+        print(f"\n🎯 开始实验 - 模式: {training_mode}")
+        run_experiment_with_evolution(config, training_mode, lnn_coordinator)
         
         print("\n✅ 实验完成！")
         
-        # 如果使用了进化协调器，显示统计信息
-        if evolution_coordinator and hasattr(evolution_coordinator, 'get_evolution_statistics'):
+        # 如果使用了LNN功能协调器，显示统计信息
+        if lnn_coordinator and hasattr(lnn_coordinator, 'get_evolution_statistics'):
             print("\n📈 进化统计:")
-            stats = evolution_coordinator.get_evolution_statistics()
+            stats = lnn_coordinator.get_evolution_statistics()
             for key, value in stats.items():
                 print(f"  {key}: {value}")
     

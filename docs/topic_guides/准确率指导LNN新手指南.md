@@ -7,10 +7,10 @@
 > **版本**: v2.2 - 配置管理系统重构版  
 > **更新**: 集成智能配置生成，零配置启动准确率指导功能
 >
-> 📚 **完整使用教程**: 请优先参考 [新手使用指南.md](新手使用指南.md) 获取完整的系统使用方法  
-> 🚀 **快速开始**: 项目概览和安装请查看 [README.md](README.md)  
-> 🔧 **命令手册**: 详细命令请参考 [训练模式操作手册.md](训练模式操作手册.md)
-> 🆕 **配置管理**: 查看 [life_NN/configs/README.md](life_NN/configs/README.md) 了解新配置系统
+> 📚 **完整使用教程**: 请优先参考 [新手使用指南.md](../user_guides/新手使用指南.md) 获取完整的系统使用方法  
+> 🚀 **快速开始**: 项目概览和安装请查看 [README.md](../../README.md)  
+> 🔧 **命令手册**: 详细命令请参考 [COMMAND_REFERENCE.md](../../COMMAND_REFERENCE.md)
+> 🆕 **配置管理**: 查看 [life_NN/configs/README.md](../../life_NN/configs/README.md) 了解新配置系统
 
 ## 🎯 第一次使用（3分钟快速开始）
 
@@ -26,11 +26,13 @@ python life_NN/configs/enhanced_config_manager.py cifar100 --summary
 ### 第1步：使用统一启动器（推荐）
 ```bash
 # 新推荐方式 - 使用统一管理系统
-python master_launcher.py --task cifar100 --mode beginner --yes
+python super_launcher.py --task cifar100 --mode beginner --yes
 
 # 传统方式（仍然可用）
 python run_accuracy_guided_experiment.py
 ```
+
+> 📚 **所有启动方式**: 查看 [COMMAND_REFERENCE.md](../../COMMAND_REFERENCE.md) 获取完整的启动命令和参数说明
 
 这就够了！系统会自动：
 - 下载CIFAR-100数据集

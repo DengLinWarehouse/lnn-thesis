@@ -1,0 +1,45 @@
+# LNN激进式进化功能配置
+# 注释格式说明：参数名称 # 参数含义/名称 作用
+# 如果有多个参数值：#参数值1：作用，参数值2：作用
+
+aggressive_evolution:
+  enabled: false                          # 功能开关 控制是否启用激进式进化
+  auto_activation: true                    # 自动激活开关 是否根据网络表现自动启用
+  
+  activation_conditions:
+    accuracy_threshold: 0.25               # 准确率触发阈值 低于此值触发激进进化
+    loss_threshold: 3.0                    # 损失触发阈值 高于此值触发激进进化
+    stagnation_epochs: 8                   # 停滞检测周期 连续多少epoch无改善触发
+    gradient_norm_threshold: 0.01          # 梯度范数阈值 梯度过小时触发
+  
+  rescue_mode:
+    activation_thresholds:
+      accuracy_threshold: 0.2              # 救援模式准确率阈值 极低准确率启动救援
+      loss_threshold: 4.0                  # 救援模式损失阈值 极高损失启动救援
+      gradient_norm_threshold: 0.005       # 救援模式梯度阈值 梯度消失启动救援
+      stagnation_epochs: 12                # 救援模式停滞周期 长期无改善启动救援
+    rescue_parameters:
+      insertion_probability: 0.8           # 救援插入概率 新层插入的概率
+      max_insertions_per_epoch: 3          # 救援最大插入数 每epoch最多插入层数
+      compatibility_threshold: 0.3         # 救援兼容性阈值 层间兼容性要求
+      cooldown_period: 15                  # 救援冷却周期 连续救援间隔的epoch数
+      
+  evolution_strategies:
+    conservative:
+      insertion_probability: 0.25          # 保守插入概率 新层插入的概率
+      max_insertions_per_step: 1           # 保守最大插入数 每步最多插入层数
+      depth_bias: 0.8                      # 保守深度偏好 深度vs宽度增长偏好
+    balanced:
+      insertion_probability: 0.4           # 平衡插入概率 新层插入的概率
+      max_insertions_per_step: 2           # 平衡最大插入数 每步最多插入层数
+      depth_bias: 0.7                      # 平衡深度偏好 深度vs宽度增长偏好
+    aggressive:
+      insertion_probability: 0.6           # 激进插入概率 新层插入的概率
+      max_insertions_per_step: 3           # 激进最大插入数 每步最多插入层数
+      depth_bias: 0.6                      # 激进深度偏好 深度vs宽度增长偏好
+      
+  safety_protection:
+    max_network_size: 20000000             # 最大网络规模 网络参数数量上限
+    min_network_size: 10000                # 最小网络规模 网络参数数量下限
+    max_depth: 25                          # 最大网络深度 网络层数上限
+    stability_check_interval: 5            # 稳定性检查间隔 每多少epoch检查网络稳定性

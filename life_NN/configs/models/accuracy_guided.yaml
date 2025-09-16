@@ -177,9 +177,10 @@ accuracy_guided_training:
     
   # 训练器配置
   trainer_config:
-    trainer_class: AccuracyGuidedCIFAR100Trainer
+    trainer_class: CIFAR100Trainer       # 使用统一的CIFAR-100训练器
     enable_sensitivity_logging: true     # 启用敏感性日志
     enable_guidance_logging: true        # 启用指导日志
+    # 注意：准确率指导功能现在通过 accuracy_guidance.enabled 配置控制
     
   # 优化器状态管理
   optimizer_management:

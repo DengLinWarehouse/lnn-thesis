@@ -9,7 +9,8 @@ from typing import Optional, Dict, Any, Tuple
 import torch
 import torch.nn as nn
 from life_NN.models.layers import LifeSequential, LifeLinear, LifeConv2d
-from .layer_coordinator import surgery_step as new_surgery_step, create_surgery_plan
+# from .layer_coordinator import surgery_step as new_surgery_step, create_surgery_plan
+# 注意：layer_coordinator已删除，这些函数需要从其他地方导入或重新实现
 
 
 def surgery_step(

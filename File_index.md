@@ -1,7 +1,7 @@
 # 生命神经网络项目文件索引
 
 > **项目状态**: ✅ 训练任务统一化改进完成  
-> **最后更新**: 2025年9月12日
+> **最后更新**: 2025年9月14日
 > **版本**: v2.5 - 训练任务统一化版
 
 ## 🎯 项目核心特色
@@ -201,266 +201,271 @@ LifeNeuralNetwork/                              # 项目根目录 - 生命神经
 │       ├── check_dependencies()               # 检查必要依赖包
 │       └── main()                             # 启动Streamlit服务器
 │
-├── 📁 life_NN/                              # 生命神经网络（LNN）实验模块
-│   ├── 📁 configs/                          # 🆕 科学配置管理系统v2.0（已重构）
-│   │   ├── 📁 common/                       # 公共配置
-│   │   │   └── base.yaml                    # 基础配置（LNN参数、训练设置等）
-│   │   ├── 📁 models/                       # 模型架构配置
-│   │   │   ├── cnn.yaml                     # CNN架构配置
-│   │   │   ├── mlp.yaml                     # MLP架构配置
-│   │   │   └── lstm.yaml                    # LSTM架构配置 🆕
-│   │   ├── 📁 tasks/                        # 任务特定配置（统一位置）
-│   │   │   ├── cifar100.yaml                # CIFAR-100任务配置 ✅🆕统一化
-│   │   │   ├── creditcardfraud.yaml         # 信用卡欺诈检测配置 ✅
-│   │   │   ├── ptb.yaml                     # Penn Treebank语言模型配置 已迁移
-│   │   │   ├── 🆕 cifar100_aggressive.yaml # CIFAR-100激进式进化配置 🆕
-│   │   │   ├── 🆕 creditcardfraud_aggressive.yaml # 信用卡激进式进化配置 🆕
-│   │   │   └── 🆕 cifar100_balanced.yaml   # CIFAR-100深度-宽度平衡配置 🆕
-│   │   ├── 📁 common/                      # 公共配置模块 🆕
-│   │   │   ├── base.yaml                  # 基础配置
-│   │   │   ├── lnn_defaults.yaml          # LNN默认参数
-│   │   │   ├── model_life_defaults.yaml   # 模型生命参数
-│   │   │   └── training_defaults.yaml     # 训练默认参数
-│   │   ├── 📁 models/                      # 模块化配置文件 🆕
-│   │   │   ├── accuracy_guided.yaml        # 准确率指导预设配置
-│   │   │   ├── cnn.yaml                    # CNN模型配置
-│   │   │   ├── lstm.yaml                   # LSTM模型配置
-│   │   │   └── mlp.yaml                    # MLP模型配置
-│   │   ├── enhanced_config_manager.py      # 增强统一配置管理器
-│   │   ├── config_utils.py                  # 配置管理工具（支持分层继承）
-│   │   │   ├── load_config()                # 加载配置文件
-│   │   │   ├── deep_merge_dict()            # 深度合并配置字典
-│   │   │   ├── build_full_config()          # 构建完整配置
-│   │   │   ├── validate_config()            # 增强配置校验（深度校验）🆕
-│   │   │   └── load_cifar100_config()       # 加载CIFAR-100配置
-│   │   └── config_comparison.py            # 配置对比验证工具 🆕
-│   │       ├── ConfigComparator类           # 配置对比器
-│   │       ├── compare_configs()            # 对比LNN与经典NN配置
-│   │       ├── generate_report()            # 生成配置差异报告
-│   │       └── perform_significance_test()  # 统计显著性检验
+├── 📁 life_NN/                              # 🧬 生命神经网络（LNN）核心实验模块
+│   ├── 📁 configs/                          # ⚙️ 科学配置管理系统 v3.0（四层架构）
+│   │   ├── 📁 common/                       # 🔗 公共基础配置层
+│   │   │   ├── lnn_defaults.yaml            # LNN核心参数默认值（生命机制、手术间隔等）
+│   │   │   ├── training_defaults.yaml       # 训练通用参数（优化器、学习率、批大小等）
+│   │   │   └── model_life_defaults.yaml     # 模型生命参数（生命值范围、衰减率等）
+│   │   ├── 📁 models/                       # 🏗️ 模型架构配置层
+│   │   │   ├── life_cnn.yaml                # 生命卷积网络架构配置
+│   │   │   ├── life_lstm.yaml               # 生命LSTM网络架构配置
+│   │   │   ├── life_mlp.yaml                # 生命MLP网络架构配置
+│   │   │   └── accuracy_guided.yaml         # 准确率指导预设配置
+│   │   ├── 📁 modes/                        # 🎚️ 训练模式配置层（新增）
+│   │   │   ├── beginner.yaml                # 新手模式：保守参数，稳定训练
+│   │   │   ├── balanced.yaml                # 平衡模式：适中参数，性能与稳定兼顾
+│   │   │   ├── advanced.yaml                # 高级模式：激进参数，追求极致性能
+│   │   │   ├── aggressive.yaml              # 激进进化模式：差网络救援策略
+│   │   │   └── traditional.yaml             # 传统模式：接近经典NN的保守设置
+│   │   ├── 📁 tasks/                        # 🎯 任务特定配置层（统一化）
+│   │   │   ├── cifar100.yaml                # ✅ CIFAR-100任务配置（统一输出格式）
+│   │   │   ├── creditcardfraud.yaml         # ✅ 信用卡欺诈检测配置（统一日志）
+│   │   │   └── ptb.yaml                     # ✅ Penn Treebank语言模型配置（统一检查点）
+│   │   │
+│   │   ├── enhanced_config_manager.py       # 🎛️ 增强配置管理器（四层继承）
+│   │   │   ├── EnhancedLNNConfigManager类   # 主配置管理器类
+│   │   │   ├── build_unified_config()       # 四层配置智能合并
+│   │   │   ├── load_mode_config()           # 模式配置加载
+│   │   │   ├── validate_config_integrity()  # 配置完整性验证
+│   │   │   └── generate_config_summary()    # 配置摘要生成
+│   │   ├── config_utils.py                  # 🔧 配置工具集（深度校验）
+│   │   │   ├── deep_merge_dict()            # 递归配置合并
+│   │   │   ├── validate_config()            # 增强配置校验（类型+范围+一致性）
+│   │   │   ├── load_config()                # 智能配置加载（支持继承）
+│   │   │   └── create_config_backup()       # 配置备份机制
+│   │   ├── CONFIG_STRUCTURE.md             # 📖 四层配置架构说明文档
+│   │   └── CLI_USAGE_GUIDE.md              # 📋 配置管理CLI使用指南
 │   │
-│   ├── 📁 data/                             # LNN数据加载模块
-│   │   └── cifar.py                          # CIFAR数据集加载（与classic_NN相同）
+│   ├── 📁 data/                             # 📊 LNN数据加载模块
+│   │   └── cifar.py                          # CIFAR数据集加载（与classic_NN共享）
 │   │
-│   ├── 📁 experiments/                      # LNN实验结果存储目录
-│   │   ├── 📁 cifar100/                     # CIFAR-100实验结果 🆕统一化
-│   │   │   ├── checkpoints/                  # 🆕统一检查点：best_model.pth/latest.pth/epoch_*.pth
-│   │   │   │   ├── best_model.pth            # 最佳模型检查点
-│   │   │   │   ├── latest.pth                # 最新模型检查点
-│   │   │   │   └── epoch_010.pth             # 周期性检查点
-│   │   │   └── logs/                         # 🆕统一日志：training_data_{seed}.json
-│   │   │       └── training_data_0.json     # 步骤级+epoch级训练数据
+│   ├── 📁 experiments/                      # 🧪 LNN实验结果存储（统一化）
+│   │   ├── 📁 cifar100/                     # CIFAR-100实验结果目录
+│   │   │   ├── 📁 checkpoints/              # ✅ 统一检查点管理
+│   │   │   │   ├── best_model.pth            # 最佳性能模型（自动保存）
+│   │   │   │   ├── latest.pth                # 最新训练状态（断点续训）
+│   │   │   │   └── epoch_010.pth             # 周期性检查点（可配置间隔）
+│   │   │   └── 📁 logs/                     # ✅ 统一日志系统
+│   │   │       └── training_data_0.json     # 步骤级+epoch级训练数据记录
 │   │   ├── 📁 credit/                       # 信用卡欺诈检测实验结果
 │   │   └── 📁 ptb/                          # Penn Treebank实验结果
 │   │
-│   ├── 📁 models/                            # LNN模型定义
-│   │   ├── backbones.py                      # LNN主干网络架构
-│   │   │   ├── CnnSmall类                    # 小型CNN主干（同classic_NN）
-│   │   │   ├── TabMLPBackbone类              # 表格数据MLP主干（同classic_NN）
-│   │   │   ├── LstmSmall类                   # LSTM主干（同classic_NN）
-│   │   │   └── LifeCnnBackbone类             # 生命卷积CNN主干（支持动态剪枝）
-│   │   │       ├── __init__()                # 4阶段渐进式卷积架构初始化
-│   │   │       ├── forward()                 # 前向传播（3→512特征提取）
+│   ├── 📁 models/                            # 🧠 LNN模型架构定义
+│   │   ├── backbones.py                      # 🏗️ LNN主干网络集合
+│   │   │   ├── CnnSmall类                    # 小型CNN主干（经典架构兼容）
+│   │   │   ├── TabMLPBackbone类              # 表格数据MLP主干
+│   │   │   ├── LstmSmall类                   # LSTM主干（语言模型）
+│   │   │   └── LifeCnnBackbone类             # 🆕 生命卷积CNN主干（动态通道剪枝）
+│   │   │       ├── __init__()                # 四阶段渐进式卷积架构（64→128→256→512）
+│   │   │       ├── forward()                 # 前向传播（3通道→512特征）
 │   │   │       ├── get_life_stats()          # 获取所有卷积层生命统计
-│   │   │       ├── step_all_life()           # 更新所有卷积层生命状态
-│   │   │       └── _collect_life_layers()    # 收集管理生命卷积层
-│   │   └── 📁 layers/                       # 模块化LNN核心层实现
-│   │       ├── __init__.py                   # 统一导入接口（已扩展）
-│   │       ├── life_conv.py                  # 生命卷积层
-│   │       │   └── LifeConv2d类              # 具有生命机制的2D卷积层
-│   │       │       ├── forward()             # 卷积前向传播（含通道生命值更新）
-│   │       │       ├── step_life()           # 通道生命值步进更新
-│   │       │       ├── compact_out()         # 压缩输出（移除死亡通道）
-│   │       │       ├── shrink_input_inplace() # 就地收缩输入通道维度
-│   │       │       ├── expand_input_inplace() # 就地扩展输入通道连接
-│   │       │       ├── grow_out()            # 输出层增长（添加新通道）
-│   │       │       └── _attach_importance_hook() # 注册通道重要性计算hook
-│   │       ├── life_linear.py                # 生命线性层
-│   │       │   └── LifeLinear类              # 具有生命机制的线性层
-│   │       │       ├── forward()             # 前向传播（含生命值更新）
-│   │       │       ├── step_life()           # 生命值步进更新
-│   │       │       ├── compact_out()         # 网络压缩（移除死亡神经元）
-│   │       │       ├── shrink_input_inplace() # 就地收缩输入维度
-│   │       │       ├── expand_input_inplace() # 就地扩展输入连接
-│   │       │       └── grow_out()            # 网络扩展（添加新神经元）
-│   │       ├── life_sequential.py            # 生命层容器
-│   │       │   └── LifeSequential类          # LNN层序列容器（支持混合层）
+│   │   │       ├── step_all_life()           # 批量更新卷积层生命状态
+│   │   │       └── _collect_life_layers()    # 生命卷积层管理
+│   │   └── 📁 layers/                       # 🧬 LNN核心生命层实现
+│   │       ├── __init__.py                   # 统一导入接口
+│   │       ├── life_linear.py                # 🧠 生命线性层（神经元级生命机制）
+│   │       │   └── LifeLinear类              # 核心生命线性层
+│   │       │       ├── forward()             # 前向传播+重要性计算
+│   │       │       ├── step_life()           # 生命值更新（衰减+重要性调整）
+│   │       │       ├── compact_out()         # 神经元剪枝（移除死亡神经元）
+│   │       │       ├── grow_out()            # 神经元再生（添加新神经元）
+│   │       │       ├── shrink_input_inplace() # 输入维度收缩
+│   │       │       ├── expand_input_inplace() # 输入维度扩展
+│   │       │       └── _attach_importance_hook() # 重要性计算hook注册
+│   │       ├── life_conv.py                  # 🖼️ 生命卷积层（通道级生命机制）
+│   │       │   └── LifeConv2d类              # 生命2D卷积层
+│   │       │       ├── forward()             # 卷积前向传播+通道重要性
+│   │       │       ├── step_life()           # 通道生命值更新
+│   │       │       ├── compact_out()         # 通道剪枝（移除死亡通道）
+│   │       │       ├── grow_out()            # 通道再生（添加新通道）
+│   │       │       └── _attach_importance_hook() # 通道重要性hook
+│   │       ├── life_sequential.py            # 🔗 生命层序列容器
+│   │       │   └── LifeSequential类          # 混合生命层管理器（Linear+Conv2d）
 │   │       │       ├── forward()             # 序列前向传播
-│   │       │       ├── step_life()           # 更新所有生命层（Linear+Conv2d）
-│   │       │       ├── compact()             # 压缩整个网络（支持混合层）
-│   │       │       ├── regrow()              # 网络重生（支持混合层）
-│   │       │       └── get_lnn_stats()       # 获取网络级LNN统计信息
-│   │       ├── accuracy_guided_life_linear.py # 准确率指导的生命线性层
-│   │       │   └── AccuracyGuidedLifeLinear类 # 基于准确率敏感性的生命线性层
-│   │       │       ├── compute_accuracy_sensitivity() # 计算准确率敏感性
-│   │       │       ├── step_life_with_accuracy() # 结合准确率的生命值更新
-│   │       │       ├── _compute_individual_sensitivity() # 逐个神经元敏感性分析
+│   │       │       ├── step_life()           # 批量生命值更新
+│   │       │       ├── compact()             # 网络整体压缩
+│   │       │       ├── regrow()              # 网络整体再生
+│   │       │       └── get_lnn_stats()       # 网络级LNN统计
+│   │       ├── accuracy_guided_life_linear.py # 🎯 准确率指导生命线性层
+│   │       │   └── AccuracyGuidedLifeLinear类 # 基于准确率敏感性的智能生命层
+│   │       │       ├── compute_accuracy_sensitivity() # 准确率敏感性计算
+│   │       │       ├── step_life_with_accuracy() # 准确率指导的生命值更新
+│   │       │       ├── _compute_individual_sensitivity() # 单神经元敏感性
 │   │       │       ├── _compute_batch_sensitivity() # 批量敏感性分析
 │   │       │       ├── _update_adaptive_weights() # 自适应权重调整
-│   │       │       └── get_accuracy_guidance_stats() # 获取准确率指导统计
-│   │       └── accuracy_guided_life_sequential.py # 准确率指导的顺序容器
-│   │           └── AccuracyGuidedLifeSequential类 # 准确率指导的生命层顺序容器
+│   │       │       └── get_accuracy_guidance_stats() # 准确率指导统计
+│   │       └── accuracy_guided_life_sequential.py # 🎯 准确率指导序列容器
+│   │           └── AccuracyGuidedLifeSequential类 # 网络级准确率指导管理
 │   │               ├── run_accuracy_sensitivity_analysis() # 网络级敏感性分析
 │   │               ├── step_life_with_accuracy() # 多层准确率指导更新
 │   │               ├── _run_parallel_analysis() # 并行敏感性分析
 │   │               ├── _run_serial_analysis() # 串行敏感性分析
-│   │               ├── get_network_accuracy_guidance_stats() # 网络级统计
+│   │               ├── get_network_accuracy_guidance_stats() # 网络统计
 │   │               └── set_accuracy_guidance_config() # 动态配置调整
 │   │
-│   ├── 📁 trainers/                         # LNN训练器模块
-│   │   ├── cifar100.py                       # CIFAR-100 LNN训练器
-│   │   │   ├── train()                       # 主训练函数（支持backbone+head生命更新）
-│   │   │   ├── build_model_from_cfg()        # 构建LNN模型（支持life_cnn选择）
-│   │   │   ├── _build_dynamic_head_from_cfg() # 构建动态LNN分类头
-│   │   │   └── _validate_model()             # LNN模型验证
-│   │   ├── accuracy_guided_cifar100.py    # 准确率指导的CIFAR-100训练器 🆕统一化
-│   │   │   ├── AccuracyGuidedCIFAR100Trainer类 # 准确率指导训练器
-│   │   │   ├── train()                       # 准确率指导的训练循环（含统一日志）
-│   │   │   ├── _train_epoch()                # 单epoch训练（含敏感性分析+神经元报告）
-│   │   │   ├── _update_life_with_accuracy()  # 准确率指导的生命值更新
-│   │   │   ├── _run_sensitivity_analysis()   # 运行敏感性分析
-│   │   │   ├── _perform_surgery()            # 执行结构手术
-│   │   │   ├── _print_neuron_activity_report() # 🆕神经元活动统计报告
-│   │   │   ├── _log_training_progress()      # 🆕统一格式训练进度记录
-│   │   │   ├── build_accuracy_guided_model_from_cfg() # 构建准确率指导模型
-│   │   │   ├── _build_accuracy_guided_head_from_cfg() # 构建准确率指导头部
-│   │   │   └── run_accuracy_guided_training() # 运行准确率指导训练
-│   │   ├── credit.py                         # 信用卡欺诈LNN训练器
-│   │   │   ├── train()                       # 主训练函数（含LNN机制）
-│   │   │   ├── build_model()                 # 构建LNN检测模型
-│   │   │   └── _load_credit_data()           # 数据加载（同classic_NN）
-│   │   └── ptb.py                            # Penn Treebank LNN训练器
-│   │       ├── train()                       # 主训练函数（含LNN机制）
-│   │       ├── build_model()                 # 构建LNN语言模型
-│   │       └── _load_ptb_tokens()            # PTB数据加载（同classic_NN）
+│   ├── 📁 trainers/                         # 🚀 LNN训练器模块（统一化）
+│   │   ├── cifar100.py                       # 🖼️ CIFAR-100统一LNN训练器（支持准确率指导）
+│   │   │   ├── train()                       # ✅ 统一格式训练循环（配置驱动功能）
+│   │   │   │   │                             # 输出：epoch=34 val_top1=60.54% train_loss=0.4188 train_acc=85.16%
+│   │   │   │   │                             # 特性：准确率指导（可选）、敏感性分析、统一输出
+│   │   │   │   │                             # 兼容：optimized_life_cnn/life_cnn/cnn_small
+│   │   │   │   │                             # 功能：通过accuracy_guidance.enabled开关控制
+│   │   │   ├── build_model_from_cfg()        # LNN模型构建（支持所有backbone类型）
+│   │   │   ├── _build_dynamic_head_from_cfg() # 智能LNN分类头构建（LifeLinear/AccuracyGuidedLifeLinear）
+│   │   │   └── AccuracySensitivityAnalyzer   # 集成的敏感性分析器（可选启用）
+│   │   ├── credit.py                         # 💳 信用卡欺诈LNN训练器（统一化）
+│   │   │   ├── train()                       # ✅ 统一格式训练
+│   │   │   │   │                             # 输出：epoch=93 val_auc=0.9746 pr_auc=0.6573 f1=0.0447 recall=0.9388
+│   │   │   ├── build_model()                 # LNN检测模型构建
+│   │   │   └── _load_credit_data()           # 信用卡数据加载
+│   │   └── ptb.py                            # 📝 Penn Treebank LNN训练器（统一化）
+│   │       ├── train()                       # ✅ 统一格式训练
+│   │       │   │                             # 输出：epoch=2 val_loss=6.2064 val_ppl=495.91
+│   │       ├── build_model()                 # LNN语言模型构建
+│   │       └── _load_ptb_tokens()            # PTB数据加载
 │   │
-│   └── 📁 utils/                            # LNN专用工具（已扩展）
-│       ├── enhanced_logging.py              # 增强日志记录系统 🆕
-│       │   ├── EnhancedLNNLogger类          # 增强LNN日志记录器
-│       │   ├── log_surgery_start()          # 记录手术开始
-│       │   ├── log_surgery_kill_phase()     # 记录剪枝阶段详情
-│       │   ├── log_surgery_regrow_phase()   # 记录再生阶段详情
-│       │   ├── log_extreme_parameter_state() # 记录极端参数状态
-│       │   ├── generate_surgery_report()    # 生成手术报告
-│       │   └── create_enhanced_logger()     # 便捷创建函数
-│       ├── neuron_activity_tracker.py    # 神经元活动统计追踪器
-│       │   ├── NeuronActivityTracker类      # 神经元活动统计类
-│       │   ├── update_and_check_report()    # 更新并检查是否需要报告
-│       │   ├── generate_activity_report()   # 生成活动统计报告
-│       │   └── get_network_health_rating()  # 获取网络健康评分
-│       ├── layer_dynamics_logger.py      # 层级动态变化统计记录器
-│       │   ├── LayerDynamicsLogger类        # 层级动态变化日志记录器
-│       │   ├── collect_layer_dynamics()     # 收集层级动态变化统计
-│       │   └── format_dynamics_summary()    # 格式化动态变化摘要
-│       ├── accuracy_sensitivity_analyzer.py # 准确率敏感性分析器
-│       │   ├── AccuracySensitivityAnalyzer类 # 准确率敏感性分析器
-│       │   ├── analyze_network_sensitivity() # 网络级敏感性分析
-│       │   ├── _analyze_single_layer()      # 单层敏感性分析
-│       │   ├── _compute_network_accuracy()  # 计算网络准确率
-│       │   ├── _create_smart_sample_loader() # 创建智能采样加载器
-│       │   ├── _generate_recommendations()  # 生成优化建议
-│       │   ├── get_analysis_summary()       # 获取分析摘要
-│       │   └── export_sensitivity_data()    # 导出敏感性数据
-│       ├── accuracy_guidance_logger.py   # 准确率指导专用日志记录器
-│       │   ├── AccuracyGuidanceLogger类     # 准确率指导日志记录器
-│       │   ├── log_training_step()          # 记录训练步骤
-│       │   ├── log_sensitivity_analysis()   # 记录敏感性分析
-│       │   ├── log_surgery_operation()      # 记录手术操作
-│       │   ├── log_accuracy_guidance_update() # 记录准确率指导更新
-│       │   ├── _extract_network_stats()     # 提取网络统计信息
-│       │   ├── _log_to_tensorboard()        # 记录到TensorBoard
-│       │   ├── _check_alerts()              # 检查报警条件
-│       │   ├── get_training_summary()       # 获取训练摘要
-│       │   └── export_metrics()             # 导出指标数据
-│       ├── training_log_format.md        # 新版训练日志格式说明
-│       ├── training_observability_examples.md # 训练观测性示例文档
-│       ├── enhanced_training_observability.md # 双层级训练观测性系统文档
-│       ├── trainer_validation.py         # 训练器功能完整性验证脚本
-│       └── 📁 surgery/                      # 模块化网络手术工具包（已全面扩展）
-│           ├── __init__.py                   # 统一导入接口（含layer_dynamics支持）
-│           ├── optimizer_state.py            # 优化器状态管理
-│           │   ├── capture_optimizer_snapshot() # 捕获优化器状态快照
-│           │   ├── migrate_optimizer_state() # 优化器状态迁移
-│           │   └── restore_optimizer_snapshot() # 恢复优化器状态
-│           ├── neuron_surgery.py             # 神经元手术操作（已增强观测性）
-│           │   ├── compact_neurons()         # 压缩神经元/通道
-│           │   ├── add_new_neurons()         # 添加新神经元/通道
-│           │   └── perform_neuron_surgery()  # 执行完整神经元手术
-│           ├── surgery_adapter.py         # 神经元手术适配器（增强观测性）
-│           │   ├── enhanced_neuron_surgery() # 增强观测性的神经元手术
-│           │   ├── log_death_statistics()    # 记录死亡统计
-│           │   ├── log_birth_statistics()    # 记录出生统计
-│           │   └── log_vitality_summary()    # 记录网络活力摘要
-│           ├── weight_migration.py           # 权重迁移
-│           │   ├── migrate_weights()         # 权重迁移
-│           │   ├── copy_layer_weights()      # 完全复制层权重
-│           │   └── initialize_new_weights()  # 初始化新权重
-│           ├── layer_coordinator.py          # 层间协调（原有功能）
-│           │   ├── find_next_life_indices()  # 为生命层建立连接映射（Linear+Conv2d）
-│           │   ├── coordinate_layer_changes() # 协调多层结构变化
-│           │   ├── surgery_step()            # 统一手术操作（支持混合层）
-│           │   └── validate_surgery_plan()   # 验证手术计划有效性
-│           ├── layer_lifecycle.py         # 层级生命周期管理
-│           │   ├── LayerLifecycleManager类  # 层级生命周期管理器
-│           │   ├── assess_layer_importance() # 评估层级重要性
-│           │   ├── detect_death_signals()    # 检测层级死亡信号
-│           │   └── detect_growth_signals()   # 检测层级生长信号
-│           ├── layer_death.py             # 层级死亡处理
-│           │   ├── LayerDeathManager类      # 层级死亡管理器
-│           │   ├── safe_layer_removal()     # 安全移除层级
-│           │   ├── reconstruct_connections() # 重构网络连接
-│           │   └── validate_removal_safety() # 验证移除安全性
-│           ├── layer_birth.py             # 层级诞生处理
-│           │   ├── LayerBirthManager类      # 层级诞生管理器
-│           │   ├── intelligent_layer_insertion() # 智能层级插入
-│           │   ├── optimize_layer_placement() # 优化层级位置
-│           │   └── initialize_new_layer()    # 初始化新层级
-│           ├── layer_coordinator_core.py  # 层级协调器核心功能
-│           │   ├── LayerDependencyGraph类   # 层级依赖图管理
-│           │   ├── StructuralCheckpoint类   # 结构检查点管理
-│           │   ├── validate_structural_integrity() # 验证结构完整性
-│           │   └── manage_layer_dependencies() # 管理层级依赖关系
-│           ├── layer_coordinator_main.py  # 层级动态变化协调器
-│           │   ├── LayerDynamicsCoordinator类 # 层级动态变化协调器
-│           │   ├── step()                    # 执行层级动态变化步骤
-│           │   ├── emergency_freeze()        # 紧急冻结机制
-│           │   ├── validate_network_health() # 验证网络健康状态
-│           │   ├── get_network_summary()     # 获取网络状态摘要
-│           │   └── rollback_to_checkpoint()  # 回滚到结构检查点
-│           ├── safety_mechanisms.py       # 安全机制控制
-│           │   ├── SafetyManager类          # 安全机制管理器
-│           │   ├── monitor_performance()     # 监控性能退化
-│           │   ├── check_stability()         # 检查训练稳定性
-│           │   └── trigger_emergency_mode()  # 触发紧急模式
-│           ├── test_layer_dynamics.py     # 层级动态变化功能测试
-│           ├── 📁 🆕 深度-宽度平衡优化系统 #  
-│           ├── depth_width_coordinator.py # 深度-宽度协调器 🆕
-│           │   ├── DepthWidthCoordinator类   # 深度-宽度协调器主类
-│           │   ├── BalancedGrowthStrategy类  # 平衡增长策略
-│           │   ├── NetworkGrowthMetrics类    # 网络增长指标
-│           │   ├── analyze_network_metrics() # 分析网络状态指标
-│           │   ├── make_growth_decision()    # 制定增长决策
-│           │   └── create_depth_width_coordinator() # 便捷创建函数
-│           ├── depth_priority_insertion.py # 深度优先插入策略 🆕
-│           │   ├── DepthPriorityInsertion类 # 深度优先插入主类
-│           │   ├── LayerInsertionCandidate类 # 层级插入候选
-│           │   ├── ResidualBlock类           # 残差块实现
-│           │   ├── AttentionLayer类          # 注意力层实现
-│           │   ├── analyze_insertion_candidates() # 分析插入候选位置
-│           │   ├── should_prioritize_depth() # 判断是否优先深度增长
-│           │   ├── create_optimal_layer()    # 创建最优新层
-│           │   └── create_depth_priority_inserter() # 便捷创建函数
-│           └── balanced_growth_manager.py  # 平衡增长管理器 🆕
-│               ├── BalancedGrowthManager类  # 平衡增长管理器主类
-│               ├── GrowthDecision类         # 增长决策结果
-│               ├── GrowthConstraintsProfile类 # 增长约束配置
-│               ├── make_growth_decision()   # 制定网络增长决策
-│               ├── execute_growth()         # 执行网络增长
-│               ├── get_growth_statistics()  # 获取增长统计
-│               └── create_balanced_growth_manager() # 便捷创建函数
+│   ├── 📁 utils/                            # 🛠️ LNN专用工具集（全面扩展）
+│   │   ├── config_utils.py                  # ⚙️ 配置管理工具
+│   │   │   ├── load_config()                # 智能配置加载
+│   │   │   ├── validate_config()            # 增强配置校验（lr检查优化）
+│   │   │   ├── deep_merge_dict()            # 深度配置合并
+│   │   │   └── create_config_backup()       # 配置备份
+│   │   ├── enhanced_logging.py              # 📊 增强日志记录系统
+│   │   │   ├── EnhancedLNNLogger类          # 增强LNN日志记录器
+│   │   │   ├── log_surgery_start()          # 手术开始记录
+│   │   │   ├── log_surgery_kill_phase()     # 剪枝阶段记录
+│   │   │   ├── log_surgery_regrow_phase()   # 再生阶段记录
+│   │   │   ├── log_extreme_parameter_state() # 极端参数状态记录
+│   │   │   └── generate_surgery_report()    # 手术报告生成
+│   │   ├── neuron_activity_tracker.py       # 📈 神经元活动统计追踪器
+│   │   │   ├── NeuronActivityTracker类      # 神经元活动统计主类
+│   │   │   ├── update_and_check_report()    # 活动更新与报告检查
+│   │   │   ├── generate_activity_report()   # 活动统计报告生成
+│   │   │   └── get_network_health_rating()  # 网络健康评分（🟢🟡🔴）
+│   │   ├── layer_dynamics_logger.py         # 🏗️ 层级动态变化记录器
+│   │   │   ├── LayerDynamicsLogger类        # 层级动态变化日志记录器
+│   │   │   ├── collect_layer_dynamics()     # 层级动态变化数据收集
+│   │   │   └── format_dynamics_summary()    # 动态变化摘要格式化
+│   │   ├── accuracy_sensitivity_analyzer.py # 🎯 准确率敏感性分析器
+│   │   │   ├── AccuracySensitivityAnalyzer类 # 敏感性分析主类
+│   │   │   ├── analyze_network_sensitivity() # 网络级敏感性分析
+│   │   │   ├── _analyze_single_layer()      # 单层敏感性分析
+│   │   │   ├── _compute_network_accuracy()  # 网络准确率计算
+│   │   │   ├── _create_smart_sample_loader() # 智能采样加载器
+│   │   │   ├── _generate_recommendations()  # 优化建议生成
+│   │   │   └── export_sensitivity_data()    # 敏感性数据导出
+│   │   ├── accuracy_guidance_logger.py      # 🎯 准确率指导专用日志
+│   │   │   ├── AccuracyGuidanceLogger类     # 准确率指导日志记录器
+│   │   │   ├── log_training_step()          # 训练步骤记录
+│   │   │   ├── log_sensitivity_analysis()   # 敏感性分析记录
+│   │   │   ├── log_surgery_operation()      # 手术操作记录
+│   │   │   ├── log_accuracy_guidance_update() # 准确率指导更新记录
+│   │   │   └── export_metrics()             # 指标数据导出
+│   │   └── 📁 surgery/                      # ⚔️ 网络手术工具包（模块化）
+│   │       ├── __init__.py                   # 统一导入接口
+│   │       ├── optimizer_state.py            # 🔄 优化器状态管理
+│   │       │   ├── capture_optimizer_snapshot() # 优化器状态快照
+│   │       │   ├── migrate_optimizer_state() # 状态迁移（关键技术突破）
+│   │       │   └── restore_optimizer_snapshot() # 状态恢复
+│   │       ├── neuron_surgery.py             # 🧠 神经元手术操作
+│   │       │   ├── compact_neurons()         # 神经元/通道压缩
+│   │       │   ├── add_new_neurons()         # 新神经元/通道添加
+│   │       │   └── perform_neuron_surgery()  # 完整神经元手术
+│   │       ├── surgery_adapter.py            # 🔧 手术适配器（增强观测）
+│   │       │   ├── enhanced_neuron_surgery() # 增强观测性手术
+│   │       │   ├── log_death_statistics()    # 死亡统计记录
+│   │       │   ├── log_birth_statistics()    # 出生统计记录
+│   │       │   └── log_vitality_summary()    # 网络活力摘要
+│   │       ├── weight_migration.py           # ⚖️ 权重迁移管理
+│   │       │   ├── migrate_weights()         # 权重迁移
+│   │       │   ├── copy_layer_weights()      # 层权重复制
+│   │       │   └── initialize_new_weights()  # 新权重初始化
+│   │       ├── layer_coordinator.py          # 🔗 层间协调器
+│   │       │   ├── find_next_life_indices()  # 生命层连接映射（Linear+Conv2d）
+│   │       │   ├── coordinate_layer_changes() # 多层结构变化协调
+│   │       │   ├── surgery_step()            # 统一手术操作（混合层支持）
+│   │       │   └── validate_surgery_plan()   # 手术计划验证
+│   │       │
+│   │       ├── 📁 enhanced_depth_adjustment/ # 🏗️ 增强深度调整系统
+│   │       │   ├── __init__.py               # 深度调整统一接口
+│   │       │   ├── layer_lifecycle.py        # 层级生命周期管理
+│   │       │   │   ├── LayerLifecycleManager类 # 层级生命周期管理器
+│   │       │   │   ├── assess_layer_importance() # 层级重要性评估
+│   │       │   │   ├── detect_death_signals() # 层级死亡信号检测
+│   │       │   │   └── detect_growth_signals() # 层级生长信号检测
+│   │       │   ├── layer_death.py            # 层级死亡处理
+│   │       │   │   ├── LayerDeathManager类   # 层级死亡管理器
+│   │       │   │   ├── safe_layer_removal()  # 安全层级移除
+│   │       │   │   ├── reconstruct_connections() # 网络连接重构
+│   │       │   │   └── validate_removal_safety() # 移除安全性验证
+│   │       │   ├── layer_birth.py            # 层级诞生处理
+│   │       │   │   ├── LayerBirthManager类   # 层级诞生管理器
+│   │       │   │   ├── intelligent_layer_insertion() # 智能层级插入
+│   │       │   │   ├── optimize_layer_placement() # 层级位置优化
+│   │       │   │   └── initialize_new_layer() # 新层级初始化
+│   │       │   ├── safety_mechanisms.py      # 🛡️ 安全机制控制
+│   │       │   │   ├── SafetyManager类       # 安全机制管理器
+│   │       │   │   ├── monitor_performance() # 性能退化监控
+│   │       │   │   ├── check_stability()     # 训练稳定性检查
+│   │       │   │   └── trigger_emergency_mode() # 紧急模式触发
+│   │       │   ├── aggressive_insertion_strategy.py # 🚀 激进插入策略
+│   │       │   │   ├── AggressiveInsertionStrategy类 # 激进插入策略主类
+│   │       │   │   ├── RescueMode类          # 差网络救援模式
+│   │       │   │   ├── evaluate_network_performance() # 网络性能评估
+│   │       │   │   ├── should_trigger_rescue_mode() # 救援模式触发判断
+│   │       │   │   └── execute_aggressive_insertion() # 激进插入执行
+│   │       │   ├── evolution_coordinator.py  # 🧬 进化协调器
+│   │       │   │   ├── EvolutionCoordinator类 # 进化协调器主类
+│   │       │   │   ├── coordinate_evolution_step() # 进化步骤协调
+│   │       │   │   ├── switch_strategy()     # 策略切换
+│   │       │   │   └── get_evolution_summary() # 进化摘要获取
+│   │       │   └── task_adaptive_initializer.py # 🎯 任务自适应初始化器
+│   │       │       ├── TaskAdaptiveInitializer类 # 任务自适应初始化器
+│   │       │       ├── initialize_for_task() # 任务特定初始化
+│   │       │       └── get_task_specific_config() # 任务特定配置获取
+│   │       │
+│   │       ├── 📁 balanced_growth/          # ⚖️ 深度-宽度平衡优化系统
+│   │       │   ├── depth_width_coordinator.py # 🎯 深度-宽度协调器
+│   │       │   │   ├── DepthWidthCoordinator类 # 深度-宽度协调器主类
+│   │       │   │   ├── BalancedGrowthStrategy类 # 平衡增长策略
+│   │       │   │   ├── NetworkGrowthMetrics类 # 网络增长指标
+│   │       │   │   ├── analyze_network_metrics() # 网络状态指标分析
+│   │       │   │   ├── make_growth_decision() # 增长决策制定
+│   │       │   │   └── create_depth_width_coordinator() # 便捷创建函数
+│   │       │   ├── depth_priority_insertion.py # 🏗️ 深度优先插入策略
+│   │       │   │   ├── DepthPriorityInsertion类 # 深度优先插入主类
+│   │       │   │   ├── LayerInsertionCandidate类 # 层级插入候选
+│   │       │   │   ├── ResidualBlock类        # 残差块实现
+│   │       │   │   ├── AttentionLayer类       # 注意力层实现
+│   │       │   │   ├── analyze_insertion_candidates() # 插入候选位置分析
+│   │       │   │   ├── should_prioritize_depth() # 深度优先判断
+│   │       │   │   ├── create_optimal_layer() # 最优新层创建
+│   │       │   │   └── create_depth_priority_inserter() # 便捷创建函数
+│   │       │   └── balanced_growth_manager.py # ⚖️ 平衡增长管理器
+│   │       │       ├── BalancedGrowthManager类 # 平衡增长管理器主类
+│   │       │       ├── GrowthDecision类      # 增长决策结果
+│   │       │       ├── GrowthConstraintsProfile类 # 增长约束配置
+│   │       │       ├── make_growth_decision() # 网络增长决策制定
+│   │       │       ├── execute_growth()      # 网络增长执行
+│   │       │       ├── get_growth_statistics() # 增长统计获取
+│   │       │       └── create_balanced_growth_manager() # 便捷创建函数
+│   │       │
+│   │       └── layer_coordinator_main.py     # 🎛️ 层级动态变化主协调器
+│   │           ├── LayerDynamicsCoordinator类 # 层级动态变化协调器
+│   │           ├── step()                    # 层级动态变化步骤执行
+│   │           ├── emergency_freeze()        # 紧急冻结机制
+│   │           ├── validate_network_health() # 网络健康状态验证
+│   │           ├── get_network_summary()     # 网络状态摘要获取
+│   │           └── rollback_to_checkpoint()  # 结构检查点回滚
 │   │
-│   └── run_experiment.py                     # LNN实验启动脚本
-│       └── main()                            # 主函数 - 解析参数并启动LNN训练
+│   ├── run_experiment.py                     # 🚀 LNN实验启动脚本（传统方式）
+│   │   └── main()                            # 主函数 - 解析参数并启动LNN训练
+│   └── run_unified_experiment.py             # 🎯 LNN统一实验启动脚本（推荐）
+│       ├── main()                            # 统一实验主函数
+│       ├── setup_evolution_coordinator()     # 进化协调器设置
+│       ├── run_experiment_with_evolution()   # 带进化的实验运行
+│       └── add_evolution_callback()          # 进化回调添加
 │
 ├── 📁 reference_materials/                  # 参考资料目录
 │   ├── 📁 BriLLM0.5/                        # 类脑大语言模型参考实现
@@ -585,7 +590,7 @@ LifeNeuralNetwork/                              # 项目根目录 - 生命神经
 - **🧬 残差连接自动集成**: 确保深层网络有效训练，梯度消失问题减少80%
 - **🔄 激进式进化策略**: 专门解决"差网络"进化问题，支持救援模式和策略切换
 
-### 📊 数据分析系统（已全面升级）
+### 📊 数据分析系统
 - **层级动态变化分析**: 智能检测和分析layer_dynamics字段，包含网络深度变化、安全机制、性能影响
 - **专业可视化**: 新增12个专门的层级动态变化图表（概览图+详细分析图）
 - **多任务指标支持**: 自动识别CIFAR-100(准确率)、PTB(困惑度)、Credit(AUC)
@@ -725,7 +730,7 @@ model:
 |------|-------------|------|
 | **CIFAR-100** | `life_NN/configs/tasks/cifar100.yaml` | ✅ 已优化 |
 | **信用卡欺诈检测** | `life_NN/configs/tasks/creditcardfraud.yaml` | ✅ 已优化 |
-| **PTB语言模型** | `life_NN/configs/tasks/ptb.yaml` | ✅ 已迁移 |
+| **PTB语言模型** | `life_NN/configs/tasks/ptb.yaml` | ✅ 已优化 |
 
 ### 新增配置文件
 - **`models/lstm.yaml`**: LSTM架构专用配置
@@ -770,6 +775,69 @@ model:
 ---
 
 ## 📝 更新日志
+
+
+## 📈 v2.5版本更新日志（2025年9月12日）
+
+### 🎯 训练任务统一化改进
+
+#### ✅ 统一输出格式
+- **CIFAR-100**: `epoch=34 val_top1=60.54% train_loss=0.4188 train_acc=85.16%`
+- **信用卡欺诈**: `epoch=93 val_auc=0.9746 pr_auc=0.6573 f1=0.0447 recall=0.9388`
+- **PTB**: `epoch=2 val_loss=6.2064 val_ppl=495.91`
+- **统一格式**: 所有任务都包含主要指标+训练损失+准确率信息
+
+#### ✅ 统一日志保存机制
+- **文件格式**: `logs/training_data_{seed}.json`
+- **数据结构**: 步骤级和epoch级训练数据记录
+- **网络统计**: 包含alive_neurons、total_neurons、network_compression
+- **学习率**: 自动记录optimizer学习率变化
+
+#### ✅ 统一检查点管理
+- **目录结构**: `checkpoints/`目录
+- **最佳模型**: `best_model.pth`（性能最优）
+- **最新模型**: `latest.pth`（最新训练状态）
+- **周期性保存**: `epoch_010.pth`（按配置间隔保存）
+- **完整状态**: 包含模型、优化器、调度器、全局步数
+
+#### ✅ 统一神经元活动报告
+- **详细统计**: 本周期变化、累积变化、各层详情
+- **健康评级**: 优秀🟢/良好🟡/需要关注🔴
+- **网络活力**: 实时监控alive_neurons/total_neurons比例
+- **报告间隔**: 可配置的`neuron_report_interval`参数
+
+#### 📁 改进的文件
+- **life_NN/trainers/cifar100.py**: (已统一训练器)
+  - 集成准确率指导功能（通过配置开关控制）
+  - 新增`AccuracySensitivityAnalyzer`支持
+  - 新增统一的日志保存机制
+  - 新增检查点保存和管理
+  - 统一输出格式
+
+- **life_NN/configs/tasks/cifar100.yaml**:
+  - 新增`checkpoint_interval_epochs: 10`
+  - 新增`log_interval_steps: 50`
+  - 新增`neuron_report_interval: 1000`
+
+#### 🎯 训练结果分析
+- **CIFAR-100**: 60.54%准确率，达到60%+目标，网络从1636增长到2276个神经元
+- **信用卡欺诈**: AUC稳定在0.97+，12000+新增神经元展现强自适应能力
+- **PTB**: 最佳困惑度169.47（训练时间较短，有改进空间）
+
+### 🔧 技术改进建议
+1. **统一早停机制**: 建议所有任务添加fixed_time限制
+2. **增强监控**: 添加内存使用和梯度健康状态监控
+3. **优化频率**: 可根据训练阶段动态调整报告和保存频率
+
+#### 📈 性能提升
+- CIFAR-100准确率稳定在~58%，超越经典网络基线
+- 训练稳定性显著改善，支持长期训练
+- 层级动态变化概率控制在合理范围内
+
+**编辑人**: DengLinWarehouse  
+**版本**: v2.3 - 深度-宽度平衡优化系统 + 激进式进化策略  
+**系统状态**: ✅ 生产就绪，深度-宽度平衡优化，性能大幅提升
+
 
 ### 2025年9月10日 - 深度-宽度平衡优化系统完成 🆕
 
@@ -915,63 +983,3 @@ model:
 - `creditcardfraud.yaml`: safety_mode: "aggressive"
 
 ---
-
-## 📈 v2.5版本更新日志（2025年9月12日）
-
-### 🎯 训练任务统一化改进
-
-#### ✅ 统一输出格式
-- **CIFAR-100**: `epoch=34 val_top1=60.54% train_loss=0.4188 train_acc=85.16%`
-- **信用卡欺诈**: `epoch=93 val_auc=0.9746 pr_auc=0.6573 f1=0.0447 recall=0.9388`
-- **PTB**: `epoch=2 val_loss=6.2064 val_ppl=495.91`
-- **统一格式**: 所有任务都包含主要指标+训练损失+准确率信息
-
-#### ✅ 统一日志保存机制
-- **文件格式**: `logs/training_data_{seed}.json`
-- **数据结构**: 步骤级和epoch级训练数据记录
-- **网络统计**: 包含alive_neurons、total_neurons、network_compression
-- **学习率**: 自动记录optimizer学习率变化
-
-#### ✅ 统一检查点管理
-- **目录结构**: `checkpoints/`目录
-- **最佳模型**: `best_model.pth`（性能最优）
-- **最新模型**: `latest.pth`（最新训练状态）
-- **周期性保存**: `epoch_010.pth`（按配置间隔保存）
-- **完整状态**: 包含模型、优化器、调度器、全局步数
-
-#### ✅ 统一神经元活动报告
-- **详细统计**: 本周期变化、累积变化、各层详情
-- **健康评级**: 优秀🟢/良好🟡/需要关注🔴
-- **网络活力**: 实时监控alive_neurons/total_neurons比例
-- **报告间隔**: 可配置的`neuron_report_interval`参数
-
-#### 📁 改进的文件
-- **life_NN/trainers/accuracy_guided_cifar100.py**: 
-  - 新增`_print_neuron_activity_report()`方法
-  - 新增统一的日志保存机制
-  - 新增检查点保存和管理
-  - 统一输出格式
-
-- **life_NN/configs/tasks/cifar100.yaml**:
-  - 新增`checkpoint_interval_epochs: 10`
-  - 新增`log_interval_steps: 50`
-  - 新增`neuron_report_interval: 1000`
-
-#### 🎯 训练结果分析
-- **CIFAR-100**: 60.54%准确率，达到60%+目标，网络从1636增长到2276个神经元
-- **信用卡欺诈**: AUC稳定在0.97+，12000+新增神经元展现强自适应能力
-- **PTB**: 最佳困惑度169.47（训练时间较短，有改进空间）
-
-### 🔧 技术改进建议
-1. **统一早停机制**: 建议所有任务添加fixed_time限制
-2. **增强监控**: 添加内存使用和梯度健康状态监控
-3. **优化频率**: 可根据训练阶段动态调整报告和保存频率
-
-#### 📈 性能提升
-- CIFAR-100准确率稳定在~58%，超越经典网络基线
-- 训练稳定性显著改善，支持长期训练
-- 层级动态变化概率控制在合理范围内
-
-**编辑人**: DengLinWarehouse  
-**版本**: v2.3 - 深度-宽度平衡优化系统 + 激进式进化策略  
-**系统状态**: ✅ 生产就绪，深度-宽度平衡优化，性能大幅提升
