@@ -46,7 +46,7 @@ python life_NN/run_unified_experiment.py --config life_NN/configs/tasks/cifar100
 python life_NN/run_unified_experiment.py --config life_NN/configs/tasks/cifar100.yaml --mode resume_training
 
 # 📊 传统训练方式
-python life_NN/run_experiment.py --config life_NN/configs/tasks/cifar100.yaml --mode train_from_scratch
+python life_NN/run_unified_experiment.py --config life_NN/configs/tasks/cifar100.yaml --mode train_from_scratch
 ```
 
 **训练模式说明**：
@@ -89,13 +89,13 @@ python life_NN/run_unified_experiment.py --config life_NN/configs/tasks/cifar100
 python life_NN/run_unified_experiment.py --config life_NN/configs/tasks/ptb.yaml
 
 # 📊 传统方式训练
-python life_NN/run_experiment.py --config life_NN/configs/tasks/ptb.yaml --mode train_from_scratch
+python life_NN/run_unified_experiment.py --config life_NN/configs/tasks/ptb.yaml --mode train_from_scratch
 
 # 🔄 恢复训练
-python life_NN/run_experiment.py --config life_NN/configs/tasks/ptb.yaml --mode resume_training
+python life_NN/run_unified_experiment.py --config life_NN/configs/tasks/ptb.yaml --mode resume_training
 
 # 🔧 指定检查点恢复
-python life_NN/run_experiment.py --config life_NN/configs/tasks/ptb.yaml --resume_from path/to/checkpoint.pth
+python life_NN/run_unified_experiment.py --config life_NN/configs/tasks/ptb.yaml --resume_from path/to/checkpoint.pth
 ```
 
 ### 信用卡欺诈检测
@@ -108,7 +108,7 @@ python life_NN/run_unified_experiment.py --config life_NN/configs/tasks/creditca
 python life_NN/run_unified_experiment.py --config life_NN/configs/tasks/creditcardfraud_aggressive.yaml
 
 # 📊 传统方式训练
-python life_NN/run_experiment.py --config life_NN/configs/tasks/creditcardfraud.yaml --mode train_from_scratch
+python life_NN/run_unified_experiment.py --config life_NN/configs/tasks/creditcardfraud.yaml --mode train_from_scratch
 ```
 
 ### 训练模式选择

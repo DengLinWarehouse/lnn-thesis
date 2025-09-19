@@ -32,11 +32,20 @@ from life_NN.utils.accuracy_sensitivity_analyzer import AccuracySensitivityAnaly
 
 
 class LMHead(nn.Module):
-    def __init__(self, hidden: int, vocab_size: int, use_life_linear: bool = True) -> None:
+    def __init__(self, hidden: int, vocab_size: int, use_life_linear: bool = True, life_config: dict = None) -> None:
         super().__init__()
         if use_life_linear:
-            # 使用LifeLinear实现生命神经网络机制
-            self.proj = LifeLinear(hidden, vocab_size, kill_fraction_max=0.1)
+            # 使用LifeLinear实现生命神经网络机制，从配置文件获取生命参数
+            if life_config is None:
+                life_config = {}
+            self.proj = LifeLinear(
+                hidden, 
+                vocab_size, 
+                life_decay=life_config.get('life_decay', 1.0e-3),
+                death_threshold=life_config.get('death_threshold', 0.085),
+                kill_fraction_max=life_config.get('kill_fraction_max', 0.10),
+                ema_alpha=life_config.get('ema_alpha', 0.88)
+            )
         else:
             self.proj = nn.Linear(hidden, vocab_size)
 
@@ -68,12 +77,26 @@ def build_model(vocab_size: int, cfg: Dict) -> nn.Module:
     
     # 检查是否启用生命神经网络头部
     use_life_head = cfg.get("model", {}).get("head", {}).get("type") == "LifeLinear"
-    head = LMHead(core.hidden, vocab_size, use_life_linear=use_life_head)
+    
+    # 获取生命配置参数，优先使用head配置，备用使用全局LNN配置
+    head_life_config = cfg.get("model", {}).get("head", {}).get("life_config", {})
+    lnn_config = cfg.get("lnn", {})
+    
+    # 合并配置，head配置优先
+    final_life_config = {
+        'life_decay': head_life_config.get('life_decay', lnn_config.get('life_decay', 1.0e-3)),
+        'death_threshold': head_life_config.get('death_threshold', lnn_config.get('death_threshold', 0.085)),
+        'kill_fraction_max': head_life_config.get('kill_fraction_max', lnn_config.get('kill_fraction_max', 0.10)),
+        'ema_alpha': head_life_config.get('ema_alpha', lnn_config.get('ema_alpha', 0.88))
+    }
+    
+    head = LMHead(core.hidden, vocab_size, use_life_linear=use_life_head, life_config=final_life_config)
     
     if use_life_head:
         # 使用LifeSequential包装以支持生命机制
         model = nn.Sequential(core, LifeSequential([head]))
         print("使用生命神经网络头部 (LifeLinear)")
+        print(f"头部生命参数: decay={final_life_config['life_decay']}, threshold={final_life_config['death_threshold']}, kill_max={final_life_config['kill_fraction_max']}")
     else:
         model = nn.Sequential(core, head)
         print("使用标准线性头部")
@@ -149,11 +172,11 @@ def train(cfg: Dict) -> None:
     log_data = []
     log_interval_steps = cfg["train"].get("log_interval_steps", 10)
     
-    # 处理训练模式 - 支持两种参数名格式
-    training_mode = cfg.get("training_mode", cfg.get("train", {}).get("run_mode", "resume_training"))
+    # 处理训练模式 - 优先使用标准格式 train.run_mode
+    training_mode = cfg.get("train", {}).get("run_mode", "train_from_scratch")
     latest_checkpoint_path = checkpoint_dir / "latest.pth"
-    explicit_resume_path = cfg.get("train", {}).get("resume_from", None)
-    resume_policy = str(cfg.get("train", {}).get("resume_policy", "resume")).lower()
+    explicit_resume_path = cfg.get("resume_from", None)
+    resume_policy = str(cfg.get("resume_policy", "resume")).lower()
     
     if explicit_resume_path:
         from pathlib import Path as _P
@@ -507,9 +530,23 @@ def train(cfg: Dict) -> None:
                     analysis_result = sensitivity_analyzer.analyze_network_sensitivity(
                         val_loader=dl_valid,
                         global_step=global_step,
-                        save_report=True
+                        save_report=True,
+                        max_samples=5  # 限制分析样本数量
                     )
-                    print(f"✅ 敏感性分析完成 - 基准困惑度: {analysis_result.baseline_accuracy:.4f}, 建议: {len(analysis_result.recommendations)} 条")
+                    
+                    # 简洁的敏感性分析报告
+                    if hasattr(analysis_result, 'network_stats'):
+                        network_stats = analysis_result.network_stats
+                        alive_ratio = network_stats.get('alive_neuron_ratio', 0) * 100
+                        mean_sensitivity = network_stats.get('sensitivity_stats', {}).get('mean', 0)
+                        baseline_perplexity = analysis_result.baseline_accuracy
+                        print(f"✅ 敏感性分析完成 - 存活率: {alive_ratio:.1f}%, 平均敏感性: {mean_sensitivity:.3f}, 基准困惑度: {baseline_perplexity:.4f}")
+                        
+                        # 只显示第一条关键建议
+                        if hasattr(analysis_result, 'recommendations') and analysis_result.recommendations:
+                            print(f"   💡 {analysis_result.recommendations[0]}")
+                    else:
+                        print(f"✅ 敏感性分析完成 - 基准困惑度: {analysis_result.baseline_accuracy:.4f}")
                 except Exception as e:
                     print(f"⚠️ 敏感性分析失败: {e}")
             

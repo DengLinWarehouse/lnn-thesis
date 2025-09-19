@@ -29,7 +29,7 @@ python life_NN/configs/enhanced_config_manager.py cifar100 --summary
 python super_launcher.py --task cifar100 --mode beginner --yes
 
 # 传统方式（仍然可用）
-python run_accuracy_guided_experiment.py
+python life_NN/run_unified_experiment.py --config life_NN/configs/tasks/cifar100.yaml
 ```
 
 > 📚 **所有启动方式**: 查看 [COMMAND_REFERENCE.md](../../COMMAND_REFERENCE.md) 获取完整的启动命令和参数说明
@@ -84,16 +84,16 @@ python -m analyze_logs
 
 ```bash
 # 新手模式：简单稳定，计算开销小
-python master_launcher.py --task cifar100 --mode beginner --epochs 20
+python super_launcher.py --task cifar100 --mode beginner --epochs 20
 
 # 平衡模式：推荐设置，性能与稳定性兼顾  
-python master_launcher.py --task cifar100 --mode balanced --epochs 50
+python super_launcher.py --task cifar100 --mode balanced --epochs 50
 
 # 高级模式：全功能开启，适合研究
-python master_launcher.py --task cifar100 --mode advanced --epochs 100
+python super_launcher.py --task cifar100 --mode advanced --epochs 100
 
 # 生成配置后立即开始训练
-python master_launcher.py --task cifar100 --mode balanced --yes
+python super_launcher.py --task cifar100 --mode balanced --yes
 ```
 
 ### 功能开关控制

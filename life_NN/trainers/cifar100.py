@@ -275,11 +275,11 @@ def train(cfg: Dict) -> None:
             sched = base_scheduler
 
     # Load checkpoint based on training mode
-    training_mode = cfg.get("training_mode", "resume_training")
+    training_mode = cfg.get("train", {}).get("run_mode", "train_from_scratch")
     latest_checkpoint_path = checkpoint_dir / "latest.pth"
     # 允许在 YAML 中通过 train.resume_from 指定任意检查点文件路径（绝对或相对）
-    explicit_resume_path = cfg.get("train", {}).get("resume_from", None)
-    resume_policy = str(cfg.get("train", {}).get("resume_policy", "resume")).lower()
+    explicit_resume_path = cfg.get("resume_from", None)
+    resume_policy = str(cfg.get("resume_policy", "resume")).lower()
     if explicit_resume_path:
         from pathlib import Path as _P
         explicit_resume_path = _P(explicit_resume_path)
@@ -433,27 +433,28 @@ def train(cfg: Dict) -> None:
                 if global_step % analysis_interval == 0:
                     print(f"🔍 执行敏感性分析 (步骤 {global_step})...")
                     try:
-                        # 准备分析数据
-                        analysis_data = []
-                        for batch_x, batch_y in dl_val:
-                            batch_x, batch_y = batch_x.to(device), batch_y.to(device)
-                            analysis_data.append((batch_x, batch_y))
-                            if len(analysis_data) >= 5:  # 限制分析数据量
-                                break
+                        # 准备进行敏感性分析
                         
                         # 执行敏感性分析
                         report_path = sensitivity_analyzer.analyze_network_sensitivity(
-                            data=analysis_data,
-                            current_step=global_step
+                            val_loader=dl_val,
+                            global_step=global_step,
+                            max_samples=5  # 限制分析样本数量
                         )
                         
                         if report_path:
-                            print(f"Analysis report saved to: {report_path}")
-                            suggestions = sensitivity_analyzer.get_latest_suggestions()
-                            if suggestions:
-                                print(f"✅ 敏感性分析完成 - 建议: {len(suggestions)} 条")
+                            # 简洁的敏感性分析报告
+                            if hasattr(report_path, 'network_stats'):
+                                network_stats = report_path.network_stats
+                                alive_ratio = network_stats.get('alive_neuron_ratio', 0) * 100
+                                mean_sensitivity = network_stats.get('sensitivity_stats', {}).get('mean', 0)
+                                print(f"✅ 敏感性分析完成 - 存活率: {alive_ratio:.1f}%, 平均敏感性: {mean_sensitivity:.3f}")
+                                
+                                # 只显示第一条关键建议
+                                if hasattr(report_path, 'recommendations') and report_path.recommendations:
+                                    print(f"   💡 {report_path.recommendations[0]}")
                             else:
-                                print("✅ 敏感性分析完成 - 无特殊建议")
+                                print("✅ 敏感性分析完成")
                     except Exception as e:
                         print(f"⚠️ 敏感性分析失败: {e}")
             

@@ -1,14 +1,15 @@
-# 📚 生命神经网络增强深度调整功能 API 文档
+# 📚 生命神经网络深度调整功能 API 文档
 
 > **版本**: v2.1  
 > **更新日期**: 2025年1月  
 > **模块**: `life_NN.utils.surgery.enhanced_depth_adjustment`
+> **说明**: 本文档描述LNN技术的深度调整功能组件，非独立技术
 
 ---
 
 ## 📋 API 概览
 
-LNN的增强深度调整功能模块提供了5个核心类和多个便捷函数：
+LNN技术的深度调整功能模块提供了5个核心类和多个便捷函数：
 
 ```python
 from life_NN.utils.surgery.enhanced_depth_adjustment import (
@@ -31,7 +32,7 @@ from life_NN.utils.surgery import create_enhanced_depth_coordinator
 
 ### 1. EnhancedDepthCoordinator
 
-增强深度调整的主协调器，统一管理所有功能组件。
+LNN深度调整功能的主协调器，统一管理所有功能组件。
 
 #### 构造函数
 

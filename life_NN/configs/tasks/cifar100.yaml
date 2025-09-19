@@ -6,8 +6,8 @@ experiment: cifar100_lnn                    # 实验标识符 区分不同实验
 output_dir: life_NN/experiments/cifar100    # 输出目录 存储实验结果的目录路径
 seed_list: [0]                              # 随机种子列表 确保实验可重现性
 
-resume_from: life_NN/experiments/cifar100/checkpoints/best_model.pth  # 恢复检查点路径 指定恢复训练的模型文件
-resume_policy: resume                       # 恢复策略 resume:完全恢复, finetune:仅权重, weights_only:仅权重无优化器, auto:自动, disabled:禁用
+# resume_from: life_NN/experiments/cifar100/checkpoints/best_model.pth  # 恢复检查点路径 指定恢复训练的模型文件（从头训练时不需要）
+resume_policy: disabled                     # 恢复策略 resume:完全恢复, finetune:仅权重, weights_only:仅权重无优化器, auto:自动, disabled:禁用
 
 dataset:
   name: CIFAR100                            # 数据集名称 指定使用的数据集类型
@@ -46,7 +46,7 @@ model:
     life_config:
       life_init: 2.5                        # 初始生命值 新生神经元的生命值
       death_threshold: 2.0                  # 死亡阈值 神经元被移除的生命值临界点
-      life_decay: 8.0e-4                    # 生命衰减率 生命值的衰减速度
+      life_decay: 8.5e-4                    # 生命衰减率 生命值的衰减速度
       ema_alpha: 0.9                        # EMA平滑系数 指数移动平均的平滑参数
       kill_fraction_max: 0.08               # 最大剪枝比例 每次最多移除的神经元比例
 
@@ -94,13 +94,58 @@ lnn:
       max_new_layers_per_epoch: 1          # 每epoch最大新增层数 限制每个epoch新增的层数
 
 lnn_features:
+  multi_dimensional_importance: true       # 多维度重要性评估功能开关 是否启用多维度神经元重要性评估
+  enhanced_life_layers: true               # 增强版生命层功能开关 是否启用集成多维度评估的生命层
+  enhanced_training_pipeline: true         # 增强训练管道功能开关 是否启用智能训练监控和管理
   enhanced_depth_adjustment: true          # 增强深度调整功能开关 是否启用智能深度调整
-  aggressive_evolution: true               # 激进式进化功能开关 是否启用救援模式
+  aggressive_evolution: false              # 激进式进化功能开关 是否启用救援模式（图像任务通常不需要）
   balanced_growth: true                    # 深度-宽度平衡功能开关 是否启用结构平衡增长
   accuracy_guidance: true                  # 准确率指导功能开关 是否启用准确率敏感性分析
   enhanced_regeneration: true              # 增强再生管理功能开关 是否启用高级再生控制
 
 feature_overrides:
+  # 针对CIFAR-100图像分类的多维度重要性评估优化
+  multi_dimensional_importance:
+    importance_weights:
+      gradient_weight: 0.35              # 图像任务更重视梯度信息
+      fisher_weight: 0.25                # Fisher信息提供稳定性
+      activation_weight: 0.15             # 减少激活值权重
+      sensitivity_weight: 0.25            # 敏感性分析
+    update_intervals:
+      fisher_update_interval: 30          # 图像任务更频繁更新Fisher信息
+      sensitivity_update_interval: 80     # 适中的敏感性分析频率
+    adaptive_weights:
+      enabled: true                       # 启用自适应权重调整
+      training_phase_threshold: 800       # CIFAR-100任务的阶段切换点
+    
+  # 针对图像分类的增强版生命层配置
+  enhanced_life_layers:
+    enhanced_life_conv2d:
+      spatial_aware_importance:
+        enabled: true                     # 启用空间感知重要性
+        spatial_aggregation: "mean"       # 使用均值聚合空间维度
+        channel_group_analysis: true      # 启用通道组分析
+        spatial_variance_weight: 0.1      # 空间方差权重
+      adaptive_sampling:
+        enabled: true                     # 启用自适应采样
+        large_layer_threshold: 256        # 大层阈值（适合CIFAR-100）
+        sampling_ratio: 0.15              # 采样比例
+        
+  # 针对图像任务的增强训练管道配置
+  enhanced_training_pipeline:
+    enhanced_trainer:
+      auto_model_construction: true       # 自动模型构建
+      intelligent_layer_replacement: true # 智能层替换
+      enhanced_monitoring: true           # 增强监控
+    training_monitor:
+      monitoring_metrics:
+        survival_rate: true               # 存活率监控
+        importance_distribution: true     # 重要性分布监控
+        layer_health: true                # 层级健康监控
+      monitoring_intervals:
+        metrics_update_interval: 10       # 指标更新间隔
+        statistics_log_interval: 50       # 统计日志间隔（图像任务更频繁）
+        
   enhanced_depth_adjustment:
     task_complexity:
       data_analysis_ratio: 0.05             # 数据分析采样比例 用于图像任务复杂度分析的数据比例

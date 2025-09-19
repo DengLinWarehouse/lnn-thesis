@@ -338,6 +338,14 @@ class TrainingTaskManager:
         
         return dashboard_data
     
+    def get_system_status(self) -> Dict[str, Any]:
+        """获取系统状态 - 公共接口"""
+        return self._get_system_status()
+    
+    def analyze_training_results(self, experiment_name: str, task_type: str) -> Dict[str, Any]:
+        """分析训练结果 - 公共接口别名"""
+        return self.run_analysis(experiment_name, task_type, "full")
+    
     def _get_recent_experiments(self, limit: int = 10) -> List[Dict[str, Any]]:
         """获取最近的实验列表"""
         recent_experiments = []

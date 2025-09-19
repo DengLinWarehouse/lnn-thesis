@@ -6,8 +6,8 @@ experiment: ptb_lnn                         # 实验标识符 区分不同实验
 output_dir: life_NN/experiments/ptb         # 输出目录 存储实验结果的目录路径
 seed_list: [0]                              # 随机种子列表 确保实验可重现性
 
-resume_from: life_NN/experiments/ptb/checkpoints/best_model.pth  # 恢复检查点路径 指定恢复训练的模型文件
-resume_policy: resume                       # 恢复策略 resume:完全恢复, finetune:仅权重, weights_only:仅权重无优化器, auto:自动, disabled:禁用
+# resume_from: life_NN/experiments/ptb/checkpoints/best_model.pth  # 恢复检查点路径 指定恢复训练的模型文件（从头训练时不需要）
+resume_policy: disabled                     # 恢复策略 resume:完全恢复, finetune:仅权重, weights_only:仅权重无优化器, auto:自动, disabled:禁用
 
 dataset:
   name: PTB                                 # 数据集名称 指定使用的数据集类型
@@ -83,13 +83,59 @@ lnn:
       max_new_layers_per_epoch: 1          # 每epoch最大新增层数 限制每个epoch新增的层数
 
 lnn_features:
-  enhanced_depth_adjustment: true         # 增强深度调整功能开关 语言模型通常不需要
-  aggressive_evolution: true              # 激进式进化功能开关 语言模型使用保守策略
-  balanced_growth: true                   # 深度-宽度平衡功能开关 语言模型通常不需要
-  accuracy_guidance: false                # 准确率指导功能开关 语言模型不适用分类敏感性分析
-  enhanced_regeneration: true             # 增强再生管理功能开关 语言模型通常不需要
+  multi_dimensional_importance: true       # 多维度重要性评估功能开关 启用多维度神经元重要性评估
+  enhanced_life_layers: true               # 增强版生命层功能开关 启用集成多维度评估的生命层
+  enhanced_training_pipeline: true         # 增强训练管道功能开关 启用智能训练监控和管理
+  enhanced_depth_adjustment: true          # 增强深度调整功能开关 语言模型启用
+  aggressive_evolution: false              # 激进式进化功能开关 语言模型使用保守策略
+  balanced_growth: true                    # 深度-宽度平衡功能开关 语言模型启用
+  accuracy_guidance: false                 # 准确率指导功能开关 语言模型不适用分类敏感性分析
+  enhanced_regeneration: true              # 增强再生管理功能开关 语言模型启用
 
-feature_overrides: {}                      # 功能配置覆盖 PTB任务暂时不需要功能覆盖
+feature_overrides:
+  # 针对语言模型的多维度重要性评估优化
+  multi_dimensional_importance:
+    importance_weights:
+      gradient_weight: 0.35                # 语言模型更重视梯度信息
+      fisher_weight: 0.3                   # Fisher信息提供长期稳定性
+      activation_weight: 0.15              # 减少激活值权重
+      sensitivity_weight: 0.2              # 适中的敏感性权重
+    update_intervals:
+      fisher_update_interval: 100          # 语言模型Fisher信息更新间隔
+      sensitivity_update_interval: 200     # 语言模型敏感性分析间隔
+    adaptive_weights:
+      enabled: true                        # 启用自适应权重调整
+      training_phase_threshold: 1000       # 语言模型的阶段切换点
+      
+  # 针对序列建模的增强版生命层配置
+  enhanced_life_layers:
+    enhanced_life_linear:
+      adaptive_death_threshold:
+        enabled: true                      # 启用自适应死亡阈值
+        adaptation_rate: 0.05              # 语言模型保守的调整率
+        min_threshold: 0.05                # 最小阈值
+        max_threshold: 0.3                 # 最大阈值
+      context_aware_decision:
+        layer_health_weight: 0.25          # 层级健康权重
+        global_state_weight: 0.25          # 全局状态权重
+        local_importance_weight: 0.5       # 局部重要性权重
+        
+  # 针对语言模型的增强训练管道配置
+  enhanced_training_pipeline:
+    enhanced_trainer:
+      auto_model_construction: true        # 自动模型构建
+      intelligent_layer_replacement: true # 智能层替换
+      enhanced_monitoring: true            # 增强监控
+    training_monitor:
+      monitoring_metrics:
+        survival_rate: true                # 存活率监控
+        importance_distribution: true      # 重要性分布监控
+        layer_health: true                 # 层级健康监控
+        training_stability: true           # 训练稳定性监控
+        convergence_speed: true            # 收敛速度监控
+      monitoring_intervals:
+        metrics_update_interval: 50        # 指标更新间隔
+        statistics_log_interval: 200       # 统计日志间隔
 
 metrics:
   - perplexity                             # 困惑度 语言模型的主要评估指标

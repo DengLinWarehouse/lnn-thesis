@@ -1,0 +1,209 @@
+# 增强版生命层功能配置
+# Enhanced Life Layers Feature Configuration
+
+# 🎯 功能基础配置
+feature_info:
+  name: "enhanced_life_layers"
+  display_name: "增强版生命层"
+  description: "集成多维度重要性评估的增强版LifeLinear和LifeConv2d层"
+  version: "1.0"
+  category: "layer_enhancement"
+
+# 🔧 核心功能配置
+enhanced_life_layers:
+  # 基础开关
+  enabled: true                          # 启用增强版生命层
+  
+  # 🎯 增强级别配置
+  enhancement_levels:
+    # 基础级别
+    basic:
+      multi_dimensional_importance: true  # 启用多维度重要性评估
+      adaptive_death_threshold: false     # 禁用自适应死亡阈值
+      context_aware_decision: false       # 禁用上下文感知判定
+      intelligent_regeneration: false     # 禁用智能再生策略
+      knowledge_transfer: false           # 禁用知识迁移初始化
+      
+    # 适中级别
+    moderate:
+      multi_dimensional_importance: true  # 启用多维度重要性评估
+      adaptive_death_threshold: true      # 启用自适应死亡阈值
+      context_aware_decision: true        # 启用上下文感知判定
+      intelligent_regeneration: false     # 禁用智能再生策略
+      knowledge_transfer: false           # 禁用知识迁移初始化
+      
+    # 完整级别
+    full:
+      multi_dimensional_importance: true  # 启用多维度重要性评估
+      adaptive_death_threshold: true      # 启用自适应死亡阈值
+      context_aware_decision: true        # 启用上下文感知判定
+      intelligent_regeneration: true      # 启用智能再生策略
+      knowledge_transfer: true            # 启用知识迁移初始化
+      
+  # 🎛️ 性能优先级配置
+  performance_priorities:
+    # 速度优先
+    speed:
+      fisher_update_interval: 100         # 降低Fisher更新频率
+      sensitivity_update_interval: 200    # 降低敏感性分析频率
+      adaptive_weights: false             # 禁用自适应权重
+      enable_batch_sensitivity: false     # 禁用批量敏感性分析
+      
+    # 准确率优先
+    accuracy:
+      fisher_update_interval: 20          # 提高Fisher更新频率
+      sensitivity_update_interval: 50     # 提高敏感性分析频率
+      adaptive_weights: true              # 启用自适应权重
+      enable_batch_sensitivity: true      # 启用批量敏感性分析
+      
+    # 平衡模式
+    balanced:
+      fisher_update_interval: 50          # 适中Fisher更新频率
+      sensitivity_update_interval: 100    # 适中敏感性分析频率
+      adaptive_weights: true              # 启用自适应权重
+      enable_batch_sensitivity: false     # 禁用批量敏感性分析
+
+# 🧠 增强版LifeLinear配置
+enhanced_life_linear:
+  # 🔧 基础配置
+  default_config:
+    enable_multi_dimensional: true       # 默认启用多维度评估
+    enhancement_level: "moderate"        # 默认增强级别
+    performance_priority: "balanced"     # 默认性能优先级
+    
+  # 🎯 自适应死亡阈值配置
+  adaptive_death_threshold:
+    base_threshold: 0.1                  # 基础死亡阈值
+    adaptation_rate: 0.05                # 自适应调整率
+    min_threshold: 0.05                  # 最小阈值
+    max_threshold: 0.3                   # 最大阈值
+    layer_health_factor: 0.2             # 层级健康因子
+    
+  # 🧠 上下文感知判定配置
+  context_aware_decision:
+    layer_health_weight: 0.3             # 层级健康权重
+    global_state_weight: 0.2             # 全局状态权重
+    local_importance_weight: 0.5         # 局部重要性权重
+    decision_threshold: 0.15             # 判定阈值
+    
+  # 🔄 智能再生策略配置
+  intelligent_regeneration:
+    diversity_factor: 0.2                # 多样性因子
+    performance_factor: 0.3              # 性能因子
+    knowledge_transfer_rate: 0.5         # 知识迁移率
+    regeneration_threshold: 0.1          # 再生触发阈值
+
+# 🖼️ 增强版LifeConv2d配置
+enhanced_life_conv2d:
+  # 🔧 基础配置
+  default_config:
+    enable_multi_dimensional: true       # 默认启用多维度评估
+    enhancement_level: "moderate"        # 默认增强级别
+    performance_priority: "balanced"     # 默认性能优先级
+    
+  # 🎯 空间感知重要性配置
+  spatial_aware_importance:
+    enabled: true                        # 启用空间感知重要性
+    spatial_aggregation: "mean"          # 空间聚合方式：mean/max/sum
+    spatial_variance_weight: 0.1         # 空间方差权重
+    channel_group_analysis: true         # 通道组分析
+    
+  # 📊 卷积特定配置
+  convolutional_specific:
+    channel_wise_importance: true        # 通道级重要性
+    kernel_wise_analysis: false          # 卷积核级分析
+    feature_map_statistics: true         # 特征图统计
+    receptive_field_analysis: false      # 感受野分析
+    
+  # 🔍 自适应采样配置
+  adaptive_sampling:
+    enabled: true                        # 启用自适应采样
+    large_layer_threshold: 512           # 大层阈值（通道数）
+    sampling_ratio: 0.1                  # 采样比例
+    min_samples: 10                      # 最小采样数
+    max_samples: 100                     # 最大采样数
+
+# 🎛️ 层级管理配置
+layer_management:
+  # 🔄 生命周期管理
+  lifecycle_management:
+    automatic_step_life: true            # 自动生命周期步进
+    batch_lifecycle_update: true         # 批量生命周期更新
+    lifecycle_statistics: true           # 生命周期统计
+    
+  # 📊 统计信息管理
+  statistics_management:
+    collect_layer_stats: true            # 收集层级统计
+    importance_distribution: true        # 重要性分布
+    survival_rate_tracking: true         # 存活率跟踪
+    performance_metrics: true            # 性能指标
+    
+  # 🔧 优化器状态管理
+  optimizer_state_management:
+    automatic_state_migration: true      # 自动状态迁移
+    state_consistency_check: true        # 状态一致性检查
+    backup_optimizer_states: false       # 备份优化器状态
+
+# 🚀 性能优化配置
+performance_optimization:
+  # 💾 内存优化
+  memory_optimization:
+    lazy_importance_computation: true    # 延迟重要性计算
+    importance_cache_size: 1000          # 重要性缓存大小
+    gradient_accumulation: false         # 梯度累积
+    
+  # ⚡ 计算优化
+  computation_optimization:
+    vectorized_importance: true          # 向量化重要性计算
+    parallel_layer_processing: false     # 并行层处理
+    optimized_hooks: true                # 优化Hook机制
+    
+  # 🎯 设备优化
+  device_optimization:
+    automatic_device_placement: true     # 自动设备放置
+    mixed_precision_support: true        # 混合精度支持
+    memory_efficient_backward: false     # 内存高效反向传播
+
+# 📊 监控和调试配置
+monitoring:
+  # 📈 层级监控
+  layer_monitoring:
+    track_layer_health: true             # 跟踪层级健康
+    monitor_importance_changes: true     # 监控重要性变化
+    log_lifecycle_events: false          # 记录生命周期事件
+    
+  # 🔍 调试支持
+  debug_support:
+    detailed_layer_info: false           # 详细层级信息
+    importance_visualization: false      # 重要性可视化
+    hook_debugging: false                # Hook调试
+    
+  # ⚠️ 错误处理
+  error_handling:
+    graceful_degradation: true           # 优雅降级
+    fallback_to_basic: true              # 回退到基础版本
+    error_recovery: true                 # 错误恢复
+
+# 🔧 兼容性配置
+compatibility:
+  # 🔄 向后兼容
+  backward_compatibility:
+    support_legacy_layers: true          # 支持传统层
+    automatic_upgrade: false             # 自动升级
+    
+  # 🏗️ 框架兼容
+  framework_compatibility:
+    pytorch_jit_support: false           # PyTorch JIT支持
+    onnx_export_support: false           # ONNX导出支持
+    quantization_support: false          # 量化支持
+
+# 📝 配置验证规则
+validation_rules:
+  # 增强级别有效性检查
+  enhancement_level_check: true
+  # 性能优先级有效性检查
+  performance_priority_check: true
+  # 阈值范围检查
+  threshold_range_check: true
+  # 功能依赖检查
+  dependency_check: true

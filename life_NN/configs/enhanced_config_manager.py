@@ -10,6 +10,9 @@
 
 import yaml
 import copy
+import random
+import numpy as np
+import torch
 from pathlib import Path
 from typing import Dict, Any, Optional, Union, List
 import warnings
@@ -168,21 +171,40 @@ class EnhancedLNNConfigManager:
         根据功能开关加载相应的功能配置
         
         Args:
-            feature_switches: 功能开关字典，例如 {"enhanced_depth_adjustment": True, "aggressive_evolution": False}
+            feature_switches: 功能开关字典，例如 {"enhanced_depth_adjustment": True, "multi_dimensional_importance": True}
             
         Returns:
             合并后的功能配置字典
         """
         combined_features = {}
         
+        # 支持的功能配置映射
+        feature_config_mapping = {
+            # 原有功能
+            "enhanced_depth_adjustment": "enhanced_depth_adjustment",
+            "aggressive_evolution": "aggressive_evolution", 
+            "balanced_growth": "balanced_growth",
+            "accuracy_guidance": "accuracy_guidance",
+            "enhanced_regeneration": "enhanced_regeneration",
+            # 新增功能
+            "multi_dimensional_importance": "multi_dimensional_importance",
+            "enhanced_life_layers": "enhanced_life_layers",
+            "enhanced_training_pipeline": "enhanced_training_pipeline"
+        }
+        
         for feature_name, enabled in feature_switches.items():
-            print(f"  🔧 加载功能配置: {feature_name}")
-            feature_config = self.load_feature_config(feature_name)
-            if feature_config:
-                # 根据开关设置功能的enabled状态
-                if feature_name in feature_config:
-                    feature_config[feature_name]['enabled'] = enabled
-                combined_features = self._deep_merge_config(combined_features, feature_config)
+            if feature_name in feature_config_mapping:
+                config_file_name = feature_config_mapping[feature_name]
+                print(f"  🔧 加载功能配置: {feature_name} -> {config_file_name}")
+                feature_config = self.load_feature_config(config_file_name)
+                if feature_config:
+                    # 根据开关设置功能的enabled状态
+                    for config_key in feature_config:
+                        if isinstance(feature_config[config_key], dict) and 'enabled' in feature_config[config_key]:
+                            feature_config[config_key]['enabled'] = enabled
+                    combined_features = self._deep_merge_config(combined_features, feature_config)
+            else:
+                print(f"  ⚠️ 未知功能配置: {feature_name}")
         
         return combined_features
     
@@ -575,6 +597,189 @@ def create_task_config(task_name: str,
         manager.save_unified_config(config, output_path)
     
     return config
+
+
+# ============================================================================
+# 兼容性函数 - 为了向后兼容 config_utils.py 的接口
+# ============================================================================
+
+def load_config(config_path: str) -> Dict[str, Any]:
+    """
+    加载YAML配置文件，兼容接口（从config_utils.py迁移）
+    
+    Args:
+        config_path: 配置文件路径
+        
+    Returns:
+        Dict[str, Any]: 配置字典
+    """
+    config_path = Path(config_path)
+    if not config_path.exists():
+        raise FileNotFoundError(f"配置文件不存在: {config_path}")
+    
+    # 尝试使用增强配置管理器
+    try:
+        # 从路径推断任务名称
+        task_name = config_path.stem  # 获取文件名（不含扩展名）
+        
+        # 检查是否是tasks目录下的配置文件
+        if 'tasks' in str(config_path):
+            print(f"🔧 使用增强配置管理器加载任务: {task_name}")
+            
+            manager = EnhancedLNNConfigManager(config_path.parent.parent)
+            config = manager.build_unified_config(task_name)
+            print(f"✅ 增强配置管理器加载成功")
+            return config
+            
+    except Exception as e:
+        print(f"⚠️  增强配置管理器加载失败: {e}")
+        print(f"🔄 回退到传统配置加载方式")
+    
+    # 传统方式：直接加载YAML文件
+    with open(config_path, 'r', encoding='utf-8') as f:
+        config = yaml.safe_load(f)
+        
+    return config
+
+
+def build_full_config(task_name: str, model_type: str = None, config_dir: Union[str, Path] = None, 
+                     use_enhanced_manager: bool = True) -> Dict[str, Any]:
+    """
+    构建完整的配置，支持传统方式和增强配置管理器两种模式（从config_utils.py迁移）
+    
+    参数:
+        task_name: 任务名称
+        model_type: 模型类型，如果为None则从任务配置中推断
+        config_dir: 配置文件目录
+        use_enhanced_manager: 是否使用增强配置管理器（推荐）
+    
+    返回:
+        完整的配置字典
+    """
+    if use_enhanced_manager:
+        # 使用增强配置管理器（推荐方式）
+        try:
+            manager = EnhancedLNNConfigManager(config_dir)
+            return manager.build_unified_config(task_name, None, None, model_type)
+        except Exception as e:
+            print(f"⚠️  增强配置管理器不可用: {e}")
+            print("🔄 回退到传统配置加载方式")
+    
+    # 如果增强管理器失败，直接加载任务配置文件
+    if config_dir is None:
+        config_dir = Path(__file__).parent
+    else:
+        config_dir = Path(config_dir)
+    
+    task_config_path = config_dir / "tasks" / f"{task_name}.yaml"
+    with open(task_config_path, 'r', encoding='utf-8') as f:
+        config = yaml.safe_load(f)
+    
+    return config
+
+
+def validate_config(config: Dict[str, Any]) -> bool:
+    """
+    验证配置的有效性（从config_utils.py迁移，简化版）
+    
+    参数:
+        config: 要验证的配置字典
+    
+    返回:
+        bool: 配置是否有效
+    """
+    try:
+        # 检查必需的顶级键
+        required_keys = ['experiment', 'output_dir', 'dataset', 'train', 'model']
+        for key in required_keys:
+            if key not in config:
+                print(f"⚠️ 缺少必需的配置键: {key}")
+                return False
+        
+        # 检查数据集配置
+        if 'name' not in config['dataset']:
+            print("⚠️ 数据集配置缺少 'name' 字段")
+            return False
+        
+        # 检查模型配置
+        if 'backbone' not in config['model']:
+            print("⚠️ 模型配置缺少 'backbone' 字段")
+            return False
+        
+        # 检查训练配置
+        train_config = config['train']
+        if 'epochs' not in train_config:
+            print("⚠️ 训练配置缺少 'epochs' 字段")
+            return False
+        if 'batch_size' not in train_config:
+            print("⚠️ 训练配置缺少 'batch_size' 字段")
+            return False
+        
+        return True
+        
+    except Exception as e:
+        print(f"⚠️ 配置验证出错: {e}")
+        return False
+
+
+def set_global_seed(seed: int) -> None:
+    """
+    设置全局随机种子（从config_utils.py迁移）
+    
+    Args:
+        seed: 随机种子
+    """
+    random.seed(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+    
+    if torch.cuda.is_available():
+        torch.cuda.manual_seed(seed)
+        torch.cuda.manual_seed_all(seed)
+        # 确保CUDA操作的确定性
+        torch.backends.cudnn.deterministic = True
+        torch.backends.cudnn.benchmark = False
+
+
+def ensure_dir(dir_path: str) -> Path:
+    """
+    确保目录存在，如果不存在则创建（从config_utils.py迁移）
+    
+    Args:
+        dir_path: 目录路径
+        
+    Returns:
+        Path: 目录路径对象
+    """
+    path = Path(dir_path)
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def get_device() -> str:
+    """
+    获取可用的计算设备（从config_utils.py迁移）
+    
+    Returns:
+        str: 设备名称 ('cuda' 或 'cpu')
+    """
+    return 'cuda' if torch.cuda.is_available() else 'cpu'
+
+
+# 便捷函数：用于快速加载任务配置（从config_utils.py迁移）
+def load_cifar100_config(config_dir: Union[str, Path] = None) -> Dict[str, Any]:
+    """加载CIFAR-100任务的完整配置"""
+    return build_full_config('cifar100', 'cnn', config_dir)
+
+
+def load_creditcard_config(config_dir: Union[str, Path] = None) -> Dict[str, Any]:
+    """加载信用卡欺诈检测任务的完整配置"""
+    return build_full_config('creditcardfraud', 'mlp', config_dir)
+
+
+def load_ptb_config(config_dir: Union[str, Path] = None) -> Dict[str, Any]:
+    """加载PTB语言模型任务的完整配置"""
+    return build_full_config('ptb', 'lstm', config_dir)
 
 
 if __name__ == "__main__":

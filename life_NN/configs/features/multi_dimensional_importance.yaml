@@ -1,0 +1,167 @@
+# 多维度重要性评估功能配置
+# Multi-Dimensional Importance Evaluation Feature Configuration
+
+# 🎯 功能基础配置
+feature_info:
+  name: "multi_dimensional_importance"
+  display_name: "多维度重要性评估"
+  description: "集成梯度、Fisher信息、激活值和敏感性四个维度的神经元重要性评估"
+  version: "1.0"
+  category: "importance_evaluation"
+
+# 🔧 核心功能配置
+multi_dimensional_importance:
+  # 基础开关
+  enabled: true                          # 启用多维度重要性评估
+  
+  # 🎯 重要性维度权重配置
+  importance_weights:
+    gradient_weight: 0.3                 # 梯度重要性权重
+    fisher_weight: 0.25                  # Fisher信息重要性权重
+    activation_weight: 0.2               # 激活值重要性权重
+    sensitivity_weight: 0.25             # 敏感性重要性权重
+    
+  # 🔄 自适应权重调整
+  adaptive_weights:
+    enabled: true                        # 启用自适应权重调整
+    training_phase_threshold: 1000       # 训练阶段切换点（步数）
+    early_phase_weights:                 # 训练早期权重配置
+      gradient_weight: 0.4
+      fisher_weight: 0.2
+      activation_weight: 0.25
+      sensitivity_weight: 0.15
+    late_phase_weights:                  # 训练后期权重配置
+      gradient_weight: 0.25
+      fisher_weight: 0.3
+      activation_weight: 0.2
+      sensitivity_weight: 0.25
+      
+  # ⏱️ 更新频率配置
+  update_intervals:
+    gradient_update_interval: 1          # 梯度重要性更新间隔（每步）
+    fisher_update_interval: 50           # Fisher信息更新间隔（步数）
+    activation_update_interval: 1        # 激活值重要性更新间隔（每步）
+    sensitivity_update_interval: 100     # 敏感性分析间隔（步数）
+    
+  # 🔢 数值稳定性配置
+  numerical_stability:
+    min_importance_value: 1.0e-8         # 最小重要性值
+    max_importance_value: 100.0          # 最大重要性值
+    epsilon: 1.0e-8                      # 数值稳定性常数
+    gradient_clip_value: 10.0            # 梯度裁剪阈值
+    
+  # 🧠 Fisher信息配置
+  fisher_config:
+    diagonal_only: true                  # 仅使用Fisher信息矩阵对角元素
+    damping_factor: 1.0e-3               # 阻尼因子
+    accumulation_steps: 10               # Fisher信息累积步数
+    
+  # 📊 激活值重要性配置
+  activation_config:
+    include_magnitude: true              # 包含激活值强度
+    include_sparsity: true               # 包含激活值稀疏性
+    include_stability: true              # 包含激活值稳定性
+    stability_window: 100                # 稳定性计算窗口
+    
+  # 🔍 敏感性分析配置
+  sensitivity_config:
+    perturbation_magnitude: 0.01         # 参数扰动幅度
+    max_samples: 100                     # 最大采样数量
+    enable_batch_analysis: false         # 启用批量敏感性分析
+    adaptive_sampling: true              # 自适应采样
+    
+# 🚀 增强功能配置
+enhanced_features:
+  # 🎯 自适应死亡阈值
+  adaptive_death_threshold:
+    enabled: true                        # 启用自适应死亡阈值
+    base_threshold: 0.1                  # 基础死亡阈值
+    adaptation_factor: 0.1               # 自适应调整因子
+    min_threshold: 0.05                  # 最小死亡阈值
+    max_threshold: 0.5                   # 最大死亡阈值
+    
+  # 🧠 上下文感知判定
+  context_aware_decision:
+    enabled: true                        # 启用上下文感知判定
+    layer_health_weight: 0.3             # 层级健康权重
+    global_network_weight: 0.2           # 全局网络状态权重
+    local_importance_weight: 0.5         # 局部重要性权重
+    
+  # 🔄 智能再生策略
+  intelligent_regeneration:
+    enabled: true                        # 启用智能再生策略
+    knowledge_transfer: true             # 启用知识迁移初始化
+    diversity_promotion: true            # 启用多样性促进
+    performance_guided: true             # 启用性能指导再生
+    
+# 🎛️ 性能优化配置
+performance_optimization:
+  # 💾 内存优化
+  memory_optimization:
+    enable_gradient_checkpointing: false # 启用梯度检查点
+    reduce_precision: false              # 降低精度计算
+    batch_importance_computation: true   # 批量重要性计算
+    
+  # ⚡ 计算优化
+  computation_optimization:
+    vectorized_operations: true          # 向量化操作
+    parallel_sensitivity: false          # 并行敏感性分析
+    cache_fisher_info: true              # 缓存Fisher信息
+    
+  # 🎯 任务特定优化
+  task_specific_optimization:
+    image_classification:                # 图像分类任务优化
+      reduce_spatial_computation: true   # 减少空间维度计算
+      channel_wise_importance: true     # 通道级重要性
+    sequence_modeling:                   # 序列建模任务优化
+      temporal_importance: true          # 时序重要性
+      attention_guided: false            # 注意力指导
+    tabular_data:                        # 表格数据任务优化
+      feature_correlation: true          # 特征相关性
+      statistical_importance: true       # 统计重要性
+
+# 📊 监控和调试配置
+monitoring:
+  # 📈 统计信息收集
+  statistics_collection:
+    enabled: true                        # 启用统计信息收集
+    detailed_metrics: true               # 详细指标
+    importance_distribution: true        # 重要性分布统计
+    convergence_tracking: true           # 收敛性跟踪
+    
+  # 🔍 调试信息
+  debug_info:
+    log_importance_changes: false        # 记录重要性变化
+    save_importance_history: false       # 保存重要性历史
+    visualize_importance: false          # 可视化重要性
+    
+  # ⚠️ 警告和错误处理
+  error_handling:
+    nan_detection: true                  # NaN检测
+    infinity_detection: true             # 无穷大检测
+    gradient_explosion_detection: true   # 梯度爆炸检测
+    automatic_recovery: true             # 自动恢复
+
+# 🔧 兼容性配置
+compatibility:
+  # 🔄 向后兼容
+  backward_compatibility:
+    support_legacy_importance: true      # 支持传统重要性评估
+    fallback_to_gradient: true          # 回退到梯度重要性
+    
+  # 🏗️ 框架兼容
+  framework_compatibility:
+    pytorch_native: true                 # PyTorch原生支持
+    mixed_precision: true                # 混合精度支持
+    distributed_training: false          # 分布式训练支持
+
+# 📝 配置验证规则
+validation_rules:
+  # 权重和必须为1.0
+  weight_sum_check: true
+  # 更新间隔必须为正整数
+  positive_intervals: true
+  # 阈值范围检查
+  threshold_range_check: true
+  # 功能依赖检查
+  dependency_check: true

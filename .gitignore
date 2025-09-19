@@ -1,6 +1,14 @@
 # 忽略 Python 自动生成的 __pycache__ 目录及其内容
 __pycache__/
-
+*.csv
+*.png
+*.jpg
+*.jpeg
+*.gif
+*.bmp
+*.tiff
+*.ico
+*.json
 # 忽略实验结果和数据集目录
 life_NN/experiments/
 classic_NN/experiments/
@@ -12,6 +20,7 @@ logs/
 historical_data_analysis/classic_NN_experiments/
 historical_data_analysis/cleaned/
 historical_data_analysis/life_NN_experiments/
+historical_data_analysis/sensitivity_analysis/
 historical_data_analysis/config_reports/
 historical_data_analysis/insights/
 historical_data_analysis/all_experiments_cleaned.csv

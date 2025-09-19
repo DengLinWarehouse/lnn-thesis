@@ -1,11 +1,13 @@
 """
-生命神经网络增强深度调整功能模块
+生命神经网络深度调整功能模块
 
-实现LNN的高级深度调整功能特性：
+实现LNN技术的深度调整功能组件：
 - 多维度层级健康评估
 - 智能层级插入策略  
 - 渐进式深度调整
 - 任务复杂度感知
+
+注：本模块是生命神经网络技术的功能组件，不是独立技术
 
 作者：DengLinWarehouse
 """
@@ -16,12 +18,12 @@ from .progressive_adjustment import ProgressiveDepthAdjustment, AdjustmentPhase
 from .task_complexity_analyzer import TaskComplexityAnalyzer, TaskComplexity
 from .enhanced_depth_coordinator import EnhancedDepthCoordinator
 
-# 新增：激进式进化策略组件
+# LNN激进式进化功能组件
 from .aggressive_insertion_strategy import AggressiveInsertionStrategy
 from .task_adaptive_initializer import TaskAdaptiveInitializer, TaskComplexityAnalyzer as NewTaskComplexityAnalyzer
 from .evolution_coordinator import EvolutionCoordinator
 
-# 新增：平衡增长管理组件
+# LNN平衡增长功能组件
 import sys
 import os
 _parent_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

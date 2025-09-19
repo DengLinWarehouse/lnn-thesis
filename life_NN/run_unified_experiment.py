@@ -113,8 +113,8 @@ def _print_lnn_feature_status(config: Dict[str, Any]) -> None:
 
 def _count_life_neurons(model) -> tuple[int, int]:
     """统计模型中的生命神经元数量"""
-    total_neurons = 0
-    alive_neurons = 0
+    total_neurons = 0 # 总神经元数量
+    alive_neurons = 0 # 存活神经元数量
     
     try:
         for module in model.modules():
@@ -169,7 +169,7 @@ def _print_neuron_activity_report(model, step: int, epoch: int) -> None:
                 
                 vitality = (layer_alive / layer_total * 100) if layer_total > 0 else 0
                 
-                layer_stats.append({
+                layer_stats.append({ # 添加层统计信息
                     'name': name,
                     'total': layer_total,
                     'alive': layer_alive,
@@ -233,30 +233,30 @@ def _print_enhanced_neuron_activity_report(model, step: int, epoch: int) -> None
         print("=" * 60)
         
         # 收集当前周期和累积统计信息
-        layer_stats = []
-        total_neurons = 0
-        total_alive = 0
-        cycle_dead = 0
-        cycle_born = 0
-        cumulative_dead = 0
-        cumulative_born = 0
+        layer_stats = [] # 层统计信息
+        total_neurons = 0 # 总神经元数量
+        total_alive = 0 # 存活神经元数量
+        cycle_dead = 0 # 周期死亡神经元数量
+        cycle_born = 0 # 周期新生神经元数量
+        cumulative_dead = 0 # 累积死亡神经元数量
+        cumulative_born = 0 # 累积新生神经元数量
         
         for name, module in model.named_modules():
             if hasattr(module, 'life_values') and hasattr(module, 'death_threshold'):
-                life_values = module.life_values
-                death_threshold = module.death_threshold
+                life_values = module.life_values # 生命值
+                death_threshold = module.death_threshold # 死亡阈值
                 
-                layer_total = life_values.numel()
-                layer_alive = (life_values > death_threshold).sum().item()
+                layer_total = life_values.numel() # 总神经元数量
+                layer_alive = (life_values > death_threshold).sum().item() # 存活神经元数量
                 
                 # 计算生命值统计
                 alive_life_values = life_values[life_values > death_threshold]
                 if len(alive_life_values) > 0:
-                    mean_life = alive_life_values.mean().item()
+                    mean_life = alive_life_values.mean().item() # 平均生命值
                     std_life = alive_life_values.std().item()
                 else:
-                    mean_life = 0.0
-                    std_life = 0.0
+                    mean_life = 0.0 # 平均生命值
+                    std_life = 0.0 # 标准差
                 
                 vitality = (layer_alive / layer_total * 100) if layer_total > 0 else 0
                 
@@ -349,7 +349,7 @@ _ROOT = os.path.dirname(_HERE)
 if _ROOT not in sys.path:
     sys.path.insert(0, _ROOT)
 
-from life_NN.configs.config_utils import load_config, set_global_seed, ensure_dir, validate_config
+from life_NN.configs.enhanced_config_manager import load_config, set_global_seed, ensure_dir, validate_config
 from life_NN.configs.enhanced_config_manager import (
     EnhancedLNNConfigManager, 
     enable_aggressive_evolution_for_config,

@@ -1,5 +1,5 @@
 # LNN基础模式配置
-# 生命神经网络基础功能，无准确率指导增强
+# 生命神经网络基础功能模式，仅启用核心生命机制
 
 # 🎯 训练参数（基础设置）
 training:
@@ -25,12 +25,12 @@ lnn:
   enable_life_mechanism: true       # 启用生命机制
   enable_surgery: true              # 启用手术
 
-# 🎯 准确率指导配置（禁用）
+# 🎯 LNN功能配置（基础模式）
 accuracy_guidance:
-  enabled: false                    # 基础模式禁用准确率指导增强
+  enabled: false                    # 基础模式禁用准确率指导功能
 
-# 🔧 LNN基础功能特性
-lnn_basic_features:
+# 🔧 LNN核心功能特性（基础模式启用项）
+lnn_core_features:
   enable_life_cycle: true           # 神经元生命周期管理
   enable_structure_surgery: true   # 网络结构手术
   enable_importance_pruning: true  # 基于重要性的剪枝

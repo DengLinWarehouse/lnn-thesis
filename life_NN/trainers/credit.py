@@ -144,11 +144,11 @@ def train(cfg: Dict, feature_dim: int | None = None) -> None:
     log_data = []
     log_interval_steps = cfg["train"].get("log_interval_steps", 10)
     
-    # 处理训练模式 - 支持两种参数名格式
-    training_mode = cfg.get("training_mode", cfg.get("train", {}).get("run_mode", "resume_training"))
+    # 处理训练模式 - 优先使用标准格式 train.run_mode
+    training_mode = cfg.get("train", {}).get("run_mode", "train_from_scratch")
     latest_checkpoint_path = checkpoint_dir / "latest.pth"
-    explicit_resume_path = cfg.get("train", {}).get("resume_from", None)
-    resume_policy = str(cfg.get("train", {}).get("resume_policy", "resume")).lower()
+    explicit_resume_path = cfg.get("resume_from", None)
+    resume_policy = str(cfg.get("resume_policy", "resume")).lower()
     
     if explicit_resume_path:
         from pathlib import Path as _P
@@ -564,9 +564,23 @@ def train(cfg: Dict, feature_dim: int | None = None) -> None:
                     analysis_result = sensitivity_analyzer.analyze_network_sensitivity(
                         val_loader=dl_val,
                         global_step=global_step,
-                        save_report=True
+                        save_report=True,
+                        max_samples=5  # 限制分析样本数量
                     )
-                    print(f"✅ 敏感性分析完成 - 基准AUC: {analysis_result.baseline_accuracy:.4f}, 建议: {len(analysis_result.recommendations)} 条")
+                    
+                    # 简洁的敏感性分析报告
+                    if hasattr(analysis_result, 'network_stats'):
+                        network_stats = analysis_result.network_stats
+                        alive_ratio = network_stats.get('alive_neuron_ratio', 0) * 100
+                        mean_sensitivity = network_stats.get('sensitivity_stats', {}).get('mean', 0)
+                        baseline_auc = analysis_result.baseline_accuracy
+                        print(f"✅ 敏感性分析完成 - 存活率: {alive_ratio:.1f}%, 平均敏感性: {mean_sensitivity:.3f}, 基准AUC: {baseline_auc:.4f}")
+                        
+                        # 只显示第一条关键建议
+                        if hasattr(analysis_result, 'recommendations') and analysis_result.recommendations:
+                            print(f"   💡 {analysis_result.recommendations[0]}")
+                    else:
+                        print(f"✅ 敏感性分析完成 - 基准AUC: {analysis_result.baseline_accuracy:.4f}")
                 except Exception as e:
                     print(f"⚠️ 敏感性分析失败: {e}")
             

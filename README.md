@@ -74,7 +74,7 @@ python life_NN/run_unified_experiment.py --config life_NN/configs/tasks/creditca
 | **平衡模式** | 有基础 | 准确率指导，性能平衡 | 45-60%准确率，1-2小时 | `--strategy balanced` |
 | **高级模式** | 专业用户 | 全功能，最优性能 | 60-75%准确率，3-4小时 | `--strategy advanced` |
 | **增强模式** | 研究人员 | 智能深度调整 | 减少90%调参工作 | `--strategy enhanced` |
-| **传统模式** | 对比测试 | 原始LNN无增强功能 | 标准性能基线 | `--strategy traditional` |
+| **基础模式** | 对比测试 | LNN基础功能 | 标准性能基线 | `--strategy traditional` |
 
 ### 🔧 核心功能
 

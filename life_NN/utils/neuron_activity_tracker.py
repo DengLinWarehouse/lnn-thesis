@@ -98,14 +98,17 @@ class NeuronActivityTracker:
             for i, layer in enumerate(network.layers):
                 layer_name = f"layer_{i}"
                 
-                if hasattr(layer, 'life') and hasattr(layer, 'alive_mask'):
+                # 递归查找LifeLinear层
+                life_layer = self._find_life_layer(layer)
+                
+                if life_layer is not None:
                     # 生命层统计
-                    total_neurons = len(layer.life)
-                    alive_mask = layer.alive_mask
+                    total_neurons = len(life_layer.life)
+                    alive_mask = life_layer.alive_mask
                     alive_neurons = alive_mask.sum().item()
                     
                     if alive_neurons > 0:
-                        life_values = layer.life[alive_mask]
+                        life_values = life_layer.life[alive_mask]
                         life_mean = life_values.mean().item()
                         # 修复：当所有生命值相同时，标准差为0而非nan
                         if alive_neurons == 1:
@@ -122,7 +125,7 @@ class NeuronActivityTracker:
                         'alive': alive_neurons,
                         'life_mean': life_mean,
                         'life_std': life_std,
-                        'layer_type': layer.__class__.__name__
+                        'layer_type': f"{layer.__class__.__name__}({life_layer.__class__.__name__})"
                     }
                 elif hasattr(layer, 'out_features'):
                     # 普通线性层
@@ -147,6 +150,20 @@ class NeuronActivityTracker:
             print(f"⚠️ 收集网络统计失败: {e}")
         
         return stats
+    
+    def _find_life_layer(self, module):
+        """递归查找LifeLinear或LifeConv2d层"""
+        # 直接检查当前模块
+        if hasattr(module, 'life') and hasattr(module, 'alive_mask'):
+            return module
+        
+        # 递归查找子模块
+        for child in module.children():
+            life_layer = self._find_life_layer(child)
+            if life_layer is not None:
+                return life_layer
+        
+        return None
     
     def _calculate_changes(self, current_stats: Dict[str, Dict[str, Any]]):
         """计算变化"""
