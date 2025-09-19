@@ -1,0 +1,40 @@
+data:
+  batch_size: 128
+  num_workers: 4
+model:
+  type: cnn
+modes:
+  advanced:
+    features:
+      accuracy_guidance: true
+      enhanced_depth_adjustment: true
+      multi_dimensional_importance: true
+    lnn:
+      kill_fraction_max: 0.2
+      surgery_interval: 100
+    training:
+      epochs: 200
+      learning_rate: 0.002
+  balanced:
+    features:
+      multi_dimensional_importance: true
+    lnn:
+      kill_fraction_max: 0.1
+      surgery_interval: 200
+    training:
+      epochs: 100
+      learning_rate: 0.001
+  beginner:
+    features:
+      multi_dimensional_importance: false
+    lnn:
+      kill_fraction_max: 0.05
+      surgery_interval: 500
+    training:
+      epochs: 50
+      learning_rate: 0.0005
+task:
+  data_dir: dataset/CIFAR-100
+  name: cifar100
+  num_classes: 100
+  type: image_classification

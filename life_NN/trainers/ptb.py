@@ -6,6 +6,7 @@ Penn Treebank（PTB）语言模型在生命神经网络（LNN）上的训练器�
 - 接入简单的 PTB 文本读取与分词（基于空格切分），构造词表并数值化。
 - 使用标准 BPTT（截断反向传播）训练循环，评估困惑度（PPL）。
 - 支持完整的检查点保存、恢复和训练日志记录功能。
+- 集成增强数据收集器，支持训练中断时自动保存数据。
 """
 from __future__ import annotations
 
@@ -13,6 +14,7 @@ from typing import Dict, List, Tuple
 import time
 import os
 import json
+import sys
 
 import torch
 import torch.nn as nn
@@ -28,6 +30,16 @@ from life_NN.utils.device_utils import get_device
 from life_NN.utils.metrics_utils import perplexity
 from life_NN.utils.profiler_utils import step_timer
 from life_NN.utils.accuracy_sensitivity_analyzer import AccuracySensitivityAnalyzer
+
+# 增强数据收集器导入
+try:
+    sys.path.append(str(Path(__file__).parent.parent.parent))
+    from data_analysis.tools.enhanced_data_collector import EnhancedTrainingDataCollector
+    DATA_COLLECTION_AVAILABLE = True
+except ImportError:
+    print("⚠️ 增强数据收集器不可用，将跳过数据收集")
+    DATA_COLLECTION_AVAILABLE = False
+    EnhancedTrainingDataCollector = None
 
 
 
@@ -156,6 +168,18 @@ def _load_ptb_tokens(cfg: Dict) -> Tuple[List[int], List[int], List[int], int]:
 def train(cfg: Dict) -> None:
     device = get_device()
     bptt = int(cfg["dataset"].get("bptt", 70))
+    
+    # 初始化增强数据收集器
+    data_collector = None
+    if DATA_COLLECTION_AVAILABLE:
+        try:
+            data_collector = EnhancedTrainingDataCollector("ptb", auto_save_interval=3)
+            # 收集配置信息
+            data_collector.collect_hyperparameter_config(cfg)
+            print(f"✅ 增强数据收集器初始化成功: {data_collector.session_id}")
+        except Exception as e:
+            print(f"⚠️ 数据收集器初始化失败: {e}")
+            data_collector = None
     
     # 初始化检查点和日志目录
     checkpoint_dir = Path(cfg["output_dir"]) / "checkpoints"
@@ -363,8 +387,16 @@ def train(cfg: Dict) -> None:
     # Track input shape changes for debugging
     _prev_xb_shape = None
     
+    # 增加训练指标收集变量
+    train_loss_epoch = 0.0
+    train_samples_count = 0
+    
     for epoch in range(start_epoch, int(cfg["train"]["epochs"])):
         model.train()
+        
+        # 重置训练指标
+        train_loss_epoch = 0.0
+        train_samples_count = 0
         for it, (xb, yb) in enumerate(dl_train):
             xb = xb.to(device)
             yb = yb.to(device)
@@ -383,6 +415,10 @@ def train(cfg: Dict) -> None:
             scaler.step(opt)
             scaler.update()
             opt.zero_grad(set_to_none=True)
+            
+            # 收集训练指标
+            train_loss_epoch += loss.item()
+            train_samples_count += xb.size(0)
             
             # 更新生命值
             if len(model) > 1 and isinstance(model[1], LifeSequential):
@@ -653,6 +689,38 @@ def train(cfg: Dict) -> None:
         val_loss, val_ppl = evaluate(dl_valid)
         print(f"epoch={epoch+1} val_loss={val_loss:.4f} val_ppl={val_ppl:.2f}")
         
+        # 收集epoch数据
+        if data_collector:
+            try:
+                # 计算平均训练指标
+                avg_train_loss = train_loss_epoch / len(dl_train) if len(dl_train) > 0 else 0.0
+                
+                epoch_metrics = {
+                    "train_accuracy": 0.0,  # PTB语言模型不使用准确率指标
+                    "train_loss": avg_train_loss,  # 平均训练损失
+                    "val_accuracy": 0.0,  # PTB语言模型不使用准确率指标
+                    "val_loss": val_loss,
+                    "val_ppl": val_ppl,
+                    "learning_rate": sched.get_last_lr()[0] if sched and hasattr(sched, 'get_last_lr') else cfg["train"]["lr"],
+                    "epoch_time": 0.0,  # 可以添加时间统计
+                    "memory_usage": torch.cuda.memory_allocated() / (1024**3) if torch.cuda.is_available() else 0.0
+                }
+                
+                # 收集网络信息
+                network_info = {
+                    "alive_neurons": sum(1 for module in model.modules() 
+                                       if hasattr(module, 'life_values') and 
+                                       hasattr(module, 'life_threshold') and
+                                       (module.life_values > module.life_threshold).sum().item()),
+                    "network_depth": len([m for m in model.modules() if isinstance(m, (nn.Linear, LifeLinear))]),
+                    "parameters_count": sum(p.numel() for p in model.parameters() if p.requires_grad),
+                    "vocab_size": vocab_size
+                }
+                
+                data_collector.collect_epoch_data(epoch + 1, epoch_metrics, network_info)
+            except Exception as e:
+                print(f"⚠️ Epoch数据收集失败: {e}")
+        
         # 更新当前epoch的所有日志条目的验证困惑度
         for entry in log_data:
             if entry["epoch"] == epoch:
@@ -713,3 +781,11 @@ def train(cfg: Dict) -> None:
     # 最终测试评估
     test_loss, test_ppl = evaluate(dl_test)
     print(f"TEST loss={test_loss:.4f} ppl={test_ppl:.2f}")
+    
+    # 保存收集的数据
+    if data_collector:
+        try:
+            session_path = data_collector.save_training_session(completed=True)
+            print(f"📊 PTB训练数据已保存到: {session_path}")
+        except Exception as e:
+            print(f"⚠️ 数据保存失败: {e}")

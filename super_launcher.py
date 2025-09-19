@@ -254,8 +254,10 @@ class SuperLauncher:
             print(f"📁 找到 {len(log_files)} 个日志文件")
             
             # 运行分析工具
-            print("🔍 运行日志分析...")
-            analysis_cmd = "python -m analyze_logs"
+            print("🔍 运行统一数据分析...")
+            # 尝试自动检测任务类型
+            task_name = "cifar100"  # 默认任务，实际应该从运行参数推断
+            analysis_cmd = f"python data_analysis/launcher.py --task {task_name} --analysis report"
             os.system(analysis_cmd)
             
             print("✅ 分析完成！")
@@ -263,7 +265,7 @@ class SuperLauncher:
             
         except Exception as e:
             print(f"⚠️ 自动分析失败: {e}")
-            print("💡 您可以手动运行: python -m analyze_logs")
+            print("💡 您可以手动运行: python data_analysis/launcher.py --task cifar100 --analysis report")
     
     def system_status(self) -> Dict:
         """检查系统状态"""

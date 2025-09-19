@@ -1,0 +1,25 @@
+'# 包含所有LNN核心参数和训练基础设置': null
+'# 简化版LNN基础配置': null
+features:
+  accuracy_guidance: false
+  aggressive_evolution: false
+  enhanced_depth_adjustment: false
+  multi_dimensional_importance: false
+lnn:
+  death_threshold: 0.1
+  ema_alpha: 0.9
+  ema_input_alpha: 0.95
+  kill_fraction_max: 0.1
+  life_decay: 0.001
+  life_init: 1.0
+  life_max: 10.0
+  life_min: 0.0
+  surgery_interval: 200
+training:
+  batch_size: 128
+  checkpoint_interval_epochs: 10
+  epochs: 100
+  learning_rate: 0.001
+  log_interval_steps: 50
+  use_mixed_precision: true
+  weight_decay: 0.0001

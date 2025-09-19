@@ -1,0 +1,8 @@
+model:
+  backbone: cnn_small
+  head:
+    layers:
+    - 512
+    - 256
+    - 128
+  type: cnn

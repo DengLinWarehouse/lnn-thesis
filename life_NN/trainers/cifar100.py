@@ -15,6 +15,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 from torch.optim.lr_scheduler import CosineAnnealingLR, _LRScheduler
 import os
+import sys
 import shutil
 from pathlib import Path
 import json # Import json
@@ -29,6 +30,16 @@ from life_NN.models.layers import LifeSequential, LifeLinear
 from life_NN.models.layers.accuracy_guided_life_linear import AccuracyGuidedLifeLinear
 from life_NN.utils.accuracy_sensitivity_analyzer import AccuracySensitivityAnalyzer
 from life_NN.utils.surgery import surgery_step # Import surgery_step
+# 数据收集器导入
+try:
+    sys.path.append(str(Path(__file__).parent.parent.parent))
+    from data_analysis.tools.data_collector import TrainingDataCollector
+    DATA_COLLECTION_AVAILABLE = True
+except ImportError:
+    print("⚠️ 数据收集器不可用，将跳过数据收集")
+    DATA_COLLECTION_AVAILABLE = False
+    TrainingDataCollector = None
+
 
 
 def _build_dynamic_head_from_cfg(cfg: Dict, in_features: int, num_classes: int) -> LifeSequential:

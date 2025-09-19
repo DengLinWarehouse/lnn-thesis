@@ -6,6 +6,7 @@
 - 从 CSV 读取数据，支持自动特征选择与标准化，分层划分 train/val/test。
 - 按配置支持混合精度、Cosine 调度、类权重、效率与性能指标（AUC/PR-AUC/F1/Recall/Precision）。
 - 支持完整的检查点保存、恢复和训练日志记录功能。
+- 集成增强数据收集器，支持训练中断时自动保存数据。
 """
 from __future__ import annotations
 
@@ -13,6 +14,7 @@ from typing import Dict, Tuple, List
 import time
 import os
 import json
+import sys
 
 import torch
 import torch.nn as nn
@@ -28,6 +30,16 @@ from life_NN.utils.metrics_utils import binary_cls_metrics, binary_roc_auc, bina
 from life_NN.utils.device_utils import get_device
 from life_NN.utils.profiler_utils import step_timer
 from life_NN.utils.accuracy_sensitivity_analyzer import AccuracySensitivityAnalyzer
+
+# 增强数据收集器导入
+try:
+    sys.path.append(str(Path(__file__).parent.parent.parent))
+    from data_analysis.tools.enhanced_data_collector import EnhancedTrainingDataCollector
+    DATA_COLLECTION_AVAILABLE = True
+except ImportError:
+    print("⚠️ 增强数据收集器不可用，将跳过数据收集")
+    DATA_COLLECTION_AVAILABLE = False
+    EnhancedTrainingDataCollector = None
 
 
 
@@ -128,6 +140,18 @@ def _load_credit_dataset(cfg: Dict) -> Tuple[torch.utils.data.DataLoader, torch.
 
 def train(cfg: Dict, feature_dim: int | None = None) -> None:
     device = get_device()
+    
+    # 初始化增强数据收集器
+    data_collector = None
+    if DATA_COLLECTION_AVAILABLE:
+        try:
+            data_collector = EnhancedTrainingDataCollector("credit", auto_save_interval=3)
+            # 收集配置信息
+            data_collector.collect_hyperparameter_config(cfg)
+            print(f"✅ 增强数据收集器初始化成功: {data_collector.session_id}")
+        except Exception as e:
+            print(f"⚠️ 数据收集器初始化失败: {e}")
+            data_collector = None
     
     # 初始化检查点和日志目录
     checkpoint_dir = Path(cfg["output_dir"]) / "checkpoints"
@@ -365,9 +389,19 @@ def train(cfg: Dict, feature_dim: int | None = None) -> None:
     # Track input shape changes for debugging
     _prev_xb_shape = None
     
+    # 增加训练指标收集变量
+    train_loss_epoch = 0.0
+    train_samples_count = 0
+    train_correct_predictions = 0
+    
     best_auc = best_val_auc
     for epoch in range(start_epoch, int(cfg["train"]["epochs"])):
         model.train()
+        
+        # 重置训练指标
+        train_loss_epoch = 0.0
+        train_samples_count = 0
+        train_correct_predictions = 0
         for it, (xb, yb) in enumerate(dl_train):
             xb = xb.to(device)
             yb = yb.to(device)
@@ -401,6 +435,22 @@ def train(cfg: Dict, feature_dim: int | None = None) -> None:
             scaler.step(opt)
             scaler.update()
             opt.zero_grad(set_to_none=True)
+            
+            # 收集训练指标
+            train_loss_epoch += loss.item()
+            train_samples_count += xb.size(0)
+            
+            # 计算训练准确率（对于二分类任务）
+            with torch.no_grad():
+                if logits.shape[-1] == 1 or len(logits.shape) == 1:
+                    # 单输出二分类 (sigmoid)
+                    probs = torch.sigmoid(logits)
+                    pred_binary = (probs > 0.5).float()
+                    train_correct_predictions += (pred_binary == yb.float()).sum().item()
+                elif logits.shape[-1] == 2:
+                    # 双输出二分类 (softmax)
+                    pred_classes = torch.argmax(logits, dim=1)
+                    train_correct_predictions += (pred_classes == yb.long()).sum().item()
             
             # 更新生命值
             if hasattr(model[1], 'net') and isinstance(model[1].net, LifeSequential):
@@ -627,6 +677,42 @@ def train(cfg: Dict, feature_dim: int | None = None) -> None:
         metrics_val = evaluate(dl_val)
         print(f"epoch={epoch+1} val_auc={metrics_val['auc']:.4f} pr_auc={metrics_val['pr_auc']:.4f} f1={metrics_val['f1']:.4f} recall={metrics_val['recall']:.4f}")
         
+        # 收集epoch数据
+        if data_collector:
+            try:
+                # 计算平均训练指标
+                avg_train_loss = train_loss_epoch / len(dl_train) if len(dl_train) > 0 else 0.0
+                train_accuracy = train_correct_predictions / train_samples_count if train_samples_count > 0 else 0.0
+                
+                epoch_metrics = {
+                    "train_accuracy": train_accuracy,  # 二分类训练准确率
+                    "train_loss": avg_train_loss,  # 平均训练损失
+                    "val_accuracy": metrics_val['auc'],  # 使用AUC作为主要指标
+                    "val_loss": 0.0,  # 验证损失（可以后续添加）
+                    "val_auc": metrics_val['auc'],
+                    "val_pr_auc": metrics_val['pr_auc'],
+                    "val_f1": metrics_val['f1'],
+                    "val_recall": metrics_val['recall'],
+                    "learning_rate": sched.get_last_lr()[0] if sched and hasattr(sched, 'get_last_lr') else cfg["train"]["lr"],
+                    "epoch_time": 0.0,  # 可以添加时间统计
+                    "memory_usage": torch.cuda.memory_allocated() / (1024**3) if torch.cuda.is_available() else 0.0
+                }
+                
+                # 收集网络信息
+                network_info = {
+                    "alive_neurons": sum(1 for module in model.modules() 
+                                       if hasattr(module, 'life_values') and 
+                                       hasattr(module, 'life_threshold') and
+                                       (module.life_values > module.life_threshold).sum().item()),
+                    "network_depth": len([m for m in model.modules() if isinstance(m, (nn.Linear, LifeLinear))]),
+                    "parameters_count": sum(p.numel() for p in model.parameters() if p.requires_grad),
+                    "feature_dim": feature_dim or 30
+                }
+                
+                data_collector.collect_epoch_data(epoch + 1, epoch_metrics, network_info)
+            except Exception as e:
+                print(f"⚠️ Epoch数据收集失败: {e}")
+        
         # 更新当前epoch的所有日志条目的验证AUC
         for entry in log_data:
             if entry["epoch"] == epoch:
@@ -667,3 +753,11 @@ def train(cfg: Dict, feature_dim: int | None = None) -> None:
     # 最终在测试集评估
     metrics_test = evaluate(dl_test)
     print(f"TEST auc={metrics_test['auc']:.4f} pr_auc={metrics_test['pr_auc']:.4f} f1={metrics_test['f1']:.4f} recall={metrics_test['recall']:.4f} precision={metrics_test['precision']:.4f}")
+    
+    # 保存收集的数据
+    if data_collector:
+        try:
+            session_path = data_collector.save_training_session(completed=True)
+            print(f"📊 Credit训练数据已保存到: {session_path}")
+        except Exception as e:
+            print(f"⚠️ 数据保存失败: {e}")

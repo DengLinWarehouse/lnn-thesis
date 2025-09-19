@@ -1,0 +1,13 @@
+model:
+  backbone: life_cnn
+  channels:
+  - 64
+  - 128
+  - 256
+  - 512
+  head:
+    layers:
+    - 512
+    - 256
+    - 128
+  type: life_cnn

@@ -115,8 +115,8 @@ python super_launcher.py --status
 # 历史数据分析
 python historical_data_analysis/run_dashboard.py
 
-# 详细日志分析
-python -m analyze_logs
+# 详细日志分析（统一数据分析器）
+python data_analysis/unified_analyzer.py --lnn-log path/to/log.json
 ```
 
 > 📚 **完整功能**: 查看 [COMMAND_REFERENCE.md](COMMAND_REFERENCE.md) 了解所有高级功能和分析工具
@@ -135,7 +135,7 @@ LifeNeuralNetwork/
 │   ├── trainers/                  # 训练器
 │   ├── utils/                     # 工具包
 │   └── run_unified_experiment.py  # 统一实验运行器
-├── 📁 analyze_logs/               # 智能分析工具
+├── 📁 data_analysis/              # 统一数据分析系统
 ├── 📁 docs/                       # 分层文档系统
 ├── 📁 historical_data_analysis/   # 历史数据分析
 └── 📁 *_management/               # 管理系统模块
