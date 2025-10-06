@@ -306,7 +306,7 @@ def create_layer_dynamics_strategy_system(
         )
     """
     if strategy_type == "traditional":
-        print(f"🔧 创建传统层级动态调整系统 (模式: {safety_mode}, 安全: {enable_safety})")
+        print(f"Creating traditional layer dynamics system (mode: {safety_mode}, safety: {enable_safety})")
         return create_layer_dynamics_system(
             network=network,
             safety_mode=safety_mode,
@@ -314,7 +314,7 @@ def create_layer_dynamics_strategy_system(
         )
     
     elif strategy_type == "enhanced":
-        print(f"🚀 创建增强深度调整系统 (模式: {safety_mode}, 安全: {enable_safety})")
+        print(f"Creating enhanced depth adjustment system (mode: {safety_mode}, safety: {enable_safety})")
         coordinator = create_enhanced_depth_coordinator(
             network=network,
             task_info=task_info,
@@ -339,8 +339,14 @@ def parse_layer_dynamics_config(cfg: dict):
     返回:
         解析后的配置参数字典
     """
-    lnn_config = cfg.get("lnn", {})
-    layer_dynamics_config = lnn_config.get("layer_dynamics", {})
+    # 首先尝试从train.layer_dynamics路径获取配置（新格式）
+    train_config = cfg.get("train", {})
+    layer_dynamics_config = train_config.get("layer_dynamics", {})
+    
+    # 如果新格式没有配置，回退到lnn.layer_dynamics路径（旧格式）
+    if not layer_dynamics_config:
+        lnn_config = cfg.get("lnn", {})
+        layer_dynamics_config = lnn_config.get("layer_dynamics", {})
     
     # 基本配置
     strategy_type = layer_dynamics_config.get("strategy_type", "traditional")

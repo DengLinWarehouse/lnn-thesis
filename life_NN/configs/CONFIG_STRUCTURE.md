@@ -9,6 +9,11 @@ life_NN/configs/
 │   ├── lnn_defaults.yaml      # LNN默认参数
 │   ├── model_life_defaults.yaml # 模型生命机制默认配置
 │   └── training_defaults.yaml # 训练默认参数
+├── features/                  # 🧬 LNN功能特定配置
+│   ├── hierarchical_evolution_strategy.yaml # 层级进化策略配置
+│   ├── enhanced_depth_adjustment.yaml       # 增强深度调整配置
+│   ├── aggressive_evolution.yaml            # 激进式进化配置
+│   └── ...                                  # 其他功能配置
 ├── models/                    # 🏗️ 模型特定配置
 │   ├── accuracy_guided.yaml   # 准确率指导配置
 │   ├── cnn.yaml              # CNN模型配置
@@ -56,17 +61,22 @@ config = manager.build_unified_config('cifar100', mode='advanced')
 - **包含**: 基础训练参数、LNN核心参数、默认优化器设置
 - **优先级**: 最低（可被其他层覆盖）
 
-### 2. 🏗️ 模型配置层 (models/)
+### 2. 🧬 功能配置层 (features/)
+- **作用**: 定义LNN特定功能的详细配置
+- **包含**: 层级进化策略、深度调整、激进进化等功能配置
+- **优先级**: 中等（根据功能开关自动加载）
+
+### 3. 🏗️ 模型配置层 (models/)
 - **作用**: 定义特定模型架构的配置
 - **包含**: 模型结构、层配置、准确率指导设置
 - **优先级**: 中等
 
-### 3. 🎯 模式配置层 (modes/)
+### 4. 🎯 模式配置层 (modes/)
 - **作用**: 定义不同训练模式的参数
 - **包含**: 训练策略、优化参数、进化设置
 - **优先级**: 较高
 
-### 4. 📊 任务配置层 (tasks/)
+### 5. 📊 任务配置层 (tasks/)
 - **作用**: 定义特定任务的配置
 - **包含**: 数据集设置、任务特定参数、输出配置
 - **优先级**: 最高（最终覆盖）
@@ -76,9 +86,11 @@ config = manager.build_unified_config('cifar100', mode='advanced')
 配置文件按以下顺序加载和合并：
 
 1. **公共配置** (`common/base.yaml` + `common/lnn_defaults.yaml` + ...)
-2. **模型配置** (`models/cnn.yaml` 或其他模型配置)
-3. **模式配置** (`modes/beginner.yaml` 或其他模式配置)
-4. **任务配置** (`tasks/cifar100.yaml` 或其他任务配置)
+2. **功能配置** (根据`lnn_features`开关自动加载对应的`features/*.yaml`)
+3. **模型配置** (`models/cnn.yaml` 或其他模型配置)
+4. **模式配置** (`modes/beginner.yaml` 或其他模式配置)
+5. **任务配置** (`tasks/cifar100.yaml` 或其他任务配置)
+6. **功能覆盖** (`feature_overrides`中的任务特定参数覆盖)
 
 后加载的配置会覆盖先加载的同名参数。
 

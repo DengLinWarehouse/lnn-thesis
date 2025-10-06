@@ -14,6 +14,7 @@ life_NN/configs/
 │   ├── training_defaults.yaml
 │   └── model_life_defaults.yaml
 ├── features/         # LNN功能配置
+│   ├── hierarchical_evolution_strategy.yaml
 │   ├── enhanced_depth_adjustment.yaml
 │   ├── aggressive_evolution.yaml
 │   ├── balanced_growth.yaml
@@ -36,6 +37,14 @@ life_NN/configs/
 ```
 
 ## 🔧 功能配置文件
+
+### 0. hierarchical_evolution_strategy.yaml
+LNN技术层级进化策略完整配置，包含：
+- 改进的插入位置查找器配置
+- 增强的调整执行器配置
+- 日志优化系统配置
+- 网络结构安全检查配置
+- 性能优化和监控配置
 
 ### 1. enhanced_depth_adjustment.yaml
 LNN技术深度调整功能组件的配置，包含：
@@ -75,11 +84,12 @@ LNN技术再生管理功能组件的配置，包含：
 ```yaml
 # 🎯 LNN功能开关（通过features引用）
 lnn_features:
-  enhanced_depth_adjustment: true          # 启用增强深度调整功能
-  aggressive_evolution: true               # 启用激进式进化功能
-  balanced_growth: true                    # 启用深度-宽度平衡功能
-  accuracy_guidance: true                  # 启用准确率指导功能
-  enhanced_regeneration: true              # 启用增强再生管理功能
+  hierarchical_evolution_strategy: true   # 启用层级进化策略功能
+  enhanced_depth_adjustment: true         # 启用增强深度调整功能
+  aggressive_evolution: true              # 启用激进式进化功能
+  balanced_growth: true                   # 启用深度-宽度平衡功能
+  accuracy_guidance: true                 # 启用准确率指导功能
+  enhanced_regeneration: true             # 启用增强再生管理功能
 ```
 
 ### 功能特定覆盖配置
@@ -88,6 +98,14 @@ lnn_features:
 ```yaml
 # 📈 任务特定功能配置覆盖
 feature_overrides:
+  # 层级进化策略功能的任务特定覆盖
+  hierarchical_evolution_strategy:
+    insertion_finder:
+      min_insertion_score: 0.45             # CIFAR-100优化阈值
+      max_network_depth: 20                 # 图像任务深度限制
+    logging_system:
+      optimization_level: "extreme"         # 生产环境极简日志
+      
   # 增强深度调整功能的任务特定覆盖
   enhanced_depth_adjustment:
     task_complexity:
@@ -137,11 +155,12 @@ config = config_manager.build_unified_config(
 # 如果需要自定义功能组合，可以通过custom_overrides
 custom_overrides = {
     "lnn_features": {
-        "enhanced_depth_adjustment": False,  # 禁用增强深度调整
-        "aggressive_evolution": True,        # 启用激进式进化
-        "balanced_growth": False,            # 禁用深度-宽度平衡
-        "accuracy_guidance": True,           # 启用准确率指导
-        "enhanced_regeneration": False       # 禁用增强再生
+        "hierarchical_evolution_strategy": True,  # 启用层级进化策略
+        "enhanced_depth_adjustment": False,       # 禁用增强深度调整
+        "aggressive_evolution": True,             # 启用激进式进化
+        "balanced_growth": False,                 # 禁用深度-宽度平衡
+        "accuracy_guidance": True,                # 启用准确率指导
+        "enhanced_regeneration": False            # 禁用增强再生
     }
 }
 

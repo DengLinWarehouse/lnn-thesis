@@ -6,5 +6,6 @@
 
 from .adjustment_executor import AdjustmentExecutor
 from .layer_adjustment_manager import LayerAdjustmentManager
+from .improved_adjustment_executor import ImprovedAdjustmentExecutor
 
-__all__ = ['AdjustmentExecutor', 'LayerAdjustmentManager']
+__all__ = ['AdjustmentExecutor', 'LayerAdjustmentManager', 'ImprovedAdjustmentExecutor']

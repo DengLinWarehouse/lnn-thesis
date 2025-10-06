@@ -1,23 +1,29 @@
 """
-生命神经网络统一实验入口脚本 v2.0
-支持生命神经网络的多种运行模式和功能特性的统一管理
+Life Neural Network Unified Experiment Entry Script v2.0
+Supports unified management of various running modes and functional features of Life Neural Networks
 
-主要功能：
-- 自动检测配置中的LNN运行模式
-- 根据模式自动启用相应的LNN功能特性
-- 统一的训练流程，支持LNN的所有功能配置
-- 智能的配置管理和验证
+Main Features:
+- Automatic detection of LNN running modes in configuration
+- Automatic enabling of corresponding LNN functional features based on mode
+- Unified training process supporting all LNN functional configurations
+- Intelligent configuration management and validation
+- Support for various datasets and training modes
+- Integrated depth adjustment system
 
-使用示例：
-    # LNN基础模式训练
+Usage Examples:
+    # Basic LNN mode training
     python life_NN/run_unified_experiment.py --config life_NN/configs/tasks/cifar100.yaml
     
-    # LNN激进模式训练（启用激进式进化功能）
+    # Aggressive LNN mode training (enables aggressive evolution features)
     python life_NN/run_unified_experiment.py --config life_NN/configs/tasks/cifar100_aggressive.yaml
     
-    # 为基础配置启用激进进化功能
+    # Enable aggressive evolution for basic configuration
     python life_NN/run_unified_experiment.py --config life_NN/configs/tasks/cifar100.yaml --enable-aggressive
+
+Created by: Life Neural Network Research Team
+Last Updated: 2025-10
 """
+
 from __future__ import annotations
 
 import argparse
@@ -52,16 +58,16 @@ def _enable_enhanced_observability(trainer, config: Dict[str, Any]) -> None:
         
         # 输出LNN功能状态摘要
         _print_lnn_feature_status(config)
-        print("🚀 创建增强深度调整系统...")
+        print("Creating enhanced depth adjustment system...")
         
     except Exception as e:
         print(f"⚠️ 增强观测系统启用失败: {e}")
         print("    继续使用基础观测模式")
 
 def _print_lnn_feature_status(config: Dict[str, Any]) -> None:
-    """输出生命神经网络功能状态摘要"""
+    """Output Life Neural Network functional status summary"""
     try:
-        print("🧬 生命神经网络功能状态:")
+        print("Life Neural Network functional status:")
         
         # 检查层级动态变化
         layer_dynamics = config.get('lnn', {}).get('layer_dynamics', {})
@@ -71,7 +77,7 @@ def _print_lnn_feature_status(config: Dict[str, Any]) -> None:
             interval = layer_dynamics.get('layer_change_interval', 1000)
             print(f"    ✅ 层级动态变化: {strategy}策略, {safety}安全模式, {interval}步间隔")
         else:
-            print("    ❌ 层级动态变化: 已禁用")
+            print("    X Layer Dynamic Change: Disabled")
         
         # 检查平衡增长
         balanced_growth = config.get('balanced_growth', {})
@@ -80,7 +86,7 @@ def _print_lnn_feature_status(config: Dict[str, Any]) -> None:
             threshold = balanced_growth.get('width_growth_threshold', 0.3)
             print(f"    ✅ 平衡增长: {mode}模式, 宽度阈值{threshold}")
         else:
-            print("    ❌ 平衡增长: 已禁用")
+            print("    X Balanced Growth: Disabled")
         
         # 检查增强深度调整
         enhanced_depth = config.get('enhanced_depth_adjustment', {})
@@ -88,7 +94,7 @@ def _print_lnn_feature_status(config: Dict[str, Any]) -> None:
             mode = enhanced_depth.get('adjustment_mode', 'balanced')
             print(f"    ✅ 增强深度调整: {mode}模式")
         else:
-            print("    ❌ 增强深度调整: 已禁用")
+            print("    X Enhanced Depth Adjustment: Disabled")
         
         # 检查激进式进化
         aggressive_evolution = config.get('aggressive_evolution', {})
@@ -96,7 +102,7 @@ def _print_lnn_feature_status(config: Dict[str, Any]) -> None:
             rescue_mode = aggressive_evolution.get('rescue_mode', False)
             print(f"    ✅ 激进式进化: 救援模式{'开启' if rescue_mode else '关闭'}")
         else:
-            print("    ❌ 激进式进化: 已禁用")
+            print("    X Aggressive Evolution: Disabled")
         
         # 检查准确率指导
         accuracy_guidance = config.get('accuracy_guidance', {})
@@ -104,7 +110,7 @@ def _print_lnn_feature_status(config: Dict[str, Any]) -> None:
             sensitivity_threshold = accuracy_guidance.get('sensitivity_threshold', 0.01)
             print(f"    ✅ 准确率指导: 敏感度阈值{sensitivity_threshold}")
         else:
-            print("    ❌ 准确率指导: 已禁用")
+            print("    X Accuracy Guidance: Disabled")
         
         print()
         
@@ -419,15 +425,15 @@ def setup_lnn_coordinator(config: Dict[str, Any], lnn_mode: str) -> Optional[Any
                     enable_auto_adaptation=True
                 )
             
-            print("🔬 增强深度调整协调器已启用")
+            print("Enhanced depth adjustment coordinator enabled")
             return create_enhanced_coordinator
         except ImportError as e:
-            print(f"⚠️ 无法导入增强深度调整协调器: {e}")
-            print("   将使用传统训练模式")
+            print(f"Warning: Unable to import enhanced depth adjustment coordinator: {e}")
+            print("   Will use traditional training mode")
             return None
     
     else:
-        print("🏛️ 使用传统LNN训练模式")
+        print("Using traditional LNN training mode")
         return None
 
 
@@ -442,12 +448,12 @@ def run_experiment_with_evolution(config: Dict[str, Any], mode: str, evolution_c
     """
     dataset_name = config.get('dataset', {}).get('name', 'unknown').lower()
     
-    print(f"🎯 开始训练 - 数据集: {dataset_name}")
+    print(f"Starting training - Dataset: {dataset_name}")
     
     # 根据数据集类型选择训练器
     if dataset_name in ['cifar100', 'cifar-100']:
         # 使用统一的CIFAR-100训练器，支持准确率指导功能开关
-        print("✅ 使用统一的CIFAR-100训练器")
+        print("Using unified CIFAR-100 trainer")
         
         # 直接调用函数式训练器
         from life_NN.trainers.cifar100 import train as cifar100_train
@@ -491,11 +497,11 @@ def run_experiment_with_evolution(config: Dict[str, Any], mode: str, evolution_c
         class_name = str(trainer.__class__)
         if 'CreditTrainerAdapter' in class_name:
             # 信用卡训练器使用自己的训练逻辑，直接调用
-            print("🚀 启动专门的信用卡欺诈检测训练...")
+            print("Starting specialized credit card fraud detection training...")
             return trainer.train()
         elif 'PTBTrainerAdapter' in class_name:
             # PTB训练器使用自己的训练逻辑，直接调用
-            print("🚀 启动专门的PTB语言模型训练...")
+            print("Starting specialized PTB language model training...")
             return trainer.train()
     
     # 启用增强训练观测性
@@ -611,7 +617,7 @@ def run_experiment_with_evolution(config: Dict[str, Any], mode: str, evolution_c
 def main() -> None:
     """主函数"""
     # 创建命令行参数解析器
-    parser = argparse.ArgumentParser(description="生命神经网络统一实验运行器")
+    parser = argparse.ArgumentParser(description="Life Neural Network Unified Experiment Runner")
     
     parser.add_argument("--config", type=str, required=True, 
                        help="YAML配置文件路径")
@@ -628,12 +634,12 @@ def main() -> None:
     
     args = parser.parse_args()
     
-    print("🚀 生命神经网络统一实验运行器 v2.0")
+    print("Life Neural Network Unified Experiment Runner v2.0")
     print("=" * 60)
     
     try:
         # 加载配置文件
-        print(f"📋 加载配置文件: {args.config}")
+        print(f"Loading config file: {args.config}")
         
         if args.config.endswith('_aggressive.yaml') or args.enable_aggressive:
             # 使用增强配置管理器
@@ -663,7 +669,7 @@ def main() -> None:
         
         # 验证配置
         if not validate_config(config):
-            print("❌ 配置验证失败")
+            print("X Configuration validation failed")
             return
         
         # 显示配置摘要
@@ -671,27 +677,27 @@ def main() -> None:
             print("\n📊 配置摘要:")
             print(manager.get_config_summary(config))
         
-        # 检测LNN运行模式
+        # Detect LNN running mode
         lnn_mode = detect_lnn_mode(config)
-        print(f"\n🔬 检测到LNN运行模式: {lnn_mode}")
+        print(f"\nDetected LNN running mode: {lnn_mode}")
         
         # 设置随机种子
         # 优先从seed_list获取种子，如果没有则使用seed，最后默认为42
         seed_list = config.get('seed_list', [])
         if seed_list:
             seed = seed_list[0]  # 使用seed_list中的第一个种子
-            seed_source = "配置文件seed_list"
+            seed_source = "config file seed_list"
         else:
             seed = config.get('seed', 42)  # 备用方案
-            seed_source = "配置文件seed或默认值"
+            seed_source = "config file seed or default"
             
         set_global_seed(seed)
-        print(f"🎲 随机种子: {seed} (来源: {seed_source})")
+        print(f"Random seed: {seed} (source: {seed_source})")
         
         # 创建输出目录
         output_dir = config.get('output_dir', 'experiments')
         ensure_dir(output_dir)
-        print(f"📁 输出目录: {output_dir}")
+        print(f"Output directory: {output_dir}")
         
         # 设置LNN功能协调器
         lnn_coordinator = setup_lnn_coordinator(config, lnn_mode)
@@ -704,10 +710,10 @@ def main() -> None:
         else:
             # 从配置文件中获取训练模式
             training_mode = config.get('train', {}).get('run_mode', 'train_from_scratch')
-            print(f"📋 使用配置文件中的训练模式: {training_mode}")
+            print(f"Using training mode from config: {training_mode}")
         
         # 运行实验
-        print(f"\n🎯 开始实验 - 模式: {training_mode}")
+        print(f"\nStarting experiment - Mode: {training_mode}")
         run_experiment_with_evolution(config, training_mode, lnn_coordinator)
         
         print("\n✅ 实验完成！")
@@ -722,7 +728,7 @@ def main() -> None:
     except KeyboardInterrupt:
         print("\n⚠️ 训练被用户中断")
     except Exception as e:
-        print(f"\n❌ 实验失败: {e}")
+        print(f"\nX Experiment failed: {e}")
         import traceback
         traceback.print_exc()
 

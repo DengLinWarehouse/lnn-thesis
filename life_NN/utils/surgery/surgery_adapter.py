@@ -9,6 +9,34 @@ from typing import Optional, Dict, Any, Tuple
 import torch
 import torch.nn as nn
 from life_NN.models.layers import LifeSequential, LifeLinear, LifeConv2d
+
+
+def get_layer_type_name(layer):
+    """
+    获取层的类型名称，便于在日志中显示
+    
+    参数:
+        layer: 神经网络层
+    
+    返回:
+        str: 层类型的友好显示名称
+    """
+    layer_name = layer.__class__.__name__
+    
+    # 映射到更友好的显示名称
+    type_mapping = {
+        'LifeLinear': 'LifeLinear',
+        'LifeConv2d': 'LifeConv2d', 
+        'ReLU': 'ReLU',
+        'BatchNorm2d': 'BatchNorm',
+        'MaxPool2d': 'MaxPool',
+        'AdaptiveAvgPool2d': 'AdaptiveAvgPool',
+        'Dropout': 'Dropout',
+        'Sequential': 'Sequential',
+        'LifeSequential': 'LifeSequential'
+    }
+    
+    return type_mapping.get(layer_name, layer_name)
 # from .layer_coordinator import surgery_step as new_surgery_step, create_surgery_plan
 # 注意：layer_coordinator已删除，这些函数需要从其他地方导入或重新实现
 
@@ -157,7 +185,8 @@ def _perform_life_balance(
             if deaths > 0:
                 remaining = layer.alive_mask.sum().item()
                 life_mean = layer.life[layer.alive_mask].mean().item() if remaining > 0 else 0.0
-                print(f"💀 Layer {i}: {deaths} 个神经元自然死亡 (剩余: {remaining}, 平均生命值: {life_mean:.3f})")
+                layer_type = get_layer_type_name(layer)
+                print(f"💀 Layer {i} ({layer_type}): {deaths} 个神经元自然死亡 (剩余: {remaining}, 平均生命值: {life_mean:.3f})")
     
     # 第二阶段：智能再生 - 根据网络需求添加新神经元
     for i, layer in enumerate(layers):
@@ -192,7 +221,8 @@ def _perform_life_balance(
                         break
                 
                 # 添加新神经元
-                print(f"🌱 Layer {i}: 再生 {num_to_add} 个新神经元 (当前活跃: {current_active} -> {current_active + num_to_add})")
+                layer_type = get_layer_type_name(layer)
+                print(f"🌱 Layer {i} ({layer_type}): 再生 {num_to_add} 个新神经元 (当前活跃: {current_active} -> {current_active + num_to_add})")
                 
                 # 设置新生神经元的生命值
                 if birth_life is not None and hasattr(layer, 'life_init'):
@@ -273,7 +303,8 @@ def _perform_regrow_only(
                         break
                 
                 # 添加新神经元
-                print(f"Layer {i}: 添加 {num_new} 个新神经元 (当前: {current_neurons})")
+                layer_type = get_layer_type_name(layer)
+                print(f"Layer {i} ({layer_type}): 添加 {num_new} 个新神经元 (当前: {current_neurons})")
                 
                 # 设置新生神经元的生命值
                 if birth_life is not None and hasattr(layer, 'life_init'):
@@ -352,13 +383,15 @@ def _create_regrow_surgery_plan(
                     surgery_plan[i] = (alive_mask, num_new)
                     total_new_added += num_new
                     
-                    print(f"Layer {i}: 计划添加 {num_new} 个新神经元 (当前: {current_neurons})")
+                    layer_type = get_layer_type_name(layer)
+                    print(f"Layer {i} ({layer_type}): 计划添加 {num_new} 个新神经元 (当前: {current_neurons})")
                 
                 # 如果达到总数限制，停止
                 if total_new_added >= max_new_total:
                     break
             else:
-                print(f"Layer {i}: 跳过，不是生命层或没有生命属性")
+                layer_type = get_layer_type_name(layer)
+                print(f"Layer {i} ({layer_type}): 跳过，不是生命层或没有生命属性")
     
     print(f"总计划添加神经元数: {total_new_added}")
     return surgery_plan

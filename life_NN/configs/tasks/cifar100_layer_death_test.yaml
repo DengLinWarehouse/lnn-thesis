@@ -1,0 +1,190 @@
+# CIFAR-100 层级死亡测试配置
+# 专门用于测试生命神经网络的层级死亡功能
+
+dataset:
+  name: cifar100
+  path: dataset/CIFAR-100
+  num_classes: 100
+  batch_size: 256
+  num_workers: 4
+  data_augmentation: true
+
+model:
+  backbone: optimized_life_cnn
+  
+  optimized_life_cnn_config:
+    enable_feature_fusion: true
+    enable_residual: true
+    dropout_rate: 0.1
+    
+    life_config:
+      life_init: 0.8                         # 降低初始生命值，更容易触发死亡
+      death_threshold: 1.8                   # 降低死亡阈值，更容易死亡
+      life_decay: 1.2e-3                     # 增加生命衰减率，加速死亡过程
+      ema_alpha: 0.95
+      kill_fraction_max: 0.02               # 增加最大剪枝比例
+      
+  head_config:
+    hidden_dims: [512, 256]                  # 简化头部结构，便于观察层级死亡
+    dropout_rate: 0.1
+    life_config:
+      life_init: 0.8                        # 降低头部初始生命值
+      death_threshold: 1.8                  # 降低头部死亡阈值
+      life_decay: 1.2e-3                    # 增加头部生命衰减率
+      ema_alpha: 0.95
+      kill_fraction_max: 0.02
+
+train:
+  epochs: 50                                 # 减少训练轮数，专注于层级死亡测试
+  batch_size: 256                            # 训练批次大小
+  learning_rate: 0.001
+  weight_decay: 5e-4
+  scheduler:
+    name: cosine
+    T_max: 50
+    eta_min: 1e-6
+  warmup_epochs: 2
+  run_mode: train_from_scratch
+  
+  optimizer:
+    type: AdamW
+    lr: 0.001
+    weight_decay: 5e-4
+  
+  surgery:
+    enabled: true
+    surgery_interval: 500                    # 减少手术间隔，更频繁触发
+    max_new_total: 50                       # 减少新生神经元数量
+    birth_life: 2.0                        # 新生神经元生命值适中
+  
+  neuron_report_interval: 500               # 更频繁的神经元报告
+  
+  hierarchical_evolution:
+    enabled: true
+    algorithm_version: "improved_v2.0"
+    safe_mode: false                        # 禁用安全模式，允许更激进的操作
+    max_network_depth: 10                   # 进一步降低最大深度限制，强制触发层级删除
+  
+  layer_dynamics:
+    enabled: true
+    strategy_type: "enhanced"
+    safety_mode: "aggressive"               # 使用激进模式，更容易触发层级死亡
+    layer_change_interval: 200              # 减少检查间隔，更频繁触发层级死亡检查
+    
+    death_conditions:
+      neuron_ratio_threshold: 0.85          # 存活神经元比例阈值（当存活率低于85%时触发死亡检查）
+      consecutive_periods: 2                # 减少连续周期数，更快触发死亡
+      health_threshold: 0.25                # 新增：健康度阈值
+      gradient_threshold: 1e-5              # 新增：梯度阈值
+    
+    birth_triggers:
+      gradient_anomaly_threshold: 2.0e-3
+      max_new_layers_per_epoch: 1           # 减少新增层数，平衡生长和死亡
+
+lnn_features:
+  hierarchical_evolution_strategy: true
+  multi_dimensional_importance: true
+  enhanced_life_layers: true
+  enhanced_training_pipeline: true
+  enhanced_depth_adjustment: true
+  aggressive_evolution: true                # 启用激进式进化
+  balanced_growth: false                    # 禁用平衡增长，允许不平衡发展
+  accuracy_guidance: true
+  enhanced_regeneration: true
+  layer_death_enabled: true                 # 新增：明确启用层级死亡功能
+
+feature_overrides:
+  hierarchical_evolution_strategy:
+    insertion_finder:
+      min_insertion_score: 0.35             # 降低插入分数阈值
+      max_network_depth: 15
+      enable_summary_logging: true
+      enable_detailed_logging: true         # 启用详细日志，便于观察死亡过程
+      
+      scoring_weights:
+        position_bonus: 0.25
+        compatibility_score: 0.3
+        health_score: 0.35                  # 增加健康状况权重
+        structure_penalty: 0.1
+        
+      structure_validation:
+        max_consecutive_life_linear: 2       # 减少最大连续层数
+        min_activation_ratio: 0.4
+        
+    adjustment_executor:
+      execution_mode: "aggressive_progressive"  # 激进渐进模式
+      enable_layer_deletion: true           # 新增：明确启用层级删除
+      
+      statistics_tracking:
+        report_interval: 50                  # 更频繁的状态报告
+        
+      depth_control:
+        max_depth: 15
+        min_depth: 2                        # 允许网络变得很浅
+        
+      fallback_strategies:
+        fallback_trigger_threshold: 3       # 更容易触发备用策略
+        
+    logging_system:
+      optimization_level: "detailed"        # 详细日志级别
+      
+      frequency_control:
+        status_report_interval: 50
+        success_log_threshold: 3            # 降低成功日志阈值
+        
+    safety_monitoring:
+      enable_safety_checks: false           # 禁用安全检查，允许危险操作
+      
+      network_health:
+        min_alive_ratio: 0.1                # 降低最小存活比例
+        max_growth_rate: 0.3
+        stability_check_window: 8           # 缩短稳定性检查窗口
+        
+      performance_monitoring:
+        accuracy_drop_threshold: 0.15       # 允许更大的准确率下降
+        loss_spike_threshold: 2.5
+        gradient_explosion_threshold: 15.0
+        
+    progressive_adjustment:
+      enable_phase_transitions: true
+      initial_phase: "aggressive"           # 从激进阶段开始
+      
+      phase_transition_conditions:
+        conservative_to_balanced_accuracy: 0.3
+        balanced_to_aggressive_accuracy: 0.2  # 更容易进入激进阶段
+        
+      adjustment_parameters:
+        aggressive:
+          death_threshold_multiplier: 0.6   # 大幅降低死亡阈值
+          life_decay_multiplier: 2.0        # 大幅增加生命衰减
+          death_consecutive_periods: 2      # 只需2个连续周期就触发死亡
+          min_network_depth: 2              # 允许网络变得很浅
+
+# 新增：层级死亡专用配置
+layer_death_config:
+  enabled: true
+  aggressive_mode: true                     # 激进死亡模式
+  
+  death_triggers:
+    health_threshold: 0.2                   # 健康度低于20%触发死亡
+    survival_rate_threshold: 0.1            # 存活率低于10%触发死亡
+    gradient_norm_threshold: 1e-6           # 梯度范数低于阈值触发死亡
+    consecutive_unhealthy_periods: 2        # 连续2个周期不健康就死亡
+    
+  death_safety:
+    min_network_depth: 2                    # 最小网络深度保护
+    preserve_critical_layers: false        # 不保护关键层
+    death_cooldown: 200                     # 死亡冷却时间
+    
+  monitoring:
+    detailed_logging: true                  # 详细的死亡日志
+    health_report_interval: 100             # 健康报告间隔
+
+# 输出和日志配置
+output_dir: life_NN/experiments/cifar100_layer_death_test
+seed_list: [42]  # 使用固定种子确保可重现性
+
+# 验证配置
+validation:
+  interval: 1
+  patience: 20                              # 增加耐心值，允许性能暂时下降

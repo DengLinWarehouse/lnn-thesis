@@ -394,11 +394,9 @@ class OptimizedLifeCnnBackbone(nn.Module):
     
     def _should_use_fusion(self) -> bool:
         """判断是否应该使用特征融合"""
-        if not self.training:
-            return False  # 推理时不使用融合，节省计算
-            
-        # 训练时30%概率使用特征融合
-        return random.random() < 0.3
+        # 始终使用特征融合确保输出维度一致性
+        # 之前的设计在验证时绕过特征融合导致维度不匹配
+        return True
     
     def _fuse_multi_scale_features(self, f1, f2, f3, f4, f5) -> torch.Tensor:
         """

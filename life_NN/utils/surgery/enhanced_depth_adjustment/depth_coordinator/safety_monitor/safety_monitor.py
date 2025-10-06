@@ -23,7 +23,7 @@ class SafetyMonitor:
         """初始化安全监控器"""
         self.warning_manager = WarningManager()
         self.safety_thresholds = {
-            'max_network_depth': 50,
+            'max_network_depth': 12,         # 降低最大深度限制，强制触发删除
             'min_network_depth': 2,
             'max_layer_size': 10000,
             'min_alive_ratio': 0.1,

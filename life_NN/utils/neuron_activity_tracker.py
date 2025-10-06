@@ -50,12 +50,12 @@ class NeuronActivityTracker:
             total_neurons = sum(stats['total'] for stats in current_stats.values())
             alive_neurons = sum(stats['alive'] for stats in current_stats.values())
             
-            print(f"🔍 神经元活动跟踪器已启动")
-            print(f"    📊 初始状态: {alive_neurons}/{total_neurons} 个神经元活跃 ({alive_neurons/total_neurons:.1%})")
-            print(f"    ⏰ 报告间隔: 每 {self.report_interval_steps} 步")
+            print(f"Neuron activity tracker started")
+            print(f"    Initial status: {alive_neurons}/{total_neurons} neurons active ({alive_neurons/total_neurons:.1%})")
+            print(f"    Report interval: every {self.report_interval_steps} steps")
             
         except Exception as e:
-            print(f"⚠️ 神经元跟踪器初始化失败: {e}")
+            print(f"Warning: Neuron tracker initialization failed: {e}")
     
     def update_and_check_report(self, network, current_step: int) -> bool:
         """更新统计并检查是否需要报告"""

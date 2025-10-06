@@ -40,7 +40,7 @@ model:
   
   head:
     type: LifeMLP                           # 分类头类型 最终分类层的网络类型
-    layers: [512, 768, 512, 256, 100]       # 层配置 各层的神经元数量
+    layers: [512, 256, 100]                 # 层配置 减少全连接层数量，更适合CIFAR-100  
     lnn_last_layer_disabled: true          # 最后层LNN禁用 最后一层不应用生命机制
     
     life_config:
@@ -72,6 +72,8 @@ lnn:
     per_layer_fraction: 0.04               # 每层再生比例 每层新生神经元占该层的比例
     max_fraction: 0.12                     # 最大再生比例 再生神经元总数的最大比例
     min_fraction: 0.01                     # 最小再生比例 再生神经元总数的最小比例
+    min_new: 1                             # 最小新增神经元数量 每次再生至少新增的神经元数
+    max_new_total: 1024                    # 最大新增神经元总数 每次再生最多新增的神经元总数
     strategy: targeted                     # 再生策略 targeted:目标化再生, random:随机再生
     input_bias_gamma: 1.5                  # 输入偏置参数 新神经元输入连接的初始化参数
     init_scale: 1.0                        # 权重初始化缩放 新神经元权重的初始化规模
@@ -79,21 +81,28 @@ lnn:
   
   neuron_report_interval: 1000             # 神经元报告间隔 神经元状态报告的输出频率
   
+  hierarchical_evolution:
+    enabled: true                          # 层级进化策略启用开关 与lnn_features中的开关保持一致
+    algorithm_version: "improved_v2.0"     # 层级进化算法版本 使用最新的改进版算法
+    safe_mode: true                        # 安全模式开关 确保图像任务训练的稳定性
+    max_network_depth: 20                  # 最大网络深度限制 防止图像任务网络过深影响性能
+  
   layer_dynamics:
     enabled: true                          # 层级动态变化开关 是否启用网络结构的动态调整
     strategy_type: "enhanced"              # 层级调整策略 enhanced:增强策略, traditional:传统策略
     safety_mode: "balanced"                # 安全模式 conservative:保守, balanced:平衡, aggressive:激进
-    layer_change_interval: 1000            # 层级变化检查间隔 检查是否需要调整网络结构的频率
+    layer_change_interval: 800             # 层级变化检查间隔 优化后的图像任务检查频率
     
     death_conditions:
       neuron_ratio_threshold: 0.05         # 存活神经元比例阈值 层级死亡的神经元存活率临界点
       consecutive_periods: 5               # 连续低生命值周期数 连续多少个周期低于阈值触发层级死亡
     
     birth_triggers:
-      gradient_anomaly_threshold: 5.0e-3   # 梯度异常阈值 触发新层生成的梯度异常程度
-      max_new_layers_per_epoch: 1          # 每epoch最大新增层数 限制每个epoch新增的层数
+      gradient_anomaly_threshold: 3.0e-3   # 梯度异常阈值 降低阈值提高层级进化敏感性
+      max_new_layers_per_epoch: 2          # 每epoch最大新增层数 图像任务允许更多层级增长
 
 lnn_features:
+  hierarchical_evolution_strategy: true    # 层级进化策略功能开关 是否启用智能层级插入和网络深度动态调整
   multi_dimensional_importance: true       # 多维度重要性评估功能开关 是否启用多维度神经元重要性评估
   enhanced_life_layers: true               # 增强版生命层功能开关 是否启用集成多维度评估的生命层
   enhanced_training_pipeline: true         # 增强训练管道功能开关 是否启用智能训练监控和管理
@@ -104,6 +113,51 @@ lnn_features:
   enhanced_regeneration: true              # 增强再生管理功能开关 是否启用高级再生控制
 
 feature_overrides:
+  # 针对CIFAR-100图像分类任务的层级进化策略优化
+  hierarchical_evolution_strategy:
+    insertion_finder:
+      min_insertion_score: 0.45             # 最小插入分数阈值 图像任务优化的插入成功率阈值
+      max_network_depth: 20                 # 最大网络深度限制 图像任务的网络深度安全上限
+      enable_summary_logging: true          # 启用简洁摘要日志 显示关键的插入状态信息
+      enable_detailed_logging: false        # 禁用详细调试日志 生产环境避免日志过多
+      
+      scoring_weights:
+        position_bonus: 0.3                 # 位置奖励权重 图像任务偏好中间位置插入
+        compatibility_score: 0.35           # 兼容性评分权重 图像数据的层兼容性重要性
+        health_score: 0.25                  # 健康状况权重 基于图像任务的层级健康评估
+        structure_penalty: 0.1               # 结构惩罚权重 图像任务对结构合理性要求适中
+        
+      structure_validation:
+        max_consecutive_life_linear: 3       # 最大连续LifeLinear层数 防止图像特征提取能力下降
+        min_activation_ratio: 0.5            # 最小激活函数比例 确保图像任务的非线性表达能力
+        
+    adjustment_executor:
+      execution_mode: "safe_progressive"     # 安全渐进执行模式 适合图像任务的稳定增长
+      
+      statistics_tracking:
+        report_interval: 100                 # 状态报告间隔 图像任务的监控频率
+        
+      depth_control:
+        max_depth: 20                        # 最大深度限制 与insertion_finder保持一致
+        
+      fallback_strategies:
+        fallback_trigger_threshold: 5        # 备用策略触发阈值 图像任务相对宽松的触发条件
+        
+    logging_system:
+      optimization_level: "extreme"          # 极简日志优化级别 生产环境的最佳选择
+      
+      frequency_control:
+        status_report_interval: 100          # 状态报告间隔 适合图像任务训练观察的频率
+        success_log_threshold: 8             # 成功日志阈值 找到8个以上候选位置才显示
+        
+    safety_monitoring:
+      enable_safety_checks: true            # 启用安全检查 确保图像任务训练的稳定性
+      
+      network_health:
+        min_alive_ratio: 0.15               # 最小存活神经元比例 图像任务的最低神经元存活要求
+        max_growth_rate: 0.25                # 最大增长率 图像任务每次调整的增长限制
+        stability_check_window: 15           # 稳定性检查窗口 适合图像任务的观察周期
+        
   # 针对CIFAR-100图像分类的多维度重要性评估优化
   multi_dimensional_importance:
     importance_weights:

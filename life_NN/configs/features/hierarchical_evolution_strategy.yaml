@@ -1,0 +1,221 @@
+# 生命神经网络层级进化策略完整配置
+# 注释格式说明：参数名称 # 参数含义/名称 作用
+# 如果有多个参数值：#参数值1：作用，参数值2：作用
+# 说明：本配置文件定义了LNN层级进化策略的完整参数体系
+
+hierarchical_evolution_strategy:
+  
+  # =================== 核心功能开关 ===================
+  enabled: true                                  # 层级进化功能主开关
+  debug_mode: false                              # 调试模式开关 启用时输出详细日志
+  safe_mode: true                                # 安全模式开关 启用深度和结构限制
+  
+  # =================== 改进的插入位置查找器 ===================
+  insertion_finder:
+    algorithm_version: "improved_v2.0"           # 算法版本 improved_v2.0为最新版本
+    min_insertion_score: 0.45                    # 最小插入分数阈值 降低以提高成功率
+    max_network_depth: 20                        # 最大网络深度限制 防止网络失控增长
+    enable_summary_logging: true                 # 启用简洁摘要日志
+    enable_detailed_logging: false               # 禁用详细调试日志
+    
+    # 评分体系权重配置
+    scoring_weights:
+      position_bonus: 0.25                       # 位置奖励权重 偏好中间位置插入
+      compatibility_score: 0.35                  # 兼容性评分权重 层类型兼容性
+      health_score: 0.20                         # 健康状况权重 基于层级健康摘要
+      structure_penalty: 0.20                    # 结构惩罚权重 防止不合理结构
+    
+    # 兼容性评估配置
+    compatibility_assessment:
+      perfect_threshold: 0.8                     # 完美兼容阈值
+      good_threshold: 0.6                        # 良好兼容阈值
+      acceptable_threshold: 0.4                  # 可接受兼容阈值
+      
+      # 混合层类型支持
+      mixed_layer_support: true                  # 支持LifeLinear/ReLU混合
+      dimension_matching_tolerance: 0.1          # 维度匹配容差
+    
+    # 结构合理性检查
+    structure_validation:
+      max_consecutive_life_linear: 3             # 最大连续LifeLinear层数
+      min_activation_ratio: 0.5                 # 最小激活函数比例
+      structure_penalty_weight: 0.3             # 结构不合理惩罚权重
+      
+    # 风险插入控制
+    risky_insertion:
+      allow_risky_insertions: false              # 禁用风险插入
+      risk_threshold: 0.05                       # 风险插入最低阈值
+      max_risky_attempts: 3                      # 最大风险插入尝试次数
+      
+  # =================== 增强的调整执行器 ===================
+  adjustment_executor:
+    algorithm_version: "improved_v2.0"           # 执行器算法版本
+    execution_mode: "safe_progressive"           # 执行模式 safe_progressive为安全渐进
+    
+    # 执行统计和监控
+    statistics_tracking:
+      enable_statistics: true                    # 启用统计信息跟踪
+      report_interval: 50                        # 状态报告间隔（每N次尝试）
+      success_rate_monitoring: true              # 启用成功率监控
+      
+    # 深度控制机制
+    depth_control:
+      enable_strict_limit: true                  # 启用严格深度限制
+      max_depth: 20                              # 最大深度限制
+      depth_check_frequency: "every_attempt"     # 深度检查频率
+      emergency_stop_enabled: true               # 启用紧急停止机制
+      
+    # 备用策略管理
+    fallback_strategies:
+      enable_fallback: true                      # 启用备用策略
+      fallback_trigger_threshold: 3              # 触发备用策略的连续失败次数
+      
+      # 备用策略列表及配置
+      strategies:
+        force_middle_insertion:
+          enabled: true                          # 强制中间插入策略
+          max_attempts: 5                        # 最大尝试次数
+          depth_limit_respected: true            # 是否遵循深度限制
+          
+        adaptive_dimension_match:
+          enabled: true                          # 自适应维度匹配策略  
+          max_attempts: 3                        # 最大尝试次数
+          depth_limit_respected: true            # 是否遵循深度限制
+          tolerance: 0.15                        # 维度匹配容差
+          
+        minimal_layer_insertion:
+          enabled: false                         # 最小层插入策略(禁用)
+          max_attempts: 2                        # 最大尝试次数
+          depth_limit_respected: true            # 是否遵循深度限制
+    
+    # 失败处理配置
+    failure_handling:
+      failure_milestones: [50, 100, 200, 500]   # 关键失败节点
+      max_consecutive_failures: 1000            # 最大连续失败次数
+      failure_analysis_enabled: true            # 启用失败分析
+      
+  # =================== 日志优化系统 ===================
+  logging_system:
+    optimization_level: "extreme"                # 优化级别 extreme为极简模式
+    
+    # 日志频率控制
+    frequency_control:
+      status_report_interval: 50                 # 状态报告间隔
+      success_log_threshold: 5                   # 成功日志阈值（找到N个以上候选才显示）
+      failure_log_milestones: [50, 100, 200, 500] # 失败日志里程碑
+      
+    # 智能抑制规则
+    suppression_rules:
+      depth_limit_messages:
+        max_count: 1                             # 深度限制消息最大显示次数
+        time_interval: 60                        # 时间间隔（秒）
+        
+      verification_failure_messages:
+        max_count: 1                             # 验证失败消息最大显示次数
+        time_interval: 120                       # 时间间隔（秒）
+        
+      insertion_failure_messages:
+        max_count: 3                             # 插入失败消息最大显示次数
+        time_interval: 30                        # 时间间隔（秒）
+        
+    # 输出格式配置
+    output_formatting:
+      use_emoji: true                            # 使用emoji标识
+      show_progress_bar: false                   # 显示进度条（禁用避免干扰）
+      compact_format: true                       # 使用紧凑格式
+      
+  # =================== 网络结构安全检查 ===================
+  safety_monitoring:
+    enable_safety_checks: true                   # 启用安全检查
+    
+    # 网络健康监控
+    network_health:
+      min_alive_ratio: 0.1                       # 最小存活神经元比例
+      max_growth_rate: 0.3                       # 最大增长率（每次调整）
+      stability_check_window: 10                 # 稳定性检查窗口
+      
+    # 结构异常检测
+    anomaly_detection:
+      detect_layer_imbalance: true               # 检测层不平衡
+      detect_gradient_vanishing: true            # 检测梯度消失
+      detect_excessive_growth: true              # 检测过度增长
+      
+    # 自动修复机制
+    auto_repair:
+      enable_auto_repair: true                   # 启用自动修复
+      repair_strategies: ["rebalance", "prune"] # 修复策略列表
+      
+  # =================== 性能优化配置 ===================
+  performance_optimization:
+    
+    # 缓存机制
+    caching:
+      enable_candidate_cache: true               # 启用候选位置缓存
+      cache_size: 100                            # 缓存大小
+      cache_ttl: 300                             # 缓存生存时间（秒）
+      
+    # 并行处理
+    parallel_processing:
+      enable_parallel_evaluation: false          # 启用并行评估（实验性）
+      max_workers: 2                             # 最大工作线程数
+      
+    # 内存管理
+    memory_management:
+      enable_memory_monitoring: true             # 启用内存监控
+      memory_limit_mb: 1024                      # 内存限制（MB）
+      gc_frequency: 50                           # 垃圾回收频率
+      
+  # =================== 实验和调试配置 ===================
+  experimental_features:
+    
+    # 高级插入策略（实验性）
+    advanced_insertion:
+      enable_ml_guided_insertion: false          # 启用机器学习指导插入
+      enable_attention_based_scoring: false      # 启用注意力机制评分
+      enable_reinforcement_learning: false       # 启用强化学习优化
+      
+    # 自适应参数调整（实验性）
+    adaptive_parameters:
+      enable_adaptive_threshold: false           # 启用自适应阈值调整
+      enable_dynamic_depth_limit: false          # 启用动态深度限制
+      
+    # A/B测试支持
+    ab_testing:
+      enable_ab_testing: false                   # 启用A/B测试
+      test_variants: ["original", "improved"]    # 测试变体列表
+      
+  # =================== 兼容性和迁移配置 ===================
+  compatibility:
+    
+    # 向后兼容
+    backward_compatibility:
+      support_legacy_configs: true               # 支持旧版配置
+      legacy_config_mapping: true                # 启用旧版配置映射
+      
+    # 版本迁移
+    migration:
+      auto_migrate_configs: true                 # 自动迁移配置
+      migration_validation: true                 # 迁移验证
+      backup_old_configs: true                   # 备份旧配置
+      
+  # =================== 监控和报告配置 ===================
+  monitoring_reporting:
+    
+    # 性能监控
+    performance_monitoring:
+      enable_performance_tracking: true          # 启用性能追踪
+      metrics_collection_interval: 100           # 指标收集间隔
+      detailed_timing_analysis: false            # 详细时间分析（禁用避免开销）
+      
+    # 报告生成
+    report_generation:
+      enable_periodic_reports: true              # 启用周期性报告
+      report_interval: 1000                      # 报告间隔（步数）
+      include_statistics: true                   # 包含统计信息
+      include_recommendations: true              # 包含优化建议
+      
+    # 可视化支持
+    visualization:
+      enable_network_visualization: false        # 启用网络可视化（禁用避免开销）
+      enable_evolution_tracking: true            # 启用进化跟踪
+      save_evolution_history: true               # 保存进化历史

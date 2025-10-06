@@ -30,6 +30,7 @@ from life_NN.models.layers import LifeSequential, LifeLinear
 from life_NN.models.layers.accuracy_guided_life_linear import AccuracyGuidedLifeLinear
 from life_NN.utils.accuracy_sensitivity_analyzer import AccuracySensitivityAnalyzer
 from life_NN.utils.surgery import surgery_step # Import surgery_step
+from life_NN.utils.logging_optimizer import training_logger
 # 数据收集器导入
 try:
     sys.path.append(str(Path(__file__).parent.parent.parent))
@@ -402,6 +403,8 @@ def train(cfg: Dict) -> None:
 
     stop_training = False
     for epoch in range(start_epoch, cfg["train"]["epochs"]):
+        epoch_start_time = time.time()  # 记录epoch开始时间
+        training_logger.log_epoch_start(epoch, cfg["train"]["epochs"])  # 记录epoch开始
         model.train()
         for it, (x, y) in enumerate(dl_train):
             x, y = x.to(device), y.to(device)
@@ -514,7 +517,7 @@ def train(cfg: Dict) -> None:
                             train._safety_manager = None  # 增强策略内部管理安全
                             train._strategy_type = "enhanced"
                         
-                        print(f"✨ {layer_config['strategy_type']}层级调整系统已启用 (模式: {layer_config['safety_mode']})")
+                        print(f"{layer_config['strategy_type']} layer adjustment system enabled (mode: {layer_config['safety_mode']})")
                     else:
                         train._layer_coordinator = None
                         train._safety_manager = None
@@ -575,22 +578,63 @@ def train(cfg: Dict) -> None:
                             else:
                                 print(f"⚠️ 层级动态变化警告: {warning}")
                     
-                    if not coord_result.get('validation_passed', True):
-                        print(f"❌ 层级动态变化验证失败")
+                    # 移除重复的失败日志 - 详细信息已在coordinator中处理
+                    pass
                 
                 # 传统的神经元级手术（保持兼容性）
                 if global_step % interval == 0:
                     # 导入适配器中的surgery_step函数
                     from life_NN.utils.surgery.surgery_adapter import surgery_step
                     
-                    # Perform surgery step, which includes compact, regrow, and optimizer state migration
-                    # Replace the separate compact, regrow, and optimizer rebuild with a single surgery_step call
+                    # 🔧 修复：对整个模型进行神经元生命周期手术，而不只是Head部分
+                    # 这样我们就能看到LifeConv2d层的神经元活动了！
+                    
+                    # 首先对Backbone部分进行手术（如果它有生命层）
+                    backbone_opt = opt  # 初始优化器
+                    if hasattr(model[0], 'life_layers') and len(model[0].life_layers) > 0:
+                        print(f"🔬 对Backbone进行神经元手术 ({len(model[0].life_layers)} 个LifeConv2d层)")
+                        
+                        # 重要：在手术前清理模型的内部状态缓存
+                        model.train()  # 确保模型处于训练模式
+                        torch.cuda.empty_cache() if torch.cuda.is_available() else None
+                        
+                        # 创建一个包装，让backbone能被surgery_step处理
+                        class BackboneWrapper(LifeSequential):
+                            def __init__(self, backbone):
+                                super().__init__([])  # 空的layers初始化
+                                self.backbone = backbone
+                                self.layers = nn.ModuleList(backbone.life_layers)  # 只包含生命层
+                        
+                        backbone_wrapper = BackboneWrapper(model[0])
+                        backbone_opt = surgery_step(
+                            net=backbone_wrapper,
+                            old_opt=backbone_opt,
+                            per_layer_fraction=float(cfg["lnn"]["regrow"]["per_layer_fraction"]) * 0.5,  # 减半避免过度手术
+                            min_new=int(cfg["lnn"]["regrow"]["min_new"]),
+                            max_new_total=int(cfg["lnn"]["regrow"]["max_new_total"]) // 2,  # 分配一半给backbone
+                            strategy=str(cfg["lnn"]["regrow"]["strategy"]),
+                            input_bias_gamma=float(cfg["lnn"]["regrow"]["input_bias_gamma"]),
+                            init_scale=float(cfg["lnn"]["regrow"]["init_scale"]),
+                            birth_life=None if str(cfg["lnn"]["regrow"]["birth_life"]).lower() == "auto" else float(cfg["lnn"]["regrow"]["birth_life"]),
+                            migrate_adam_state=True
+                        )
+                        
+                        # 🔥 批量同步Feature Fusion（避免多次覆盖问题）
+                        from life_NN.utils.surgery.neuron_surgery import perform_pending_feature_fusion_syncs
+                        perform_pending_feature_fusion_syncs()
+                        
+                        # 🧹 清理Backbone-Head同步状态（为下次训练步骤做准备）
+                        from life_NN.utils.surgery.neuron_surgery import _synced_backbone_head_connections
+                        _synced_backbone_head_connections.clear()
+                    
+                    # 然后对Head部分进行手术
+                    print(f"🔬 对Head进行神经元手术 ({len(model[1].layers)} 个LifeLinear层)")
                     new_opt = surgery_step(
                         net=model[1], 
-                        old_opt=opt,
+                        old_opt=backbone_opt,  # 使用backbone手术后的优化器
                         per_layer_fraction=float(cfg["lnn"]["regrow"]["per_layer_fraction"]),
                         min_new=int(cfg["lnn"]["regrow"]["min_new"]),
-                        max_new_total=int(cfg["lnn"]["regrow"]["max_new_total"]),
+                        max_new_total=int(cfg["lnn"]["regrow"]["max_new_total"]),  # 给头部完整的配额，确保维度一致性
                         strategy=str(cfg["lnn"]["regrow"]["strategy"]),
                         input_bias_gamma=float(cfg["lnn"]["regrow"]["input_bias_gamma"]),
                         init_scale=float(cfg["lnn"]["regrow"]["init_scale"]),
@@ -755,7 +799,14 @@ def train(cfg: Dict) -> None:
                 correct1 += acc1 * x.size(0) / 100.0
                 total += x.size(0)
         top1 = correct1 / max(1, total)
-        print(f"epoch={epoch+1} val_top1={top1*100:.2f}%")
+        
+        # 使用优化的日志格式
+        val_metrics = {"val_top1": top1*100}
+        train_metrics = {}  # 可以在这里添加训练指标如果可用
+        is_best = top1 > best_val_top1
+        epoch_time = time.time() - epoch_start_time
+        training_logger.log_epoch_end(epoch, train_metrics, val_metrics, 
+                                    epoch_time, is_best=is_best)
 
         # Update val_top1 for all log entries of this epoch
         for entry in log_data:
@@ -787,8 +838,12 @@ def train(cfg: Dict) -> None:
             best_val_top1 = top1
             best_model_path = checkpoint_dir / "best_model.pth"
             torch.save(model.state_dict(), best_model_path)
-            print(f"New best model saved with val_top1: {best_val_top1*100:.2f}%")
+            # 模型保存日志已在training_logger.log_epoch_end中处理
 
         if stop_training:
             print(f"Reached fixed time budget ({max_minutes} min). Stopping training early.")
             break
+    
+    # 训练完成日志
+    total_epochs = cfg["train"]["epochs"]
+    training_logger.log_training_complete(total_epochs, "val_top1", best_val_top1*100)

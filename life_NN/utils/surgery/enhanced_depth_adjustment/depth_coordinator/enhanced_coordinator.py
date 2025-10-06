@@ -15,6 +15,7 @@ from life_NN.models.layers import LifeLinear, LifeConv2d, LifeSequential
 
 from .performance_tracker import PerformanceTracker, MetricsAnalyzer
 from .adjustment_executor import AdjustmentExecutor, LayerAdjustmentManager
+from .adjustment_executor.improved_adjustment_executor import ImprovedAdjustmentExecutor
 from .safety_monitor import SafetyMonitor, WarningManager
 
 
@@ -25,7 +26,8 @@ class EnhancedDepthCoordinator:
                  network: LifeSequential,
                  task_info: Optional[Dict[str, Any]] = None,
                  initial_performance: Optional[Dict[str, float]] = None,
-                 enable_auto_adaptation: bool = True):
+                 enable_auto_adaptation: bool = True,
+                 use_improved_executor: bool = True):
         """
         初始化增强的深度调整协调器
         
@@ -34,15 +36,25 @@ class EnhancedDepthCoordinator:
             task_info: 任务信息字典
             initial_performance: 初始性能指标
             enable_auto_adaptation: 是否启用自动适应
+            use_improved_executor: 是否使用改进的调整执行器
         """
         self.network = network
         self.enable_auto_adaptation = enable_auto_adaptation
+        self.use_improved_executor = use_improved_executor
         self.task_info = task_info or {}
         
         # 初始化各个组件
         self.performance_tracker = PerformanceTracker()
         self.metrics_analyzer = MetricsAnalyzer()
-        self.adjustment_executor = AdjustmentExecutor(network)
+        
+        # 根据配置选择执行器
+        if use_improved_executor:
+            self.adjustment_executor = ImprovedAdjustmentExecutor(network)
+            print("Using improved adjustment executor - solving layer-level insertion position finding problem")
+        else:
+            self.adjustment_executor = AdjustmentExecutor(network)
+            print("Using standard adjustment executor")
+        
         self.safety_monitor = SafetyMonitor()
         self.warning_manager = WarningManager()
         
@@ -56,7 +68,7 @@ class EnhancedDepthCoordinator:
         if initial_performance:
             self.performance_tracker.baseline_performance = initial_performance.copy()
         
-        print("✅ 增强深度协调器初始化完成")
+        print("Enhanced depth coordinator initialization completed")
     
     def step(self, 
              current_step: int,
@@ -189,23 +201,33 @@ class EnhancedDepthCoordinator:
         
         try:
             if isinstance(layer, (LifeLinear, LifeConv2d)):
-                # 检查生命值
+                # 检查生命值（更严格的评估）
                 if hasattr(layer, 'life') and layer.life is not None:
                     avg_life = torch.mean(layer.life).item()
-                    health_scores['activity_health'] = min(1.0, avg_life / 2.0)
+                    # 降低生命值评分标准，更容易触发死亡
+                    health_scores['activity_health'] = min(1.0, avg_life / 1.5)
                 
-                # 检查存活率
+                # 检查存活率（更严格的评估）
                 if hasattr(layer, 'alive_mask') and layer.alive_mask is not None:
                     survival_rate = torch.mean(layer.alive_mask.float()).item()
-                    health_scores['stability_health'] = survival_rate
+                    # 对存活率要求更高，低于80%存活率就认为不健康
+                    if survival_rate < 0.8:
+                        health_scores['stability_health'] = survival_rate * 0.5  # 更严厉的惩罚
+                    else:
+                        health_scores['stability_health'] = survival_rate * 0.8
                 
-                # 检查梯度
+                # 检查梯度（更敏感的梯度检测）
                 if hasattr(layer, 'weight') and layer.weight.grad is not None:
                     grad_norm = torch.norm(layer.weight.grad).item()
-                    health_scores['gradient_health'] = min(1.0, grad_norm / 1.0)
+                    # 降低梯度健康标准
+                    health_scores['gradient_health'] = min(1.0, grad_norm / 0.5)
                 
-                # 计算综合健康度
-                health_scores['overall_health'] = sum(health_scores.values()) / len(health_scores)
+                # 计算综合健康度（加权平均，更重视存活率）
+                weights = [0.3, 0.4, 0.3]  # activity, stability, gradient
+                values = [health_scores['activity_health'], 
+                         health_scores['stability_health'], 
+                         health_scores['gradient_health']]
+                health_scores['overall_health'] = sum(w * v for w, v in zip(weights, values))
         
         except Exception:
             # 如果计算失败，使用默认值
@@ -228,7 +250,14 @@ class EnhancedDepthCoordinator:
         # 检查层健康状况
         unhealthy_layers = 0
         for layer_id, health in layer_health_summary.items():
-            if health.get('overall_health', 1.0) < 0.3:
+            overall_health = health.get('overall_health', 1.0)
+            activity_health = health.get('activity_health', 1.0)
+            stability_health = health.get('stability_health', 1.0)
+            
+            # 更严格的健康检查条件（针对过度增长的网络）
+            if (overall_health < 0.65 or 
+                activity_health < 0.5 or 
+                stability_health < 0.4):
                 unhealthy_layers += 1
                 reasons.append(f'layer_{layer_id}_critical_health')
         
@@ -287,6 +316,11 @@ class EnhancedDepthCoordinator:
         # 添加安全状态
         safety_status = self.safety_monitor.get_safety_status()
         status['safety_status'] = safety_status
+        
+        # 添加执行器统计信息（如果使用改进的执行器）
+        if self.use_improved_executor and hasattr(self.adjustment_executor, 'get_execution_statistics'):
+            executor_stats = self.adjustment_executor.get_execution_statistics()
+            status['executor_statistics'] = executor_stats
         
         return status
     
