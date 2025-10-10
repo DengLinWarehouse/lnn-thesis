@@ -1,0 +1,491 @@
+# ============================================================================
+# CIFAR-100 快速功能验证配置
+# ============================================================================
+# 目标：在5-10分钟内快速验证所有LNN功能是否正常工作
+# 策略：极激进参数 + 极短训练 + 极低阈值 -> 快速触发所有功能
+
+experiment: cifar100_quick_function_test
+output_dir: life_NN/experiments/cifar100_quick_function_test
+seed_list: [42]                                     # 单一种子快速测试
+resume_policy: disabled
+
+# ============================================================================
+# 数据集配置 - 最小化数据加载
+# ============================================================================
+dataset:
+  name: CIFAR100
+  path: dataset/CIFAR-100
+  num_classes: 100
+  input_size: [3, 32, 32]
+  normalization: imagenet
+  
+  augmentation:                                     # 最小化数据增强，加快训练
+    random_crop: {size: 32, padding: 4}
+    random_horizontal_flip: {p: 0.5}
+
+# ============================================================================
+# 模型配置 - 小型网络便于快速观察
+# ============================================================================
+model:
+  backbone: optimized_life_cnn
+  
+  optimized_life_cnn_config:
+    enable_feature_fusion: true
+    enable_residual: true
+    dropout_rate: 0.1
+    
+    life_config:
+      life_init: 0.8                                # 低初始生命值，快速死亡
+      death_threshold: 1.2                          # 极低死亡阈值
+      life_decay: 2.0e-3                            # 极高衰减率
+      ema_alpha: 0.85                               # 低平滑系数，快速响应
+      kill_fraction_max: 0.15                       # 高剪枝比例
+  
+  head:
+    type: LifeMLP
+    layers: [256, 128, 100]                         # 更小的头部
+    lnn_last_layer_disabled: true
+    protect_output_layer: true
+    
+    life_config:
+      life_init: 1.0
+      death_threshold: 1.5
+      life_decay: 1.8e-3
+      ema_alpha: 0.88
+      kill_fraction_max: 0.12
+
+# ============================================================================
+# 训练配置 - 极短训练快速验证
+# ============================================================================
+train:
+  run_mode: train_from_scratch
+  epochs: 3                                         # 仅3轮！极短训练
+  batch_size: 64                                    # 小批次加快速度
+  
+  optimizer:
+    lr: 5.0e-4
+    weight_decay: 1.0e-4
+  
+  checkpoint_interval_epochs: 1
+  log_interval_steps: 5                             # 极频繁日志输出
+
+# ============================================================================
+# LNN核心配置 - 极激进触发
+# ============================================================================
+lnn:
+  death_threshold: 1.2
+  life_decay: 2.0e-3
+  kill_fraction_max: 0.15
+  surgery_interval_steps: 20                        # 极短间隔！每20步手术
+  protect_last_layer: true
+  disable_head_surgery: false                       # 允许head手术以观察更多事件
+  
+  regrow:
+    per_layer_fraction: 0.08                        # 高再生比例
+    max_fraction: 0.20
+    min_fraction: 0.02
+    min_new: 2
+    max_new_total: 128
+    strategy: targeted
+    input_bias_gamma: 1.3
+    init_scale: 0.8
+    birth_life: 2.5
+    skip_output_layer: true
+    exclude_last_n_layers: 1
+  
+  neuron_report_interval: 50                        # 频繁报告
+  
+  hierarchical_evolution:
+    enabled: true
+    algorithm_version: "improved_v2.0"
+    safe_mode: false                                # 禁用安全模式！激进测试
+    max_network_depth: 12                           # 较低深度限制
+  
+  layer_dynamics:
+    enabled: true
+    strategy_type: "enhanced"
+    safety_mode: "aggressive"                       # 激进模式！
+    layer_change_interval: 30                       # 极短间隔！每30步检查
+    
+    death_conditions:
+      neuron_ratio_threshold: 0.25                  # 极宽松条件！25%存活就可能触发死亡
+      consecutive_periods: 1                        # 立即触发！
+      health_threshold: 0.15
+      gradient_threshold: 5e-5
+    
+    birth_triggers:
+      gradient_anomaly_threshold: 1.0e-2            # 极宽松触发
+      max_new_layers_per_epoch: 3                   # 允许快速增长
+
+# ============================================================================
+# LNN功能开关 - 全部启用
+# ============================================================================
+lnn_features:
+  hierarchical_evolution_strategy: true
+  multi_dimensional_importance: true
+  enhanced_life_layers: true
+  enhanced_training_pipeline: true
+  enhanced_depth_adjustment: true
+  aggressive_evolution: true                        # 启用救援模式
+  balanced_growth: true
+  accuracy_guidance: true
+  enhanced_regeneration: true
+
+# ============================================================================
+# 分支进化配置 - 超激进触发
+# ============================================================================
+branch_evolution:
+  enabled: true
+  max_branches: 4                                   # 较少分支便于观察
+  evolution_check_interval: 5                       # 极短！每5步检查一次
+  
+  lifecycle:
+    birth_life_value: 2.0                           # 低初始生命
+    death_threshold: 0.3                            # 极低死亡阈值
+    min_life_value: 0.0
+    max_life_value: 5.0                             # 降低上限
+  
+  dynamics:
+    life_decay: 0.05                                # 极高衰减！
+    importance_alpha: 0.6
+    competition_lambda: 0.4                         # 高竞争强度
+    baseline_life_gain: 0.01
+  
+  importance:
+    methods: [gradient, fisher, activation]
+    weights: [0.4, 0.3, 0.3]
+    ema_alpha: 0.85
+  
+  fusion:
+    method: "addition"
+    warmup_steps: 3                                 # 极短预热
+    adaptive_weight: true
+  
+  redundancy:
+    threshold: 0.70                                 # 低阈值，更容易检测冗余
+    check_interval: 5
+    method: "shadow_output"
+    cache_size: 3
+  
+  # 生长触发器 - 总是触发！
+  growth_triggers:
+    - name: "gradient_vanishing"
+      enabled: true
+      threshold: 0.1                                # 极宽松！总会触发
+      min_consecutive_steps: 1
+      urgency: 0.9
+    
+    - name: "information_bottleneck"
+      enabled: true
+      threshold: 0.5                                # 极宽松！
+      min_consecutive_steps: 1
+      urgency: 0.8
+    
+    - name: "capacity_saturation"
+      enabled: true
+      threshold: 0.3                                # 极低！
+      min_consecutive_steps: 1
+      urgency: 0.95
+    
+    - name: "loss_stagnation"
+      enabled: true
+      threshold: 100.0                              # 总是满足
+      lookback_steps: 10
+      urgency: 0.85
+    
+    - name: "accuracy_plateau"
+      enabled: true
+      threshold: 100.0                              # 总是满足
+      lookback_steps: 10
+      urgency: 0.85
+  
+  # 死亡触发器 - 容易触发
+  death_triggers:
+    - name: "low_importance"
+      enabled: true
+      threshold: 0.4                                # 较高阈值，容易触发
+      min_consecutive_checks: 1
+    
+    - name: "high_redundancy"
+      enabled: true
+      threshold: 0.60                               # 低阈值
+      min_consecutive_checks: 1
+    
+    - name: "negative_contribution"
+      enabled: true
+      threshold: 0.0
+      min_consecutive_checks: 1
+    
+    - name: "resource_pressure"
+      enabled: true
+      threshold: 0.6
+      priority: "remove_weakest"
+  
+  cooldown:
+    growth_cooldown: 5                              # 极短冷却！
+    death_cooldown: 5
+    mainnet_takeover_cooldown: 10
+  
+  mainnet_takeover:
+    enabled: true
+    health_threshold: 0.3                           # 容易触发接管
+    min_branch_importance: 0.5
+    evaluation_window: 50
+    takeover_strategy: "best_performer"
+  
+  suggested_structures:
+    - name: "conv_residual"
+      type: "conv"
+      enabled: true
+      architecture:
+        num_blocks: 1                               # 简化结构
+        channels: [32]
+        kernel_size: 3
+        use_batchnorm: true
+        activation: "relu"
+      connection_preference: "middle_layers"
+      probability: 0.5
+    
+    - name: "mlp_branch"
+      type: "mlp"
+      enabled: true
+      architecture:
+        hidden_dims: [128]                          # 简化
+        dropout: 0.1
+        use_batchnorm: true
+        activation: "relu"
+      connection_preference: "late_layers"
+      probability: 0.5
+
+# ============================================================================
+# 特性覆盖配置 - 极激进参数
+# ============================================================================
+feature_overrides:
+  hierarchical_evolution_strategy:
+    insertion_finder:
+      min_insertion_score: 0.25                     # 极低分数要求
+      max_network_depth: 12
+      enable_summary_logging: true
+      enable_detailed_logging: true                 # 详细日志！
+      
+      scoring_weights:
+        position_bonus: 0.25
+        compatibility_score: 0.3
+        health_score: 0.3
+        structure_penalty: 0.15
+        
+      structure_validation:
+        max_consecutive_life_linear: 5              # 放宽限制
+        min_activation_ratio: 0.3
+        
+    adjustment_executor:
+      execution_mode: "aggressive_progressive"      # 激进模式
+      enable_layer_deletion: true
+      
+      statistics_tracking:
+        report_interval: 20                         # 频繁报告
+        
+      depth_control:
+        max_depth: 12
+        min_depth: 2
+        
+      fallback_strategies:
+        fallback_trigger_threshold: 2
+        
+    logging_system:
+      optimization_level: "detailed"                # 详细日志
+      
+      frequency_control:
+        status_report_interval: 20
+        success_log_threshold: 2
+        
+    safety_monitoring:
+      enable_safety_checks: false                   # 禁用安全检查！快速验证
+      
+      network_health:
+        min_alive_ratio: 0.05                       # 极低要求
+        max_growth_rate: 0.5                        # 允许快速增长
+        stability_check_window: 5
+        
+      performance_monitoring:
+        accuracy_drop_threshold: 0.30               # 允许大幅下降
+        loss_spike_threshold: 5.0
+        gradient_explosion_threshold: 20.0
+        
+    progressive_adjustment:
+      enable_phase_transitions: true
+      initial_phase: "aggressive"                   # 直接激进！
+      
+      adjustment_parameters:
+        aggressive:
+          death_threshold_multiplier: 0.5           # 极低死亡阈值
+          life_decay_multiplier: 3.0                # 极高衰减
+          death_consecutive_periods: 1              # 立即触发
+          min_network_depth: 2
+        
+  multi_dimensional_importance:
+    importance_weights:
+      gradient_weight: 0.35
+      fisher_weight: 0.25
+      activation_weight: 0.15
+      sensitivity_weight: 0.25
+    update_intervals:
+      fisher_update_interval: 15                    # 频繁更新
+      sensitivity_update_interval: 40
+    adaptive_weights:
+      enabled: true
+      training_phase_threshold: 100                 # 快速切换阶段
+    
+  enhanced_life_layers:
+    enhanced_life_conv2d:
+      spatial_aware_importance:
+        enabled: true
+        spatial_aggregation: "mean"
+        channel_group_analysis: true
+        spatial_variance_weight: 0.1
+      adaptive_sampling:
+        enabled: true
+        large_layer_threshold: 128
+        sampling_ratio: 0.2                         # 更高采样率
+        
+  enhanced_training_pipeline:
+    enhanced_trainer:
+      auto_model_construction: true
+      intelligent_layer_replacement: true
+      enhanced_monitoring: true
+    training_monitor:
+      monitoring_metrics:
+        survival_rate: true
+        importance_distribution: true
+        layer_health: true
+        branch_statistics: true
+      monitoring_intervals:
+        metrics_update_interval: 5                  # 极频繁
+        statistics_log_interval: 20
+        branch_status_interval: 30
+        
+  enhanced_depth_adjustment:
+    task_complexity:
+      data_analysis_ratio: 0.02                     # 快速分析
+      complexity_factors:
+        data_complexity: 0.4
+        label_complexity: 0.3
+        learning_complexity: 0.3
+    health_evaluation:
+      weights:
+        activity_score: 0.3
+        gradient_health: 0.25
+        branch_health: 0.15
+    progressive_adjustment:
+      initial_phase: "aggressive"
+      stability_periods: 2                          # 极短观察期
+    coordinator:
+      check_interval: 5
+      adaptation_sensitivity: 0.9                   # 极高敏感度
+
+  aggressive_evolution:
+    activation_conditions:
+      accuracy_threshold: 0.50                      # 极高阈值！立即触发救援
+      stagnation_epochs: 1                          # 1轮就触发
+    evolution_strategies:
+      aggressive:
+        depth_bias: 0.5
+
+  balanced_growth:
+    max_total_neurons: 100000                       # 较低限制
+    depth_growth_preference: 0.6
+    growth_control:
+      cooldown_epochs: 1
+      branch_growth_compensation: 0.6
+    performance_monitoring:
+      feature_diversity_weight: 0.4
+      branch_contribution_weight: 0.2
+
+  accuracy_guidance:
+    sensitivity_analysis:
+      enabled: true
+      analysis_interval: 50                         # 频繁分析
+      branch_aware: true
+    guided_evolution:
+      enabled: true
+      accuracy_threshold: 0.05
+      branch_preference: 0.3
+
+# ============================================================================
+# 评估指标
+# ============================================================================
+metrics:
+  - top1
+  - top5
+  - branch_count
+  - branch_diversity
+  - total_parameters
+  - effective_depth
+  - neuron_survival_rate
+  - layer_count
+
+# ============================================================================
+# 日志配置 - 超详细日志
+# ============================================================================
+logging:
+  level: DEBUG                                      # DEBUG级别！
+  save_tensorboard: true
+  save_wandb: false
+  
+  neuron_evolution_logging:
+    log_death_events: true
+    log_birth_events: true
+    log_importance_updates: true
+    log_surgery_details: true
+  
+  layer_evolution_logging:
+    log_insertion_events: true
+    log_deletion_events: true
+    log_health_reports: true
+    log_depth_adjustments: true
+  
+  branch_evolution_logging:
+    log_birth_events: true
+    log_death_events: true
+    log_takeover_events: true
+    log_fusion_statistics: true
+    log_importance_evolution: true
+    log_redundancy_analysis: true
+    
+    visualization:
+      plot_branch_lifecycle: true
+      plot_network_topology: true
+      plot_importance_heatmap: true
+      save_interval: 100
+
+# ============================================================================
+# 实验说明
+# ============================================================================
+description: |
+  🚀 CIFAR-100 快速功能验证测试（5-10分钟完成）
+  
+  【核心目标】
+  ✅ 验证所有LNN功能能否正常触发和运行
+  ❌ 不关注性能指标和训练稳定性
+  
+  【极激进配置】
+  - 仅3轮训练
+  - 每5-30步检查一次各种条件
+  - 极低阈值，极高衰减率
+  - 禁用安全保护
+  - DEBUG级别详细日志
+  
+  【预期观察到的日志】
+  ✅ 神经元死亡和再生事件
+  ✅ 层级插入和删除事件
+  ✅ 分支生长和死亡事件
+  ✅ 多维度重要性更新
+  ✅ 准确率指导调整
+  ✅ 救援模式触发
+  ✅ 主网接管事件
+  
+  【成功标准】
+  - 在训练日志中能看到上述所有类型的事件
+  - 程序不崩溃，能完成3轮训练
+  - 准确率和性能指标不重要！
+

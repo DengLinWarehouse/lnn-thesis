@@ -1,0 +1,578 @@
+# ============================================================================
+# CIFAR-100 生命神经网络全功能集成测试配置
+# ============================================================================
+# 测试目标：验证所有LNN技术特性的协同工作
+# 包含：神经元级、层级级、分支级进化，以及所有辅助功能
+
+experiment: cifar100_lnn_full_integration_test      # 实验标识符
+output_dir: life_NN/experiments/cifar100_full_integration_test
+seed_list: [42, 43, 44]                             # 多随机种子确保可靠性
+resume_policy: disabled
+
+# ============================================================================
+# 数据集配置
+# ============================================================================
+dataset:
+  name: CIFAR100
+  path: dataset/CIFAR-100
+  num_classes: 100
+  input_size: [3, 32, 32]
+  normalization: imagenet
+
+  augmentation:
+    random_crop: {size: 32, padding: 4}
+    random_horizontal_flip: {p: 0.5}
+    cutout: {n_holes: 1, length: 16}
+    random_erasing: {p: 0.5, scale: [0.02, 0.33], ratio: [0.3, 3.3]}
+    color_jitter: {brightness: 0.4, contrast: 0.4, saturation: 0.4, hue: 0.1}
+
+# ============================================================================
+# 模型配置 - 优化的生命卷积网络
+# ============================================================================
+model:
+  backbone: optimized_life_cnn
+  
+  optimized_life_cnn_config:
+    enable_feature_fusion: true                     # ✅ 特征融合
+    enable_residual: true                           # ✅ 残差连接
+    dropout_rate: 0.12                              # 适度Dropout
+    
+    life_config:
+      life_init: 1.5                                # 较高初始生命值
+      death_threshold: 1.8                          # 适中死亡阈值
+      life_decay: 8.5e-4                            # 适度衰减率
+      ema_alpha: 0.93                               # EMA平滑
+      kill_fraction_max: 0.03                       # 适度剪枝比例
+  
+  head:
+    type: LifeMLP
+    layers: [512, 256, 100]
+    lnn_last_layer_disabled: true                   # 保护输出层
+    protect_output_layer: true
+    
+    life_config:
+      life_init: 2.5
+      death_threshold: 2.0
+      life_decay: 9.0e-4
+      ema_alpha: 0.92
+      kill_fraction_max: 0.06
+      disable_last_layer_surgery: true
+
+# ============================================================================
+# 训练配置 - 快速验证模式
+# ============================================================================
+train:
+  run_mode: train_from_scratch
+  epochs: 20                                        # 快速验证：20轮（~40分钟）
+  batch_size: 128                                   # 适中批次大小
+  
+  optimizer:
+    lr: 4.0e-4                                      # 适中学习率
+    weight_decay: 1.2e-4
+  
+  checkpoint_interval_epochs: 5
+  log_interval_steps: 15
+
+# ============================================================================
+# LNN核心配置 - 神经元级别进化
+# ============================================================================
+lnn:
+  death_threshold: 1.8
+  life_decay: 8.5e-4
+  kill_fraction_max: 0.06
+  surgery_interval_steps: 600                       # ✅ 神经元手术启用
+  protect_last_layer: true
+  disable_head_surgery: true
+  
+  # 神经元再生配置
+  regrow:
+    per_layer_fraction: 0.03                        # ✅ 神经元再生
+    max_fraction: 0.10
+    min_fraction: 0.005
+    min_new: 1
+    max_new_total: 512
+    strategy: targeted                              # 目标化再生
+    input_bias_gamma: 1.5
+    init_scale: 1.0
+    birth_life: 3.2
+    skip_output_layer: true
+    exclude_last_n_layers: 1
+  
+  neuron_report_interval: 500
+  
+  # 层级进化配置
+  hierarchical_evolution:
+    enabled: true                                   # ✅ 层级进化策略
+    algorithm_version: "improved_v2.0"
+    safe_mode: true                                 # 集成测试使用安全模式
+    max_network_depth: 18
+  
+  # 层级动态变化配置
+  layer_dynamics:
+    enabled: true                                   # ✅ 层级动态调整
+    strategy_type: "enhanced"
+    safety_mode: "balanced"                         # 平衡模式
+    layer_change_interval: 500                      # 较高频率检查
+    
+    death_conditions:
+      neuron_ratio_threshold: 0.08                  # ✅ 层级死亡触发
+      consecutive_periods: 4
+      health_threshold: 0.2
+      gradient_threshold: 1e-5
+    
+    birth_triggers:
+      gradient_anomaly_threshold: 2.5e-3            # ✅ 层级插入触发
+      max_new_layers_per_epoch: 2
+
+# ============================================================================
+# LNN功能开关 - 全部启用
+# ============================================================================
+lnn_features:
+  hierarchical_evolution_strategy: true             # ✅ 层级进化策略
+  multi_dimensional_importance: true                # ✅ 多维度重要性评估
+  enhanced_life_layers: true                        # ✅ 增强版生命层
+  enhanced_training_pipeline: true                  # ✅ 增强训练管道
+  enhanced_depth_adjustment: true                   # ✅ 增强深度调整
+  aggressive_evolution: true                        # ✅ 激进式进化（救援模式）
+  balanced_growth: true                             # ✅ 深度-宽度平衡
+  accuracy_guidance: true                           # ✅ 准确率指导
+  enhanced_regeneration: true                       # ✅ 增强再生管理
+
+# ============================================================================
+# 分支进化配置 - 完整启用
+# ============================================================================
+branch_evolution:
+  enabled: true                                     # ✅ 分支进化总开关
+  max_branches: 6                                   # 最大分支数量
+  evolution_check_interval: 50                      # 适中检查频率
+  
+  # 生命周期参数
+  lifecycle:
+    birth_life_value: 3.5
+    death_threshold: 0.6
+    min_life_value: 0.0
+    max_life_value: 10.0
+  
+  # 生命值动力学
+  dynamics:
+    life_decay: 0.008
+    importance_alpha: 0.5
+    competition_lambda: 0.25
+    baseline_life_gain: 0.02
+  
+  # 重要性评估
+  importance:
+    methods: [gradient, fisher, activation]         # ✅ 三种评估方法
+    weights: [0.4, 0.3, 0.3]
+    ema_alpha: 0.9
+  
+  # 融合配置
+  fusion:
+    method: "addition"                              # ✅ 加法融合
+    warmup_steps: 50
+    adaptive_weight: true                           # ✅ 自适应权重
+  
+  # 冗余度检测
+  redundancy:
+    threshold: 0.82
+    check_interval: 50
+    method: "shadow_output"                         # ✅ 影子输出方法
+    cache_size: 10
+  
+  # 生长触发器 - 适度宽松
+  growth_triggers:
+    - name: "gradient_vanishing"                    # ✅ 梯度消失检测
+      enabled: true
+      threshold: 5.0e-3
+      min_consecutive_steps: 3
+      urgency: 0.8
+    
+    - name: "information_bottleneck"                # ✅ 信息瓶颈检测
+      enabled: true
+      threshold: 1.5
+      min_consecutive_steps: 3
+      urgency: 0.7
+    
+    - name: "capacity_saturation"                   # ✅ 容量饱和检测
+      enabled: true
+      threshold: 0.75
+      min_consecutive_steps: 2
+      urgency: 0.9
+    
+    - name: "loss_stagnation"                       # ✅ 损失停滞检测
+      enabled: true
+      threshold: 0.02
+      lookback_steps: 200
+      urgency: 0.8
+    
+    - name: "accuracy_plateau"                      # ✅ 准确率平台检测
+      enabled: true
+      threshold: 0.01
+      lookback_steps: 200
+      urgency: 0.8
+  
+  # 死亡触发器
+  death_triggers:
+    - name: "low_importance"                        # ✅ 低重要性检测
+      enabled: true
+      threshold: 0.25
+      min_consecutive_checks: 3
+    
+    - name: "high_redundancy"                       # ✅ 高冗余度检测
+      enabled: true
+      threshold: 0.75
+      min_consecutive_checks: 2
+    
+    - name: "negative_contribution"                 # ✅ 负贡献检测
+      enabled: true
+      threshold: -0.01
+      min_consecutive_checks: 2
+    
+    - name: "resource_pressure"                     # ✅ 资源压力检测
+      enabled: true
+      threshold: 0.8
+      priority: "remove_weakest"
+  
+  # 冷却期控制
+  cooldown:
+    growth_cooldown: 100
+    death_cooldown: 100
+    mainnet_takeover_cooldown: 200
+  
+  # 主网接管配置
+  mainnet_takeover:
+    enabled: true                                   # ✅ 主网接管
+    health_threshold: 0.25
+    min_branch_importance: 0.65
+    evaluation_window: 200
+    takeover_strategy: "best_performer"
+  
+  # 建议分支结构
+  suggested_structures:
+    - name: "conv_residual"                         # ✅ 卷积残差分支
+      type: "conv"
+      enabled: true
+      architecture:
+        num_blocks: 2
+        channels: [64, 128]
+        kernel_size: 3
+        use_batchnorm: true
+        activation: "relu"
+      connection_preference: "middle_layers"
+      probability: 0.4
+    
+    - name: "mlp_branch"                            # ✅ MLP分支
+      type: "mlp"
+      enabled: true
+      architecture:
+        hidden_dims: [256, 128]
+        dropout: 0.2
+        use_batchnorm: true
+        activation: "relu"
+      connection_preference: "late_layers"
+      probability: 0.3
+    
+    - name: "attention_branch"                      # ✅ 注意力分支
+      type: "attention"
+      enabled: true
+      architecture:
+        num_heads: 4
+        hidden_dim: 128
+        dropout: 0.15
+      connection_preference: "middle_layers"
+      probability: 0.2
+    
+    - name: "mixed_branch"                          # ✅ 混合架构分支
+      type: "mixed"
+      enabled: true
+      architecture:
+        stages: ["conv", "mlp"]
+        conv_channels: 64
+        mlp_hidden: 128
+        use_residual: true
+      connection_preference: "adaptive"
+      probability: 0.1
+
+# ============================================================================
+# 特性覆盖配置 - 细粒度调优
+# ============================================================================
+feature_overrides:
+  # 层级进化策略优化
+  hierarchical_evolution_strategy:
+    insertion_finder:
+      min_insertion_score: 0.42
+      max_network_depth: 18
+      enable_summary_logging: true
+      enable_detailed_logging: false
+      
+      scoring_weights:
+        position_bonus: 0.3
+        compatibility_score: 0.35
+        health_score: 0.25
+        structure_penalty: 0.1
+        
+      structure_validation:
+        max_consecutive_life_linear: 3
+        min_activation_ratio: 0.5
+        
+    adjustment_executor:
+      execution_mode: "safe_progressive"
+      enable_layer_deletion: true                   # ✅ 层级删除
+      
+      statistics_tracking:
+        report_interval: 100
+        
+      depth_control:
+        max_depth: 18
+        min_depth: 3                                # 最小深度保护
+        
+      fallback_strategies:
+        fallback_trigger_threshold: 5
+        
+    logging_system:
+      optimization_level: "balanced"                # 平衡日志级别
+      
+      frequency_control:
+        status_report_interval: 100
+        success_log_threshold: 6
+        
+    safety_monitoring:
+      enable_safety_checks: true
+      
+      network_health:
+        min_alive_ratio: 0.12
+        max_growth_rate: 0.28
+        stability_check_window: 12
+        
+      performance_monitoring:
+        accuracy_drop_threshold: 0.10
+        loss_spike_threshold: 2.0
+        gradient_explosion_threshold: 10.0
+        
+    progressive_adjustment:
+      enable_phase_transitions: true                # ✅ 渐进阶段转换
+      initial_phase: "conservative"
+      
+      phase_transition_conditions:
+        conservative_to_balanced_accuracy: 0.35
+        balanced_to_aggressive_accuracy: 0.25
+        
+      adjustment_parameters:
+        conservative:
+          death_threshold_multiplier: 1.1
+          life_decay_multiplier: 0.9
+        balanced:
+          death_threshold_multiplier: 1.0
+          life_decay_multiplier: 1.0
+        aggressive:
+          death_threshold_multiplier: 0.85
+          life_decay_multiplier: 1.3
+          death_consecutive_periods: 3
+          min_network_depth: 3
+        
+  # 多维度重要性评估优化
+  multi_dimensional_importance:
+    importance_weights:
+      gradient_weight: 0.35                         # ✅ 梯度重要性
+      fisher_weight: 0.25                           # ✅ Fisher信息
+      activation_weight: 0.15                       # ✅ 激活值重要性
+      sensitivity_weight: 0.25                      # ✅ 敏感性分析
+    update_intervals:
+      fisher_update_interval: 35
+      sensitivity_update_interval: 90
+    adaptive_weights:
+      enabled: true                                 # ✅ 自适应权重
+      training_phase_threshold: 900
+    
+  # 增强版生命层配置
+  enhanced_life_layers:
+    enhanced_life_conv2d:
+      spatial_aware_importance:
+        enabled: true                               # ✅ 空间感知重要性
+        spatial_aggregation: "mean"
+        channel_group_analysis: true                # ✅ 通道组分析
+        spatial_variance_weight: 0.1
+      adaptive_sampling:
+        enabled: true                               # ✅ 自适应采样
+        large_layer_threshold: 256
+        sampling_ratio: 0.15
+        
+  # 增强训练管道配置
+  enhanced_training_pipeline:
+    enhanced_trainer:
+      auto_model_construction: true                 # ✅ 自动模型构建
+      intelligent_layer_replacement: true           # ✅ 智能层替换
+      enhanced_monitoring: true                     # ✅ 增强监控
+    training_monitor:
+      monitoring_metrics:
+        survival_rate: true                         # ✅ 存活率监控
+        importance_distribution: true               # ✅ 重要性分布监控
+        layer_health: true                          # ✅ 层级健康监控
+        branch_statistics: true                     # ✅ 分支统计监控
+      monitoring_intervals:
+        metrics_update_interval: 12
+        statistics_log_interval: 50
+        branch_status_interval: 100
+        
+  # 增强深度调整
+  enhanced_depth_adjustment:
+    task_complexity:
+      data_analysis_ratio: 0.05                     # ✅ 任务复杂度分析
+      complexity_factors:
+        data_complexity: 0.4
+        label_complexity: 0.3
+        learning_complexity: 0.3
+    health_evaluation:
+      weights:
+        activity_score: 0.3                         # ✅ 活跃度评估
+        gradient_health: 0.25                       # ✅ 梯度健康评估
+        branch_health: 0.15                         # ✅ 分支健康评估
+    progressive_adjustment:
+      initial_phase: "conservative"
+      stability_periods: 7
+    coordinator:
+      check_interval: 10
+      adaptation_sensitivity: 0.65
+
+  # 激进式进化配置
+  aggressive_evolution:
+    activation_conditions:
+      accuracy_threshold: 0.22                      # ✅ 救援模式触发阈值
+      stagnation_epochs: 8
+    evolution_strategies:
+      conservative:
+        depth_bias: 0.8
+      balanced:
+        depth_bias: 0.7
+      aggressive:
+        depth_bias: 0.6
+
+  # 深度-宽度平衡配置
+  balanced_growth:
+    max_total_neurons: 190000                       # ✅ 神经元总数控制
+    depth_growth_preference: 0.68                   # ✅ 深度增长偏好
+    growth_control:
+      cooldown_epochs: 3
+      branch_growth_compensation: 0.75              # ✅ 分支增长补偿
+    performance_monitoring:
+      feature_diversity_weight: 0.43                # ✅ 特征多样性
+      branch_contribution_weight: 0.22              # ✅ 分支贡献权重
+
+  # 准确率指导配置
+  accuracy_guidance:
+    sensitivity_analysis:
+      enabled: true                                 # ✅ 敏感性分析
+      analysis_interval: 180
+      branch_aware: true                            # ✅ 分支感知分析
+    guided_evolution:
+      enabled: true                                 # ✅ 指导式进化
+      accuracy_threshold: 0.015
+      branch_preference: 0.28                       # ✅ 分支偏好系数
+
+# ============================================================================
+# 评估指标 - 全面监控
+# ============================================================================
+metrics:
+  - top1                                            # Top-1准确率
+  - top5                                            # Top-5准确率
+  - branch_count                                    # 活跃分支数量
+  - branch_diversity                                # 分支多样性
+  - total_parameters                                # 总参数量
+  - effective_depth                                 # 有效网络深度
+  - neuron_survival_rate                            # 神经元存活率
+  - layer_count                                     # 网络层数
+  - average_neuron_life                             # 平均神经元生命值
+  - surgery_success_rate                            # 手术成功率
+
+# ============================================================================
+# 日志配置 - 详细记录
+# ============================================================================
+logging:
+  level: INFO
+  save_tensorboard: true
+  save_wandb: false
+  
+  # 神经元级日志
+  neuron_evolution_logging:
+    log_death_events: true
+    log_birth_events: true
+    log_importance_updates: true
+    log_surgery_details: true
+  
+  # 层级级日志
+  layer_evolution_logging:
+    log_insertion_events: true
+    log_deletion_events: true
+    log_health_reports: true
+    log_depth_adjustments: true
+  
+  # 分支级日志
+  branch_evolution_logging:
+    log_birth_events: true
+    log_death_events: true
+    log_takeover_events: true
+    log_fusion_statistics: true
+    log_importance_evolution: true
+    log_redundancy_analysis: true
+    
+    visualization:
+      plot_branch_lifecycle: true
+      plot_network_topology: true
+      plot_importance_heatmap: true
+      save_interval: 500
+
+# ============================================================================
+# 实验说明
+# ============================================================================
+description: |
+  🧬 CIFAR-100 生命神经网络全功能集成测试
+  
+  【测试范围】
+  1. 神经元级进化：
+     ✅ 生命值动态更新
+     ✅ 神经元死亡与剪枝
+     ✅ 神经元再生
+     ✅ 多维度重要性评估（梯度+Fisher+激活值+敏感性）
+  
+  2. 层级级进化：
+     ✅ 层级动态插入
+     ✅ 层级健康监控与死亡
+     ✅ 网络深度自适应调整
+     ✅ 增强深度调整协调器
+  
+  3. 分支级进化：
+     ✅ 分支动态生长（4种结构）
+     ✅ 分支竞争与死亡
+     ✅ 分支融合（自适应权重）
+     ✅ 冗余度检测
+     ✅ 主网接管机制
+  
+  4. 辅助功能：
+     ✅ 准确率指导进化
+     ✅ 深度-宽度平衡
+     ✅ 激进式救援模式
+     ✅ 增强再生管理
+     ✅ 空间感知重要性
+     ✅ 自适应权重调整
+     ✅ 渐进阶段转换
+  
+  【预期行为】
+  - 网络深度：初始→动态调整（3-18层）
+  - 神经元数量：动态增减（+10%~-30%）
+  - 分支数量：0-6个动态变化
+  - 训练稳定性：平衡模式，有安全保护
+  - 性能提升：2-5% Top-1准确率
+  
+  【关键观察点】
+  1. 三级进化是否协同工作？
+  2. 各功能是否存在冲突？
+  3. 训练是否稳定收敛？
+  4. 资源消耗是否可控？
+  5. 性能是否有提升？
+  
+  【配置特点】
+  - 快速验证模式：20轮训练
+  - 安全优先：启用多重保护机制
+  - 全面监控：所有关键指标
+  - 详细日志：便于问题定位
+
