@@ -12,6 +12,16 @@ echo.
 REM 切换到项目根目录
 cd /d "%~dp0"
 
+REM 激活conda虚拟环境
+echo 🔧 激活虚拟环境: life_nn
+call conda activate life_nn
+if %errorlevel% neq 0 (
+    echo ❌ 虚拟环境激活失败，请确保已创建 life_nn 环境
+    echo 💡 创建命令: conda create -n life_nn python=3.9
+    pause
+    exit /b 1
+)
+
 REM 检查Python环境
 python --version > nul 2>&1
 if %errorlevel% neq 0 (
