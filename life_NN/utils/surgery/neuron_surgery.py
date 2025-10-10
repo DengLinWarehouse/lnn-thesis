@@ -595,15 +595,11 @@ def _sync_all_downstream_lifeconv_layers(conv_layer: LifeConv2d, new_out_channel
     # 执行智能同步
     backbone_module = find_root_backbone_module(conv_layer)
     if not backbone_module:
-        # 添加更详细的调试信息
-        print(f"    [Debug] Failed to find backbone for layer: {type(conv_layer).__name__}")
-        
         # 尝试简化策略：直接通过引用链查找包含多个stage的模块
         import gc
         for obj in gc.get_referrers(conv_layer):
             if (isinstance(obj, nn.Module) and obj is not conv_layer and
                 hasattr(obj, 'stage1') and hasattr(obj, 'stage2')):
-                print(f"    [Debug] Found module with stages: {type(obj).__name__}")
                 backbone_module = obj
                 break
         

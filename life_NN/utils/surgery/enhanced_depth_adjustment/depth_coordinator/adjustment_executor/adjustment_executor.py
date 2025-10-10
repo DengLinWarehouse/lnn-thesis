@@ -303,13 +303,16 @@ class AdjustmentExecutor:
         # 寻找最不健康的层
         deletion_candidates = self._find_deletion_candidates(death_reasons, layer_health_summary, layers)
         
-        print(f"DELETION DEBUG: Found {len(deletion_candidates)} deletion candidates")
-        if deletion_candidates:
-            for i, candidate in enumerate(deletion_candidates[:3]):  # 显示前3个候选
-                print(f"  Candidate {i+1}: position {candidate['position']}, health {candidate.get('health_score', 'N/A'):.3f}")
+        # 使用logger记录调试信息
+        if self.logger:
+            self.logger.debug(f"Found {len(deletion_candidates)} deletion candidates")
+            if deletion_candidates:
+                for i, candidate in enumerate(deletion_candidates[:3]):  # 显示前3个候选
+                    self.logger.debug(f"  Candidate {i+1}: position {candidate['position']}, health {candidate.get('health_score', 'N/A'):.3f}")
         
         if not deletion_candidates:
-            print("DELETION DEBUG: No deletion candidates found, trying to force find unhealthy layers")
+            if self.logger:
+                self.logger.debug("No deletion candidates found, trying to force find unhealthy layers")
             # 强制查找不健康的层
             deletion_candidates = self._force_find_deletion_candidates(layer_health_summary)
         
