@@ -326,7 +326,7 @@ class NeuronActivityTracker:
             total_cumulative_deaths = sum(changes['deaths'] for changes in self.cumulative_changes.values())
             total_cumulative_births = sum(changes['births'] for changes in self.cumulative_changes.values())
             
-            # 计算网络活力
+            # 计算网络活力（传统方式：存活率）
             total_neurons = 0
             alive_neurons = 0
             for history in self.layer_stats_history.values():
@@ -335,13 +335,24 @@ class NeuronActivityTracker:
                     total_neurons += current['total']
                     alive_neurons += current['alive']
             
-            network_vitality = alive_neurons / total_neurons if total_neurons > 0 else 0.0
+            survival_rate = alive_neurons / total_neurons if total_neurons > 0 else 0.0
+            
+            # 尝试计算真实活力（考虑生命值质量）
+            true_vitality = survival_rate  # 默认与存活率相同
+            try:
+                from life_NN.utils.true_vitality_calculator import compute_true_vitality
+                if hasattr(self, 'model') and self.model is not None:
+                    metrics = compute_true_vitality(self.model)
+                    true_vitality = metrics['true_vitality']
+            except:
+                pass  # 如果计算失败，使用默认值
             
             return {
                 'cumulative_deaths': total_cumulative_deaths,
                 'cumulative_births': total_cumulative_births,
                 'net_change': total_cumulative_births - total_cumulative_deaths,
-                'network_vitality': network_vitality,
+                'survival_rate': survival_rate,  # 重命名：明确是存活率
+                'network_vitality': true_vitality,  # 真实活力
                 'total_neurons': total_neurons,
                 'alive_neurons': alive_neurons,
                 'avg_report_time': sum(self.report_times) / len(self.report_times) if self.report_times else 0.0

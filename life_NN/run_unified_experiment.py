@@ -452,12 +452,24 @@ def run_experiment_with_evolution(config: Dict[str, Any], mode: str, evolution_c
     
     # 根据数据集类型选择训练器
     if dataset_name in ['cifar100', 'cifar-100']:
-        # 使用统一的CIFAR-100训练器，支持准确率指导功能开关
-        print("Using unified CIFAR-100 trainer")
-        
-        # 直接调用函数式训练器
-        from life_NN.trainers.cifar100 import train as cifar100_train
-        return cifar100_train(config)
+        # 检查是否启用分支进化
+        if config.get('branch_evolution', {}).get('enabled', False):
+            print("Using CIFAR-100 trainer with Branch Evolution enabled")
+            try:
+                from life_NN.trainers.train_with_branch_evolution import train as branch_train
+                return branch_train(config)
+            except Exception as e:
+                print(f"[WARNING] Failed to load branch evolution trainer: {e}")
+                print("[WARNING] Falling back to standard CIFAR-100 trainer")
+                from life_NN.trainers.cifar100 import train as cifar100_train
+                return cifar100_train(config)
+        else:
+            # 使用统一的CIFAR-100训练器，支持准确率指导功能开关
+            print("Using unified CIFAR-100 trainer")
+            
+            # 直接调用函数式训练器
+            from life_NN.trainers.cifar100 import train as cifar100_train
+            return cifar100_train(config)
     elif dataset_name in ['creditcardfraud', 'credit']:
         # 使用专门的信用卡欺诈检测训练器
         print("✅ 使用专门的信用卡欺诈检测训练器")

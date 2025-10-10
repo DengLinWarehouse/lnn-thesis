@@ -158,6 +158,91 @@ defaults:
     gradient_weight: 0.6            # 梯度权重
     analysis_interval: 500          # 分析间隔
     max_samples: 100                # 分析样本数
+  
+  # 分支进化默认参数 (v3.0新增)
+  branch_evolution:
+    enabled: false                  # 是否启用分支进化（实验性功能）
+    max_branches: 3                 # 最大分支数量
+    evolution_interval: 200         # 分支进化检查间隔（步数）
+    
+    # 生命机制参数
+    life:
+      birth_life_value: 3.0         # 分支出生时的初始生命值
+      death_threshold: 0.5          # 死亡阈值（生命值低于此值触发死亡）
+      life_decay: 0.05              # 生命值自然衰减率
+      life_min: 0.0                 # 生命值下界
+      life_max: 10.0                # 生命值上界
+    
+    # 动力学参数
+    dynamics:
+      importance_alpha: 0.2         # 重要性增益系数（dL/dt = α·I）
+      metabolism_gamma: 0.01        # 基础代谢消耗（dL/dt -= γ）
+      competition_lambda: 0.1       # 竞争惩罚系数（dL/dt -= λ·R）
+    
+    # 重要性评估参数
+    importance:
+      methods:                      # 使用的评估方法
+        - gradient                  # 梯度重要性
+        - fisher                    # Fisher信息
+        - activation                # 激活统计
+      weights: [0.4, 0.3, 0.3]      # 对应方法的权重（必须与methods长度一致）
+      ema_alpha: 0.9                # EMA平滑系数
+    
+    # 融合参数
+    fusion:
+      method: "addition"            # 融合方法：addition/concat/gate
+      warmup_steps: 100             # 新分支的预热步数（渐进增强融合权重）
+      adaptive_weight: true         # 是否使用自适应融合权重
+    
+    # 冗余度检测参数
+    redundancy:
+      threshold: 0.9                # 冗余度阈值（超过此值触发死亡）
+      check_interval: 50            # 冗余度检查间隔（步数）
+      method: "shadow_output"       # 检测方法：shadow_output/importance_vector
+    
+    # 生长触发条件
+    growth_triggers:
+      gradient_health_threshold: 0.3    # 梯度健康度阈值（低于此值触发生长）
+      information_bottleneck: true      # 是否检测信息瓶颈
+      capacity_saturation: 0.95         # 容量饱和阈值（神经元存活率）
+      loss_stagnation_steps: 10         # 损失停滞步数
+      urgency_threshold: 0.2            # 生长紧急度阈值
+    
+    # 死亡触发条件
+    death_triggers:
+      life_value_check: true            # 是否检查生命值耗尽
+      low_importance_check: true        # 是否检查重要性过低
+      low_importance_threshold: 0.1     # 重要性过低阈值
+      redundancy_check: true            # 是否检查冗余度
+    
+    # 冷却期机制
+    cooldown:
+      growth_cooldown: 200          # 生长冷却期（步数）
+      death_cooldown: 100           # 死亡冷却期（步数）
+    
+    # 主干接管参数
+    takeover:
+      enabled: true                 # 是否启用主干接管
+      health_threshold: 0.3         # 主干健康度阈值（低于此值考虑接管）
+      advantage_margin: 0.15        # 接管优势边际（分支得分需超出此值）
+    
+    # 分支结构建议
+    structure_hints:
+      conv_residual:                # 卷积残差块
+        hidden_dim_ratio: 0.5       # 隐藏层维度比例
+        depth: 2                    # 残差块深度
+        activation: "relu"          # 激活函数
+      
+      mlp_branch:                   # MLP分支
+        hidden_dim_ratio: 0.75      # 隐藏层维度比例
+        depth: 3                    # MLP深度
+        activation: "relu"          # 激活函数
+        dropout: 0.1                # Dropout比例
+      
+      attention_branch:             # 注意力分支
+        num_heads: 4                # 注意力头数
+        hidden_dim_ratio: 1.0       # 隐藏层维度比例
+        dropout: 0.1                # Dropout比例
 
 # 路径规范
 paths:

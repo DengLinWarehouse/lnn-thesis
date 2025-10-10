@@ -257,3 +257,64 @@ class LifeSequential(nn.Module):
             stats['global_alive_ratio'] = 0.0
             
         return stats
+
+    def insert_branch(self, position: int, branch_module: nn.Module, branch_manager=None):
+        """
+        在指定位置插入分支模块
+        参数:
+            position: 插入位置（层索引）
+            branch_module: 分支网络（需继承nn.Module，推荐BranchModule）
+            branch_manager: 可选，分支管理器（用于注册新分支）
+        """
+        self.layers.insert(position, branch_module)
+        if branch_manager is not None:
+            branch_manager.register_branch(branch_module)
+
+    def remove_branch(self, branch_name: str, branch_manager=None):
+        """
+        移除指定名称的分支模块
+        参数:
+            branch_name: 分支名称（BranchModule.branch_name）
+            branch_manager: 可选，分支管理器（用于注销分支）
+        """
+        for i, m in enumerate(self.layers):
+            if hasattr(m, 'branch_name') and m.branch_name == branch_name:
+                self.layers.pop(i)
+                if branch_manager is not None:
+                    branch_manager.unregister_branch(branch_name)
+                break
+
+    def forward_with_branches(self, x: torch.Tensor, branches: list = None, branch_positions: list = None) -> torch.Tensor:
+        """
+        支持分支加法融合的前向传播
+        参数:
+            x: 输入张量
+            branches: 分支模块列表（每个需实现forward）
+            branch_positions: 分支插入位置列表（与branches一一对应）
+        返回:
+            输出张量
+        """
+        if branches is None or branch_positions is None or len(branches) == 0:
+            return self.forward(x)
+        out = x
+        for idx, m in enumerate(self.layers):
+            out = m(out)
+            # 检查是否有分支需要在此位置融合
+            for b, pos in zip(branches, branch_positions):
+                if pos == idx and hasattr(b, 'is_alive') and b.is_alive():
+                    branch_out = b(x)  # 分支输入可自定义（此处为主输入）
+                    # 自动适配维度（如必要可扩展）
+                    if branch_out.shape == out.shape:
+                        out = out + branch_out
+                    else:
+                        # 简单适配：如通道数不同，尝试线性变换
+                        if out.dim() == 2 and branch_out.dim() == 2:
+                            adapt = nn.Linear(branch_out.shape[1], out.shape[1]).to(out.device)
+                            out = out + adapt(branch_out)
+                        elif out.dim() == 4 and branch_out.dim() == 4:
+                            adapt = nn.Conv2d(branch_out.shape[1], out.shape[1], 1).to(out.device)
+                            out = out + adapt(branch_out)
+                        else:
+                            # 维度不兼容时跳过融合
+                            pass
+        return out

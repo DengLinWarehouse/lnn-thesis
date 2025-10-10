@@ -1,0 +1,490 @@
+# CIFAR-100 分支进化训练验证配置
+# 生命神经网络 - 网络分支进化策略实验
+# 注释格式说明：参数名称 # 参数含义/名称 作用
+
+experiment: cifar100_branch_evolution         # 实验标识符 分支进化实验的唯一名称
+output_dir: life_NN/experiments/cifar100_branch_evolution  # 输出目录 存储分支进化实验结果的路径
+seed_list: [42]                     # 随机种子列表 多次实验确保结果可靠性
+
+# resume_from: life_NN/experiments/cifar100_branch_evolution/checkpoints/best_model.pth
+resume_policy: disabled                       # 恢复策略 disabled:从头训练, resume:完全恢复, finetune:微调
+
+dataset:
+  name: CIFAR100                              # 数据集名称 100类图像分类数据集
+  path: dataset/CIFAR-100                     # 数据集路径 数据文件存储位置
+  num_classes: 100                            # 类别数量 CIFAR-100的分类类别总数
+  input_size: [3, 32, 32]                     # 输入尺寸 RGB图像，32x32分辨率
+  normalization: imagenet                     # 归一化方案 使用ImageNet统计值
+
+  augmentation:
+    random_crop: {size: 32, padding: 4}       # 随机裁剪 标准数据增强
+    random_horizontal_flip: {p: 0.5}          # 随机水平翻转 50%概率
+    cutout: {n_holes: 1, length: 16}          # Cutout正则化 遮挡16x16区域
+    random_erasing: {p: 0.5, scale: [0.02, 0.33], ratio: [0.3, 3.3]}  # 随机擦除增强
+    color_jitter: {brightness: 0.4, contrast: 0.4, saturation: 0.4, hue: 0.1}  # 颜色增强
+
+model:
+  backbone: optimized_life_cnn                # 主干网络 优化的生命卷积网络
+  
+  optimized_life_cnn_config:
+    enable_feature_fusion: true               # 特征融合 启用多尺度特征融合
+    enable_residual: true                     # 残差连接 提升训练稳定性
+    dropout_rate: 0.15                        # Dropout比例 稍高以配合分支进化
+    
+    life_config:
+      life_init: 1.2                          # 初始生命值 稍高的初始值
+      death_threshold: 2.0                    # 死亡阈值 神经元死亡临界点
+      life_decay: 7.5e-4                      # 生命衰减率 适中的衰减速度
+      ema_alpha: 0.95                         # EMA平滑系数 高平滑度
+      kill_fraction_max: 0.01                 # 最大剪枝比例 保守的剪枝策略
+  
+  head:
+    type: LifeMLP                             # 分类头 生命全连接层
+    layers: [512, 256, 100]                   # 层配置 适合CIFAR-100的结构
+    lnn_last_layer_disabled: true             # 最后层不使用LNN 保持输出稳定
+    protect_output_layer: true                # 保护输出层 防止神经元变化
+    
+    life_config:
+      life_init: 2.8                          # 初始生命值 头部较高生命值
+      death_threshold: 2.2                    # 死亡阈值 较宽松的阈值
+      life_decay: 8.0e-4                      # 生命衰减率 适中衰减
+      ema_alpha: 0.92                         # EMA平滑系数 较高平滑度
+      kill_fraction_max: 0.06                 # 最大剪枝比例 头部允许更多剪枝
+      disable_last_layer_surgery: true        # 禁用最后一层手术 确保输出维度固定
+
+train:
+  run_mode: train_from_scratch                # 训练模式 从头开始训练
+  epochs: 30                                  # 训练轮数 极短！快速验证（约1小时）
+  batch_size: 128                             # 批次大小 适中批次便于分支进化观察
+  
+  optimizer:
+    lr: 3.0e-4                                # 学习率 较低学习率配合分支进化
+    weight_decay: 1.5e-4                      # 权重衰减 适度正则化
+  
+  checkpoint_interval_epochs: 10              # 检查点保存间隔 定期保存模型
+  log_interval_steps: 20                      # 日志记录间隔 详细记录训练过程
+
+lnn:
+  death_threshold: 2.0                        # 死亡阈值 神经元级别死亡阈值
+  life_decay: 7.5e-4                          # 生命衰减率 神经元级别衰减率
+  kill_fraction_max: 0.06                     # 最大剪枝比例 神经元级别剪枝上限
+  surgery_interval_steps: 999999              # 手术间隔步数 实际禁用神经元手术（专注测试分支进化）
+  protect_last_layer: true                    # 保护最后一层 防止输出层神经元变化
+  disable_head_surgery: true                  # 禁用Head手术 保持分类层结构固定
+  
+  regrow:
+    per_layer_fraction: 0.01                  # 每层再生比例 更保守的再生策略
+    max_fraction: 0.05                        # 最大再生比例 降低再生上限
+    min_fraction: 0.0                         # 最小再生比例 允许不再生
+    min_new: 0                                # 最小新增神经元数 允许不再生
+    max_new_total: 256                        # 最大新增总数 进一步限制再生
+    strategy: targeted                        # 再生策略 目标化再生
+    input_bias_gamma: 1.5                     # 输入偏置参数 新神经元初始化
+    init_scale: 1.0                           # 权重初始化缩放 标准初始化
+    birth_life: 3.5                           # 新生神经元初始生命值 较高起始值
+    skip_output_layer: true                   # 跳过输出层 确保输出维度固定
+    exclude_last_n_layers: 1                  # 排除最后N层 明确排除输出层
+  
+  neuron_report_interval: 800                 # 神经元报告间隔 定期输出神经元状态
+  
+  hierarchical_evolution:
+    enabled: false                            # 层级进化禁用 先专注测试分支进化
+    algorithm_version: "improved_v2.0"        # 层级进化算法版本 最新版本
+    safe_mode: true                           # 安全模式 确保训练稳定
+    max_network_depth: 18                     # 最大网络深度 限制网络深度
+  
+  layer_dynamics:
+    enabled: false                            # 层级动态变化 禁用以专注分支进化测试
+    strategy_type: "enhanced"                 # 层级调整策略 增强策略
+    safety_mode: "balanced"                   # 安全模式 平衡模式
+    layer_change_interval: 600                # 层级变化检查间隔 较高频率
+    
+    death_conditions:
+      neuron_ratio_threshold: 0.08            # 存活神经元比例阈值 层死亡触发条件
+      consecutive_periods: 4                  # 连续低生命值周期数 连续周期触发
+    
+    birth_triggers:
+      gradient_anomaly_threshold: 2.5e-3      # 梯度异常阈值 层生长触发条件
+      max_new_layers_per_epoch: 2             # 每epoch最大新增层数 限制层增长速度
+
+lnn_features:
+  hierarchical_evolution_strategy: false      # 层级进化策略 禁用以专注分支进化
+  multi_dimensional_importance: true          # 多维度重要性评估 启用多维度评估
+  enhanced_life_layers: true                  # 增强版生命层 启用增强生命层
+  enhanced_training_pipeline: true            # 增强训练管道 启用智能训练监控
+  enhanced_depth_adjustment: false            # 增强深度调整 禁用以专注分支进化
+  aggressive_evolution: false                 # 激进式进化 图像任务不需要救援模式
+  balanced_growth: false                      # 深度-宽度平衡 禁用以专注分支进化
+  accuracy_guidance: true                     # 准确率指导 启用准确率敏感性分析
+  enhanced_regeneration: true                 # 增强再生管理 启用高级再生控制
+
+# ============================================================================
+# 分支进化配置 (Branch Evolution Configuration)
+# ============================================================================
+branch_evolution:
+  enabled: true                               # 分支进化总开关 启用网络分支进化机制
+  max_branches: 8                             # 最大分支数量 增加到8以便快速观察多分支
+  evolution_check_interval: 10                # 进化检查间隔 极端加速：每10步检查一次！
+  
+  # 生命周期参数 (Lifecycle Parameters)
+  lifecycle:
+    birth_life_value: 3.5                     # 新分支初始生命值 较高的起始生命值
+    death_threshold: 0.5                      # 分支死亡阈值 低于此值触发死亡
+    min_life_value: 0.0                       # 最小生命值 生命值下限
+    max_life_value: 10.0                      # 最大生命值 生命值上限
+  
+  # 生命值动力学参数 (Life Dynamics Parameters)
+  dynamics:
+    life_decay: 0.01                          # 生命衰减率 每步衰减量
+    importance_alpha: 0.5                     # 重要性增益系数 重要性对生命值的影响
+    competition_lambda: 0.3                   # 竞争强度系数 分支间竞争的激烈程度
+    baseline_life_gain: 0.02                  # 基准生命增益 每步基础生命增益
+  
+  # 重要性评估参数 (Importance Assessment Parameters)
+  importance:
+    methods: [gradient, fisher, activation]   # 评估方法列表 使用的重要性评估方法
+    weights: [0.4, 0.3, 0.3]                  # 方法权重 各方法在综合评估中的权重
+    ema_alpha: 0.9                            # EMA平滑系数 重要性值的平滑参数
+  
+  # 融合参数 (Fusion Parameters)
+  fusion:
+    method: "addition"                        # 融合方法 addition:加法, concat:拼接, gate:门控
+    warmup_steps: 5                           # 预热步数 极短！几乎立即融合
+    adaptive_weight: true                     # 自适应权重 根据重要性自动调整融合权重
+  
+  # 冗余度检测参数 (Redundancy Detection Parameters)
+  redundancy:
+    threshold: 0.85                           # 冗余度阈值 超过此值认为分支冗余
+    check_interval: 10                        # 检查间隔 极短！与进化检查同步
+    method: "shadow_output"                   # 检测方法 shadow_output:影子输出, importance_vector:重要性向量
+    cache_size: 5                             # 缓存大小 减小以加快计算
+  
+  # 生长触发器 (Growth Triggers) - 极端宽松以快速验证！
+  growth_triggers:
+    - name: "gradient_vanishing"              # 梯度消失检测
+      enabled: true                           # 启用状态
+      threshold: 1.0e-2                       # 触发阈值 极端放宽！20倍宽松
+      min_consecutive_steps: 1                # 最小连续步数 立即触发
+      urgency: 0.8                            # 紧急程度 0-1之间，越高优先级越高
+    
+    - name: "information_bottleneck"          # 信息瓶颈检测
+      enabled: true                           # 启用状态
+      threshold: 0.8                          # 触发阈值 极端放宽！几乎总能触发
+      min_consecutive_steps: 1                # 最小连续步数 立即触发
+      urgency: 0.7                            # 紧急程度
+    
+    - name: "capacity_saturation"             # 容量饱和检测
+      enabled: true                           # 启用状态
+      threshold: 0.5                          # 触发阈值 极端降低！超低门槛
+      min_consecutive_steps: 1                # 最小连续步数 立即触发
+      urgency: 0.9                            # 紧急程度 提高优先级
+    
+    - name: "loss_stagnation"                 # 损失停滞检测
+      enabled: true                           # 启用状态
+      threshold: 10.0                         # 触发阈值 极端放宽！总是满足
+      lookback_steps: 50                      # 回看步数 大幅缩短
+      urgency: 0.8                            # 紧急程度 提高
+    
+    - name: "accuracy_plateau"                # 准确率平台检测
+      enabled: true                           # 启用状态
+      threshold: 10.0                         # 触发阈值 极端放宽！总是满足
+      lookback_steps: 50                      # 回看步数 大幅缩短
+      urgency: 0.8                            # 紧急程度 提高
+  
+  # 死亡触发器 (Death Triggers) - 极端宽松以快速验证！
+  death_triggers:
+    - name: "low_importance"                  # 低重要性检测
+      enabled: true                           # 启用状态
+      threshold: 0.3                          # 触发阈值 提高以更容易触发死亡
+      min_consecutive_checks: 1               # 最小连续检查次数 立即触发
+    
+    - name: "high_redundancy"                 # 高冗余度检测
+      enabled: true                           # 启用状态
+      threshold: 0.7                          # 触发阈值 降低以更容易触发
+      min_consecutive_checks: 1               # 最小连续检查次数 立即触发
+    
+    - name: "negative_contribution"           # 负贡献检测
+      enabled: true                           # 启用状态
+      threshold: 0.0                          # 触发阈值 任何非正贡献都触发
+      min_consecutive_checks: 1               # 最小连续检查次数 立即触发
+    
+    - name: "resource_pressure"               # 资源压力检测
+      enabled: true                           # 启用状态
+      threshold: 0.7                          # 触发阈值 大幅降低门槛
+      priority: "remove_weakest"              # 优先级策略 remove_weakest:移除最弱分支
+  
+  # 冷却期控制 (Cooldown Control) - 极端缩短以快速验证！
+  cooldown:
+    growth_cooldown: 10                       # 生长冷却期 极短！允许快速连续生长
+    death_cooldown: 10                        # 死亡冷却期 极短！允许快速淘汰
+    mainnet_takeover_cooldown: 20             # 主网接管冷却期 极短！快速接管
+  
+  # 主网接管配置 (Mainnet Takeover Configuration)
+  mainnet_takeover:
+    enabled: true                             # 主网接管启用 允许分支替代主网
+    health_threshold: 0.2                     # 主网健康阈值 低于此值触发接管评估
+    min_branch_importance: 0.6                # 最小分支重要性 分支重要性需超过此值才能接管
+    evaluation_window: 100                    # 评估窗口 接管决策的观察窗口步数
+    takeover_strategy: "best_performer"       # 接管策略 best_performer:最佳表现者, most_stable:最稳定者
+  
+  # 建议分支结构 (Suggested Branch Structures)
+  suggested_structures:
+    - name: "conv_residual"                   # 卷积残差分支
+      type: "conv"                            # 分支类型
+      enabled: true                           # 启用状态
+      architecture:
+        num_blocks: 2                         # 残差块数量
+        channels: [64, 128]                   # 通道数列表
+        kernel_size: 3                        # 卷积核大小
+        use_batchnorm: true                   # 使用批归一化
+        activation: "relu"                    # 激活函数
+      connection_preference: "middle_layers"  # 连接偏好 middle_layers:中间层, early_layers:前层, late_layers:后层
+      probability: 0.4                        # 选择概率 在所有候选结构中的选择概率
+    
+    - name: "mlp_branch"                      # 多层感知机分支
+      type: "mlp"                             # 分支类型
+      enabled: true                           # 启用状态
+      architecture:
+        hidden_dims: [256, 128]               # 隐藏层维度列表
+        dropout: 0.2                          # Dropout比例
+        use_batchnorm: true                   # 使用批归一化
+        activation: "relu"                    # 激活函数
+      connection_preference: "late_layers"    # 连接偏好
+      probability: 0.3                        # 选择概率
+    
+    - name: "attention_branch"                # 注意力分支
+      type: "attention"                       # 分支类型
+      enabled: true                           # 启用状态
+      architecture:
+        num_heads: 4                          # 注意力头数
+        hidden_dim: 128                       # 隐藏层维度
+        dropout: 0.15                         # Dropout比例
+      connection_preference: "middle_layers"  # 连接偏好
+      probability: 0.2                        # 选择概率
+    
+    - name: "mixed_branch"                    # 混合架构分支
+      type: "mixed"                           # 分支类型
+      enabled: true                           # 启用状态
+      architecture:
+        stages: ["conv", "mlp"]               # 阶段列表
+        conv_channels: 64                     # 卷积通道数
+        mlp_hidden: 128                       # MLP隐藏维度
+        use_residual: true                    # 使用残差连接
+      connection_preference: "adaptive"       # 连接偏好 adaptive:自适应选择
+      probability: 0.1                        # 选择概率
+
+# ============================================================================
+# 特性覆盖配置 (Feature Overrides Configuration)
+# ============================================================================
+feature_overrides:
+  # 层级进化策略优化 (针对分支进化实验)
+  hierarchical_evolution_strategy:
+    insertion_finder:
+      min_insertion_score: 0.40               # 最小插入分数 配合分支进化降低插入门槛
+      max_network_depth: 18                   # 最大网络深度 与lnn保持一致
+      enable_summary_logging: true            # 启用简洁日志
+      enable_detailed_logging: false          # 禁用详细日志
+      
+      scoring_weights:
+        position_bonus: 0.3                   # 位置奖励权重
+        compatibility_score: 0.35             # 兼容性评分权重
+        health_score: 0.25                    # 健康状况权重
+        structure_penalty: 0.1                # 结构惩罚权重
+        
+      structure_validation:
+        max_consecutive_life_linear: 3        # 最大连续LifeLinear层数
+        min_activation_ratio: 0.5             # 最小激活函数比例
+        
+    adjustment_executor:
+      execution_mode: "safe_progressive"      # 安全渐进执行模式
+      
+      statistics_tracking:
+        report_interval: 100                  # 状态报告间隔
+        
+      depth_control:
+        max_depth: 18                         # 最大深度限制
+        
+      fallback_strategies:
+        fallback_trigger_threshold: 5         # 备用策略触发阈值
+        
+    logging_system:
+      optimization_level: "extreme"           # 极简日志优化
+      
+      frequency_control:
+        status_report_interval: 100           # 状态报告间隔
+        success_log_threshold: 8              # 成功日志阈值
+        
+    safety_monitoring:
+      enable_safety_checks: true              # 启用安全检查
+      
+      network_health:
+        min_alive_ratio: 0.12                 # 最小存活比例 配合分支进化降低要求
+        max_growth_rate: 0.3                  # 最大增长率 允许更快增长
+        stability_check_window: 12            # 稳定性检查窗口
+        
+  # 多维度重要性评估优化 (配合分支进化)
+  multi_dimensional_importance:
+    importance_weights:
+      gradient_weight: 0.35                   # 梯度权重
+      fisher_weight: 0.25                     # Fisher信息权重
+      activation_weight: 0.15                 # 激活值权重
+      sensitivity_weight: 0.25                # 敏感性权重
+    update_intervals:
+      fisher_update_interval: 40              # Fisher更新间隔 稍降低频率
+      sensitivity_update_interval: 100        # 敏感性更新间隔
+    adaptive_weights:
+      enabled: true                           # 启用自适应权重
+      training_phase_threshold: 1000          # 训练阶段切换点 分支进化需要更长观察期
+    
+  # 增强版生命层配置 (配合分支进化)
+  enhanced_life_layers:
+    enhanced_life_conv2d:
+      spatial_aware_importance:
+        enabled: true                         # 启用空间感知
+        spatial_aggregation: "mean"           # 空间聚合方法
+        channel_group_analysis: true          # 通道组分析
+        spatial_variance_weight: 0.1          # 空间方差权重
+      adaptive_sampling:
+        enabled: true                         # 启用自适应采样
+        large_layer_threshold: 256            # 大层阈值
+        sampling_ratio: 0.15                  # 采样比例
+        
+  # 增强训练管道配置 (配合分支进化)
+  enhanced_training_pipeline:
+    enhanced_trainer:
+      auto_model_construction: true           # 自动模型构建
+      intelligent_layer_replacement: true     # 智能层替换
+      enhanced_monitoring: true               # 增强监控
+    training_monitor:
+      monitoring_metrics:
+        survival_rate: true                   # 存活率监控
+        importance_distribution: true         # 重要性分布监控
+        layer_health: true                    # 层级健康监控
+        branch_statistics: true               # 分支统计监控 (新增)
+      monitoring_intervals:
+        metrics_update_interval: 15           # 指标更新间隔
+        statistics_log_interval: 50           # 统计日志间隔
+        branch_status_interval: 100           # 分支状态日志间隔 (新增)
+        
+  # 增强深度调整 (配合分支进化)
+  enhanced_depth_adjustment:
+    task_complexity:
+      data_analysis_ratio: 0.05               # 数据分析采样比例
+      complexity_factors:
+        data_complexity: 0.4                  # 数据复杂度权重
+        label_complexity: 0.3                 # 标签复杂度权重
+        learning_complexity: 0.3              # 学习复杂度权重
+    health_evaluation:
+      weights:
+        activity_score: 0.3                   # 活跃度权重
+        gradient_health: 0.25                 # 梯度健康权重
+        branch_health: 0.15                   # 分支健康权重 (新增)
+    progressive_adjustment:
+      initial_phase: "conservative"           # 初始阶段策略
+      stability_periods: 6                    # 稳定观察周期 缩短以配合分支进化
+    coordinator:
+      check_interval: 10                      # 检查间隔
+      adaptation_sensitivity: 0.7             # 适应敏感度 提高敏感度
+
+  # 激进式进化配置 (禁用，使用分支进化替代)
+  aggressive_evolution:
+    activation_conditions:
+      accuracy_threshold: 0.20                # 准确率触发阈值
+      stagnation_epochs: 10                   # 停滞检测周期
+    evolution_strategies:
+      conservative:
+        depth_bias: 0.8                       # 保守深度偏好
+      balanced:
+        depth_bias: 0.7                       # 平衡深度偏好
+      aggressive:
+        depth_bias: 0.6                       # 激进深度偏好
+
+  # 深度-宽度平衡配置 (配合分支进化)
+  balanced_growth:
+    max_total_neurons: 180000                 # 最大神经元总数 稍降低为分支留空间
+    depth_growth_preference: 0.65             # 深度增长偏好 降低深度偏好
+    growth_control:
+      cooldown_epochs: 4                      # 增长冷却期
+      branch_growth_compensation: 0.8         # 分支增长补偿系数 (新增)
+    performance_monitoring:
+      feature_diversity_weight: 0.45          # 特征多样性权重 提高多样性重视度
+      branch_contribution_weight: 0.25        # 分支贡献权重 (新增)
+
+  # 准确率指导配置 (配合分支进化)
+  accuracy_guidance:
+    sensitivity_analysis:
+      enabled: true                           # 启用敏感性分析
+      analysis_interval: 200                  # 分析间隔
+      branch_aware: true                      # 分支感知 (新增)
+    guided_evolution:
+      enabled: true                           # 启用指导式进化
+      accuracy_threshold: 0.02                # 准确率提升阈值
+      branch_preference: 0.3                  # 分支偏好系数 (新增)
+
+# ============================================================================
+# 评估指标 (Evaluation Metrics)
+# ============================================================================
+metrics:
+  - top1                                      # Top-1准确率
+  - top5                                      # Top-5准确率
+  - branch_count                              # 活跃分支数量 (新增)
+  - branch_diversity                          # 分支多样性 (新增)
+  - total_parameters                          # 总参数量 (新增)
+  - effective_depth                           # 有效网络深度 (新增)
+
+# ============================================================================
+# 实验记录配置 (Experiment Logging Configuration)
+# ============================================================================
+logging:
+  level: INFO                                 # 日志级别 INFO:标准信息, DEBUG:调试信息
+  save_tensorboard: true                      # 保存TensorBoard日志
+  save_wandb: false                           # 是否使用Weights & Biases
+  
+  branch_evolution_logging:
+    log_birth_events: true                    # 记录分支生长事件
+    log_death_events: true                    # 记录分支死亡事件
+    log_takeover_events: true                 # 记录主网接管事件
+    log_fusion_statistics: true               # 记录融合统计信息
+    log_importance_evolution: true            # 记录重要性演化
+    log_redundancy_analysis: true             # 记录冗余度分析
+    
+    visualization:
+      plot_branch_lifecycle: true             # 绘制分支生命周期图
+      plot_network_topology: true             # 绘制网络拓扑图
+      plot_importance_heatmap: true           # 绘制重要性热图
+      save_interval: 500                      # 可视化保存间隔步数
+
+# ============================================================================
+# 实验说明 (Experiment Description)
+# ============================================================================
+description: |
+  CIFAR-100 分支进化训练验证实验
+  
+  实验目标：
+  1. 验证网络分支进化机制在图像分类任务上的有效性
+  2. 观察分支生长、竞争、死亡的完整生命周期
+  3. 评估分支进化对模型性能和参数效率的影响
+  4. 对比不同融合方法（addition/concat/gate）的效果
+  5. 分析分支进化与神经元/层级进化的协同效应
+  
+  预期结果：
+  - Top-1准确率提升 2-5%
+  - 参数量增加控制在 10-20% 以内
+  - 网络拓扑结构自适应优化
+  - 分支平均寿命 500-2000 步
+  - 主网接管事件 0-2 次
+  
+  关键观察点：
+  - 分支在哪些层位置生长（卷积层 vs 全连接层）
+  - 分支的主要触发原因（梯度消失 vs 信息瓶颈 vs 容量饱和）
+  - 分支的死亡原因（低重要性 vs 高冗余度 vs 负贡献）
+  - 不同分支结构的效果对比（conv_residual vs mlp vs attention）
+  - 分支融合权重的演化趋势
+  
+  实验配置特点：
+  - 启用完整的三级进化：神经元级 + 层级 + 分支级
+  - 最多3个并行分支，每200步检查一次进化状态
+  - 支持主网接管机制，允许网络完全重构
+  - 详细的事件日志和可视化，便于分析分支进化过程
+  - 多个随机种子，确保结果可靠性
+

@@ -90,26 +90,34 @@ def surgery_step(
             print(f"\n🧬 神经元生命循环完成：死亡 {death_count} 个神经元，再生 {birth_count} 个新神经元")
             print(f"    📈 净变化：{birth_count - death_count:+d} 个神经元")
             
-            # 显示网络总体状态
-            total_neurons = 0
-            alive_neurons = 0
-            for layer in net.layers:
-                if hasattr(layer, 'out_features'):
-                    total_neurons += layer.out_features
-                    if hasattr(layer, 'alive_mask'):
-                        alive_neurons += layer.alive_mask.sum().item()
-                    else:
-                        alive_neurons += layer.out_features
-                elif hasattr(layer, 'out_channels'):
-                    total_neurons += layer.out_channels
-                    if hasattr(layer, 'alive_mask'):
-                        alive_neurons += layer.alive_mask.sum().item()
-                    else:
-                        alive_neurons += layer.out_channels
-            
-            if total_neurons > 0:
-                alive_ratio = alive_neurons / total_neurons
-                print(f"    🌟 网络活力：{alive_neurons}/{total_neurons} ({alive_ratio:.1%})")
+            # 使用真实活力计算（考虑生命值质量）
+            from life_NN.utils.true_vitality_calculator import compute_true_vitality, format_vitality_report
+            try:
+                metrics = compute_true_vitality(net)
+                report = format_vitality_report(metrics, death_count, birth_count)
+                print(report)
+            except Exception as e:
+                # 如果真实活力计算失败，回退到传统计算
+                print(f"    [WARNING] 真实活力计算失败: {e}")
+                total_neurons = 0
+                alive_neurons = 0
+                for layer in net.layers:
+                    if hasattr(layer, 'out_features'):
+                        total_neurons += layer.out_features
+                        if hasattr(layer, 'alive_mask'):
+                            alive_neurons += layer.alive_mask.sum().item()
+                        else:
+                            alive_neurons += layer.out_features
+                    elif hasattr(layer, 'out_channels'):
+                        total_neurons += layer.out_channels
+                        if hasattr(layer, 'alive_mask'):
+                            alive_neurons += layer.alive_mask.sum().item()
+                        else:
+                            alive_neurons += layer.out_channels
+                
+                if total_neurons > 0:
+                    alive_ratio = alive_neurons / total_neurons
+                    print(f"    [传统计算] 神经元存活率：{alive_neurons}/{total_neurons} ({alive_ratio:.1%})")
         else:
             print("🔄 网络生命平衡：无需调整")
         
