@@ -68,9 +68,13 @@ def main():
     # 3. Setup Monitoring & Scheduling
     topology_metrics = TopologyMetricsCalculator(wrapper.life_layers)
     gradient_monitor = GradientFlowMonitor(model)
-    # Phase 3: Add RCC Analyzer
+    # Phase 3: Add RCC Analyzer & Mitosis Tracker
     rcc_analyzer = LayerCouplingAnalyzer(model)
     rcc_analyzer.register_hooks(target_types=(LifeResNetBlock, LifeConv2d, LifeLinear))
+    
+    mitosis_tracker = MitosisTracker()
+    mitosis_tracker.register_hooks(model)
+    wrapper.set_mitosis_tracker(mitosis_tracker) # Link tracker to wrapper to capture growth events
 
     # Data Loaders
     train_loader, test_loader = get_cifar_loaders()
@@ -78,6 +82,8 @@ def main():
     # Training Loop
     epochs = 30
     global_step = 0
+    steps_since_last_surgery = 0
+    HEALING_STEPS = 200 # 愈合期步数，期间禁止手术
     
     scheduler = AdaptiveEvolutionScheduler(
         total_epochs=epochs, 
@@ -129,6 +135,7 @@ def main():
         for batch_idx, (inputs, targets) in enumerate(train_loader):
             inputs, targets = inputs.to(device), targets.to(device)
             global_step += 1
+            steps_since_last_surgery += 1
             
             # Forward
             wrapper.zero_grad()
@@ -155,10 +162,17 @@ def main():
             correct += predicted.eq(targets).sum().item()
             
             # --- Surgery Logic ---
-            should_surgery = True # Simplify: Try surgery every epoch based on scheduler
+            # 只有当：
+            # 1. 处于当前 Epoch 的最后 (Batch 结束)
+            # 2. 已经度过了愈合期 (Healing Phase)
+            # 3. 调度器允许
+            # 才执行手术
             
-            if should_surgery and batch_idx == len(train_loader) - 1: # Perform surgery at end of epoch
-                print(f"\n[Epoch {epoch}] 执行手术 ({scheduler.current_phase})")
+            is_epoch_end = (batch_idx == len(train_loader) - 1)
+            is_healed = (steps_since_last_surgery >= HEALING_STEPS)
+            
+            if is_epoch_end and is_healed: 
+                print(f"\n[Epoch {epoch}] 执行手术检查... (Step {global_step})")
                 
                 # 1. Compute Fisher Scores
                 # fisher_scores = compute_fisher_score_for_model(model, inputs, targets, nn.CrossEntropyLoss())
@@ -171,8 +185,21 @@ def main():
                 grow_rate = config['grow_rate']
                 
                 # 3. Execute Surgery
-                prune_stats = wrapper.prune_global(prune_rate)
-                grow_stats = wrapper.grow_global(grow_rate)
+                # 只有当确实需要变动时才重置愈合计数器
+                if prune_rate > 0 or grow_rate > 0:
+                    print(f"  > 计划剪枝率: {prune_rate:.3f}, 生长率: {grow_rate:.3f}")
+                    prune_stats = wrapper.prune_global(prune_rate)
+                    grow_stats = wrapper.grow_global(grow_rate)
+                    
+                    total_changed = prune_stats.get('total_pruned', 0) + grow_stats.get('total_grown', 0)
+                    
+                    if total_changed > 0:
+                        steps_since_last_surgery = 0 # 重置愈合期
+                        print(f"  > 手术完成。进入 {HEALING_STEPS} 步愈合期。")
+                    else:
+                        print(f"  > 虽有计划，但无实质变动 (Hard Cap 或 保护机制)。")
+                else:
+                    print(f"  > 调度器建议静默 (Rate=0)。")
                 
                 # 4. Log
                 print(f"  剪枝: {prune_stats.get('total_pruned', 0)} | 生长: {grow_stats.get('total_grown', 0)}")
@@ -180,10 +207,30 @@ def main():
                 # 5. RCC Report (Analysis of coupling)
                 if epoch % 5 == 0:
                    rcc_analyzer.print_report()
+            elif is_epoch_end and not is_healed:
+                print(f"\n[Epoch {epoch}] 跳过手术: 处于愈合期 ({steps_since_last_surgery}/{HEALING_STEPS} steps)")
 
         # Validation
         val_loss, val_acc = validate(model, test_loader, device)
         total_params = sum(p.numel() for p in model.parameters())
+        
+        # --- Mitosis Tracking Update (EDHI) ---
+        # 仅在 Validation 阶段的一小部分数据上计算 CKA 以节省时间
+        # 但我们需要激活值，validate 函数中没有 hook 激活值缓存。
+        # 策略：在 validate 前开启缓存，跑一个 batch，然后关闭。
+        
+        if len(mitosis_tracker.pairs) > 0:
+            mitosis_tracker.enable_caching()
+            # Run one forward pass to fill cache
+            inputs, _ = next(iter(test_loader))
+            inputs = inputs.to(device)
+            with torch.no_grad():
+                model(inputs)
+            
+            # Update Tracker with EDHI
+            mitosis_tracker.update(model, wrapper.life_layers, layer_evaluators=wrapper.evaluators)
+            mitosis_tracker.disable_caching()
+            mitosis_tracker.print_report()
         
         print(f"Epoch {epoch}/{epochs-1} Train: Loss={train_loss/len(train_loader):.4f}, Acc={100.*correct/total:.2f}% Val: Loss={val_loss:.4f}, Acc={val_acc:.2f}% Params: {total_params:,}")
         

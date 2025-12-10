@@ -5,6 +5,8 @@
 **状态：** Approved for Coding
 **核心模块：** `LifeLinear`, `LifeAdapter`, `EvolutionaryOptimizer`
 
+> **声明：** 本项目目前主要聚焦于单机单卡（Single GPU）环境下的动态物理稀疏化功能验证。**暂时不考虑支持分布式训练（DDP/Multi-GPU）**。所有规范仅适用于单设备执行环境。
+
 ---
 
 ## 1. 核心原子类：`LifeLinear`
@@ -95,4 +97,3 @@ class LifeLinear(nn.Module):
     *   执行 `gc.collect()` 和 `torch.cuda.empty_cache()`。
     *   执行 `model.cuda()`。
 2.  **Rationale:** 虽然慢，但保证了显存曲线的真实下降，通过消除碎片化来验证理论。
-

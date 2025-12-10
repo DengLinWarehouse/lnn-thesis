@@ -286,18 +286,70 @@ class MitosisTracker:
         dhi = self.alpha * cos_term + self.beta * cka_term + self.gamma * grad_div
         
         return float(dhi)
-    
+
+    def compute_edhi(
+        self,
+        layer: nn.Module,
+        idx1: int,
+        idx2: int,
+        fisher_score: Optional[torch.Tensor] = None,
+        warmup_steps: int = 500
+    ) -> Tuple[float, float, float]:
+        """
+        计算 EDHI (Effective Differentiation Health Index)
+        
+        EDHI = DHI * UtilityGate
+        
+        Returns:
+            (dhi, utility_gate, edhi)
+        """
+        # 1. 计算基础 DHI
+        dhi = self.compute_dhi(layer, idx1, idx2)
+        
+        # 2. 计算 Utility Gate
+        # 如果提供了 Fisher Score (需要与 DHI 计算同一时刻的)
+        utility_gate = 1.0
+        
+        if fisher_score is not None and fisher_score.numel() > max(idx1, idx2):
+            # 获取层平均 Fisher 作为 Baseline
+            baseline = fisher_score.mean().item() + 1e-8
+            
+            # 获取子神经元 (idx2) 的 Fisher Score
+            # 注意: idx2 通常是 Child (Extension)，但我们也可以看 Pair 的平均
+            child_score = fisher_score[idx2].item()
+            
+            # 获取当前 Pair 的年龄
+            pair_id = None
+            # 反向查找 pair_id (性能稍差，但设计上更干净的是传入 age)
+            # 这里简化，假设外部逻辑处理了 Warmup
+            
+            # Sigmoid Gate:
+            # x = (child_score - 0.5 * baseline) / (0.5 * baseline)
+            # 当 child_score = 0.5 * baseline 时，x = 0, sigmoid = 0.5
+            # 当 child_score = baseline 时，x = 1, sigmoid = 0.73
+            # 当 child_score = 0 时，x = -1, sigmoid = 0.26
+            
+            relative_score = (child_score - 0.5 * baseline) / (0.5 * baseline)
+            utility_gate = 1 / (1 + np.exp(-2.0 * relative_score))
+            
+        # 3. 最终 EDHI
+        edhi = dhi * utility_gate
+        
+        return dhi, utility_gate, edhi
+
     def update(
         self,
         model: nn.Module,
-        life_layers: List[nn.Module]
+        life_layers: List[nn.Module],
+        layer_evaluators: Optional[Dict[nn.Module, object]] = None
     ):
         """
-        更新所有分裂对的 DHI
+        更新所有分裂对的 DHI 和 EDHI
         
         Args:
             model: 模型
             life_layers: Life 层列表
+            layer_evaluators: 层对应的 FisherImportanceEvaluator 字典
         """
         self.current_step += 1
         
@@ -322,38 +374,48 @@ class MitosisTracker:
             
             layer = life_layers[layer_idx]
             
-            # [Fix] Check if indices are still valid (layer might have been pruned)
+            # Check indices validity
             current_size = layer.out_features if hasattr(layer, 'out_features') else layer.out_channels
             if idx1 >= current_size or idx2 >= current_size:
-                # Neuron pruned, stop tracking
                 pairs_to_remove.append(pair_id)
                 self.pair_status[pair_id] = 'pruned'
                 continue
             
-            # 计算 DHI
-            dhi = self.compute_dhi(layer, idx1, idx2)
-            self.dhi_history[pair_id].append(dhi)
+            # 获取 Fisher Score
+            fisher_score = None
+            if layer_evaluators and layer in layer_evaluators:
+                fisher_score = layer_evaluators[layer].get_score()
             
-            # 判定状态（仅在追踪一定时长后）
-            if age >= 50:  # 至少观察 50 步
-                avg_dhi = np.mean(self.dhi_history[pair_id][-20:])  # 最近 20 步平均
+            # 计算 EDHI
+            # Warmup 保护: 前 100 步 Utility 强制为 1.0
+            is_warmup = age < 100
+            
+            dhi, utility, edhi = self.compute_edhi(
+                layer, idx1, idx2, 
+                fisher_score=fisher_score if not is_warmup else None
+            )
+            
+            self.dhi_history[pair_id].append(edhi)
+            
+            # 判定状态
+            if age >= 50:
+                # 使用最近 20 步的 EDHI 平均值
+                avg_edhi = np.mean(self.dhi_history[pair_id][-20:])
                 
-                if avg_dhi >= self.dhi_threshold_success:
+                if avg_edhi >= self.dhi_threshold_success:
                     self.pair_status[pair_id] = 'success'
-                    print(f"[MitosisTracker] Pair {pair_id} differentiation SUCCESS (DHI={avg_dhi:.3f})")
+                    print(f"[MitosisTracker] Pair {pair_id} SUCCESS (EDHI={avg_edhi:.3f}, DHI={dhi:.3f}, Util={utility:.3f})")
                 
-                elif avg_dhi < self.dhi_threshold_fail:
+                elif avg_edhi < self.dhi_threshold_fail and not is_warmup:
+                    # 只有过了 Warmup 且分数依然低，才判死刑
                     self.pair_status[pair_id] = 'failed'
-                    # 加入黑名单
                     self.low_dhi_neurons.add((layer_idx, idx1))
                     self.low_dhi_neurons.add((layer_idx, idx2))
-                    print(f"[MitosisTracker] Pair {pair_id} differentiation FAILED (DHI={avg_dhi:.3f}), added to blacklist")
+                    print(f"[MitosisTracker] Pair {pair_id} FAILED (EDHI={avg_edhi:.3f}, DHI={dhi:.3f}, Util={utility:.3f})")
         
-        # 移除超时的对
         for pair_id in pairs_to_remove:
             del self.pairs[pair_id]
         
-        # 清除本轮缓存，避免显存累积
         self.activation_cache.clear()
     
     def get_low_dhi_neurons(self) -> set:
