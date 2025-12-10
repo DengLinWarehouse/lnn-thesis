@@ -15,10 +15,10 @@ class LifeResNet(nn.Module):
     Architecture: ResNet-18 / ResNet-34 Variant
     Components: LifeResNetBlock (Mandatory Adapter Mode)
     """
-    def __init__(self, num_classes: int = 10, in_channels: int = 3, depth: int = 18):
+    def __init__(self, num_classes: int = 10, in_channels: int = 3, depth: int = 18, base_channels: int = 64):
         super().__init__()
         
-        self.in_planes = 64
+        self.in_planes = base_channels
         
         if depth == 18:
             layers = [2, 2, 2, 2]
@@ -28,19 +28,19 @@ class LifeResNet(nn.Module):
             raise ValueError("Only ResNet18/34 are supported in this demo.")
             
         # Initial Conv
-        self.conv1 = LifeConv2d(in_channels, 64, kernel_size=3, stride=1, padding=1, bias=False)
-        self.bn1 = LifeBatchNorm2d(64)
+        self.conv1 = LifeConv2d(in_channels, base_channels, kernel_size=3, stride=1, padding=1, bias=False)
+        self.bn1 = LifeBatchNorm2d(base_channels)
         self.relu = nn.ReLU(inplace=True)
         
         # Stages
-        self.layer1 = self._make_layer(64, layers[0], stride=1)
-        self.layer2 = self._make_layer(128, layers[1], stride=2)
-        self.layer3 = self._make_layer(256, layers[2], stride=2)
-        self.layer4 = self._make_layer(512, layers[3], stride=2)
+        self.layer1 = self._make_layer(base_channels, layers[0], stride=1)
+        self.layer2 = self._make_layer(base_channels * 2, layers[1], stride=2)
+        self.layer3 = self._make_layer(base_channels * 4, layers[2], stride=2)
+        self.layer4 = self._make_layer(base_channels * 8, layers[3], stride=2)
         
         # Classifier
         self.avgpool = nn.AdaptiveAvgPool2d((1, 1))
-        self.fc = LifeLinear(512, num_classes)
+        self.fc = LifeLinear(base_channels * 8, num_classes)
         
     def _make_layer(self, planes: int, blocks: int, stride: int = 1):
         layers = []

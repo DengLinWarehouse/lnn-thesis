@@ -123,8 +123,19 @@ class OptimizerPatcher:
                     new_state[key] = value.clone()
                     continue
                 
-                # 创建零状态 (Zero Momentum)
-                padding = torch.zeros(pad_shape, device=value.device, dtype=value.dtype)
+                # 修复方差陷阱：使用层平均方差初始化 exp_avg_sq
+                if 'exp_avg_sq' in key:
+                    # Calculate mean along the growing dimension to get "average variance"
+                    # value shape: [N_old, ...]
+                    current_mean = value.mean(dim=dim, keepdim=True) # [1, ...]
+                    
+                    # Repeat to match n_new size
+                    repeat_shape = [1] * len(pad_shape)
+                    repeat_shape[dim] = n_new
+                    padding = current_mean.repeat(repeat_shape)
+                else:
+                    # exp_avg (动量) 依然保持为 0，因为新神经元还没有梯度方向
+                    padding = torch.zeros(pad_shape, device=value.device, dtype=value.dtype)
                 
                 # 拼接
                 new_state[key] = torch.cat([value, padding], dim=dim)

@@ -138,3 +138,37 @@ class FisherImportanceEvaluator:
         
         # 5. Cleanup
         self._activation = None
+
+def compute_fisher_score_for_model(model: nn.Module, inputs: torch.Tensor, targets: torch.Tensor, criterion: nn.Module) -> Dict[nn.Module, torch.Tensor]:
+    """
+    为整个模型计算一次 Fisher Score (Single Pass).
+    用于手术前的快照评估。
+    """
+    model.eval()
+    model.zero_grad()
+    
+    # Temporarily attach hooks if not already managed by Wrapper
+    # In our design, wrapper manages hooks. So we assume hooks are attached if needed.
+    # But usually this function is called specifically when we want a fresh snapshot.
+    
+    # We will rely on existing evaluators attached to the model layers.
+    # But wait, this function is standalone. It needs access to evaluators.
+    # Or, it calculates gradients and lets the hooks doing their job.
+    
+    # Forward
+    outputs = model(inputs)
+    loss = criterion(outputs, targets)
+    
+    # Backward
+    loss.backward()
+    
+    # The hooks in FisherImportanceEvaluator will capture the gradients and update scores.
+    # So we don't need to return anything actually, because the state is inside evaluators.
+    # BUT, if we want to return a snapshot:
+    
+    scores = {}
+    for module in model.modules():
+        if hasattr(module, 'evaluator') and isinstance(module.evaluator, FisherImportanceEvaluator):
+            scores[module] = module.evaluator.get_score()
+            
+    return scores

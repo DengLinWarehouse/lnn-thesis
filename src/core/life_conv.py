@@ -143,7 +143,14 @@ class LifeConv2d(nn.Module):
         torch.cuda.empty_cache()
 
     @torch.no_grad()
-    def grow_out_channels(self, optimizer: Optimizer, n_new: int, strategy='noise') -> int:
+    def grow_out_channels(
+        self, 
+        optimizer: Optimizer, 
+        n_new: int, 
+        strategy='noise',
+        parent_indices: Optional[torch.Tensor] = None,
+        noise_scale: float = 0.01
+    ) -> int:
         """增加输出通道 (增加 Filter)"""
         if n_new <= 0: return self.out_channels
         
@@ -151,17 +158,62 @@ class LifeConv2d(nn.Module):
         old_weight = self.weight
         old_bias = self.bias
         
-        # Zero/Small Init
-        # Shape: [n_new, In, K, K]
-        ext_shape = (n_new, self.in_channels, *self.kernel_size)
-        extension_weight = torch.randn(ext_shape, device=device) * 1e-6
+        # 1. Prepare Extension
+        if parent_indices is not None and len(parent_indices) == n_new:
+            # === Mitosis Strategy: Symmetric Orthogonal Noise ===
+            # Ensure indices are on the correct device (CPU/GPU)
+            parent_indices = parent_indices.to(device)
+            
+            # Parent weights: [n_new, In, K, K]
+            parent_weights = old_weight.data.index_select(0, parent_indices)
+            
+            noise = torch.randn_like(parent_weights)
+            
+            # Flatten for orthogonality: [N, D] where D = In*K*K
+            w_flat = parent_weights.flatten(1)
+            n_flat = noise.flatten(1)
+            
+            dot_nw = (n_flat * w_flat).sum(dim=1, keepdim=True)
+            dot_ww = (w_flat * w_flat).sum(dim=1, keepdim=True) + 1e-8
+            
+            proj = (dot_nw / dot_ww) * w_flat
+            noise_ortho = (n_flat - proj).view_as(parent_weights)
+            
+            # Scale
+            w_norm = w_flat.norm(dim=1, keepdim=True).view(-1, 1, 1, 1) # Reshape for broadcasting
+            n_norm = noise_ortho.flatten(1).norm(dim=1, keepdim=True).view(-1, 1, 1, 1) + 1e-8
+            
+            final_noise = noise_ortho * (noise_scale * w_norm / n_norm)
+            
+            extension_weight = parent_weights + final_noise
+            parent_new_weights = parent_weights - final_noise
+            
+            if old_bias is not None:
+                extension_bias = old_bias.data.index_select(0, parent_indices)
+            else:
+                extension_bias = None
+        else:
+            # Random Init
+            ext_shape = (n_new, self.in_channels, *self.kernel_size)
+            extension_weight = torch.randn(ext_shape, device=device) * 1e-6
         
-        new_weight_data = torch.cat([old_weight.data, extension_weight], dim=0)
+            if old_bias is not None:
+                extension_bias = torch.zeros(n_new, device=device)
+            else:
+                extension_bias = None
         
-        new_bias_data = None
+        # 2. Cat
+        if parent_indices is not None and len(parent_indices) == n_new:
+            updated_old_weight = old_weight.data.clone()
+            updated_old_weight.index_copy_(0, parent_indices, parent_new_weights)
+            new_weight_data = torch.cat([updated_old_weight, extension_weight], dim=0)
+        else:
+            new_weight_data = torch.cat([old_weight.data, extension_weight], dim=0)
+        
         if old_bias is not None:
-            extension_bias = torch.zeros(n_new, device=device)
             new_bias_data = torch.cat([old_bias.data, extension_bias], dim=0)
+        else:
+            new_bias_data = None
             
         # Fisher Sync
         if hasattr(self, 'fisher_score'):
@@ -184,23 +236,50 @@ class LifeConv2d(nn.Module):
         return self.out_channels
 
     @torch.no_grad()
-    def grow_in_channels(self, optimizer: Optimizer, n_new: int, strategy='noise'):
+    def grow_in_channels(
+        self, 
+        optimizer: Optimizer, 
+        n_new: int, 
+        strategy='noise',
+        parent_indices: Optional[torch.Tensor] = None
+    ):
         """增加输入通道"""
         if n_new <= 0: return
         
         device = self.weight.device
         old_weight = self.weight
         
-        # Extension: [Out, n_new, K, K]
-        ext_shape = (self.out_channels, n_new, *self.kernel_size)
-        extension_weight = torch.randn(ext_shape, device=device) * 1e-6
-        
-        new_weight_data = torch.cat([old_weight.data, extension_weight], dim=1)
-        
-        self.in_channels += n_new
-        self.weight = nn.Parameter(new_weight_data)
-        
-        OptimizerPatcher.patch_optimizer_growth(optimizer, old_weight, self.weight, n_new, dim=1)
-        
-        del old_weight
-        torch.cuda.empty_cache()
+        if parent_indices is not None and len(parent_indices) == n_new:
+            # === Mitosis Strategy: Weight Halving ===
+            parent_indices = parent_indices.to(device)
+            
+            extension_weight = old_weight.data.index_select(1, parent_indices)
+            extension_weight.div_(2.0)
+            
+            updated_old_weight = old_weight.data.clone()
+            current_parent_cols = updated_old_weight.index_select(1, parent_indices)
+            current_parent_cols.div_(2.0)
+            updated_old_weight.index_copy_(1, parent_indices, current_parent_cols)
+            
+            new_weight_data = torch.cat([updated_old_weight, extension_weight], dim=1)
+            
+            self.in_channels += n_new
+            self.weight = nn.Parameter(new_weight_data)
+            
+            OptimizerPatcher.patch_optimizer_growth(optimizer, old_weight, self.weight, n_new, dim=1)
+            
+            del old_weight
+            torch.cuda.empty_cache()
+        else:
+            # Extension: [Out, n_new, K, K]
+            ext_shape = (self.out_channels, n_new, *self.kernel_size)
+            extension_weight = torch.randn(ext_shape, device=device) * 1e-6
+            new_weight_data = torch.cat([old_weight.data, extension_weight], dim=1)
+            
+            self.in_channels += n_new
+            self.weight = nn.Parameter(new_weight_data)
+            
+            OptimizerPatcher.patch_optimizer_growth(optimizer, old_weight, self.weight, n_new, dim=1)
+            
+            del old_weight
+            torch.cuda.empty_cache()
