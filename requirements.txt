@@ -1,0 +1,19 @@
+# Core dependencies
+torch>=1.9.0
+numpy>=1.19.0
+
+# For running examples
+torchvision>=0.10.0
+matplotlib>=3.5.0
+tqdm>=4.64.0
+
+# For development (optional)
+# pip install -e ".[dev]" to install these
+# pytest>=7.0.0
+# pytest-cov>=4.0.0
+# mypy>=1.0.0
+# flake8>=6.0.0
+# black>=23.0.0
+# isort>=5.12.0
+
+
