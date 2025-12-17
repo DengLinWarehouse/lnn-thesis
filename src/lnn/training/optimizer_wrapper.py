@@ -88,6 +88,9 @@ class EvolutionaryOptimizer:
         self.bn_map: Dict[nn.Module, LifeBatchNorm2d] = {}     # conv -> bn
         self.adapter_map: Dict[nn.Module, nn.Module] = {}      # layer -> adapter
         
+        # Mitosis tracker (optional, for differentiation monitoring)
+        self.mitosis_tracker = None
+        
         self._register_layers(model, fisher_beta)
         
     def _register_layers(self, model: nn.Module, beta: float) -> None:
@@ -126,6 +129,18 @@ class EvolutionaryOptimizer:
                 self.life_layers.remove(adapter.projection)
                 if adapter.projection in self.evaluators:
                     del self.evaluators[adapter.projection]
+    
+    def set_mitosis_tracker(self, tracker) -> None:
+        """
+        Set the mitosis tracker for differentiation monitoring.
+        
+        The tracker will automatically register mitosis pairs when
+        neurons are grown, enabling DHI/EDHI monitoring.
+        
+        Args:
+            tracker: MitosisTracker instance
+        """
+        self.mitosis_tracker = tracker
                 
     # ========== Optimizer Interface ==========
     
@@ -159,7 +174,8 @@ class EvolutionaryOptimizer:
     def prune_global(
         self, 
         prune_ratio: float = 0.1,
-        min_neurons: int = 1
+        min_neurons: int = 8,  # FIX: 增加最小神经元数量，防止层退化
+        min_keep_ratio: float = 0.1  # FIX: 每层至少保留 10% 的神经元
     ) -> Dict[str, Any]:
         """
         Perform global pruning across all layers.
@@ -170,7 +186,8 @@ class EvolutionaryOptimizer:
         
         Args:
             prune_ratio: Fraction of total neurons to prune
-            min_neurons: Minimum neurons to keep per layer
+            min_neurons: Minimum neurons to keep per layer (default: 8)
+            min_keep_ratio: Minimum fraction of neurons to keep per layer (default: 0.1)
             
         Returns:
             Statistics dictionary with pruning details
@@ -224,14 +241,18 @@ class EvolutionaryOptimizer:
             scores = layer_score_map[layer]
             n_current = layer.out_features if isinstance(layer, LifeLinear) else layer.out_channels
             
+            # FIX: 计算该层的最小保留数量（综合 min_neurons 和 min_keep_ratio）
+            min_keep_count = max(min_neurons, int(n_current * min_keep_ratio))
+            
             # Determine which to keep
             keep_mask = scores >= threshold
             keep_indices = torch.nonzero(keep_mask).squeeze(1)
             
-            # Ensure at least min_neurons remain
-            if keep_indices.numel() == 0:
-                best_idx = torch.argmax(scores)
-                keep_indices = best_idx.unsqueeze(0)
+            # FIX: 确保至少保留 min_keep_count 个神经元
+            if keep_indices.numel() < min_keep_count:
+                # 保留分数最高的 min_keep_count 个神经元
+                top_k = min(min_keep_count, n_current)
+                keep_indices = torch.topk(scores, top_k).indices.sort().values
             
             # Only prune if there's actual change
             if keep_indices.numel() < n_current:
@@ -259,7 +280,8 @@ class EvolutionaryOptimizer:
                             next_layer.prune_in_channels(self.optimizer, keep_indices)
                         elif isinstance(next_layer, LifeLinear):
                             next_layer.prune_in_dim(self.optimizer, keep_indices)
-                    
+                
+                # FIX: 统计代码移出 chain_map 检查块，确保所有层的剪枝都被正确计数
                 pruned_count = n_current - keep_indices.numel()
                 total_pruned += pruned_count
                 layer_stats[f'layer_{i}'] = pruned_count
@@ -320,6 +342,7 @@ class EvolutionaryOptimizer:
                     parent_indices = None
             
             # Grow the master layer
+            old_n_out = n_current
             if isinstance(layer, LifeConv2d):
                 layer.grow_out_channels(self.optimizer, n_new, 
                                        strategy='mitosis' if parent_indices is not None else 'noise',
@@ -330,6 +353,16 @@ class EvolutionaryOptimizer:
                                   parent_indices=parent_indices)
             
             self.evaluators[layer].reset()
+            
+            # Register mitosis pairs with tracker if available
+            if self.mitosis_tracker is not None and parent_indices is not None:
+                for j, parent_idx in enumerate(parent_indices):
+                    child_idx = old_n_out + j
+                    self.mitosis_tracker.register_pair(
+                        layer_idx=i,
+                        parent_idx=parent_idx.item() if hasattr(parent_idx, 'item') else parent_idx,
+                        child_idx=child_idx
+                    )
             
             # Sync BatchNorm
             if layer in self.bn_map:

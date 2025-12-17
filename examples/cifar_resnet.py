@@ -25,6 +25,7 @@ import csv
 import torch
 import torch.nn as nn
 import torch.optim as optim
+from datetime import datetime
 from torch.utils.data import DataLoader
 from torchvision import datasets, transforms
 from tqdm import tqdm
@@ -38,11 +39,28 @@ from lnn.training import EvolutionaryOptimizer
 # Configuration
 # ============================================================================
 
+# 获取脚本所在目录的父目录（项目根目录）
+SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+PROJECT_ROOT = os.path.dirname(SCRIPT_DIR)
+
+# 实验输出目录结构
+EXPERIMENT_DIR = os.path.join(PROJECT_ROOT, 'experiments', 'cifar_resnet')
+CHECKPOINT_DIR = os.path.join(EXPERIMENT_DIR, 'checkpoints')
+LOG_DIR = os.path.join(EXPERIMENT_DIR, 'logs')
+RESULT_DIR = os.path.join(EXPERIMENT_DIR, 'results')
+
+# 确保目录存在
+for dir_path in [CHECKPOINT_DIR, LOG_DIR, RESULT_DIR]:
+    os.makedirs(dir_path, exist_ok=True)
+
+# 生成带时间戳的实验名称
+EXPERIMENT_TIMESTAMP = datetime.now().strftime('%Y%m%d_%H%M%S')
+
 CONFIG = {
     # Training
     'epochs': 50,
     'batch_size': 128,
-    'lr': 0.1,
+    'lr': 0.01,  # FIX: 从 0.1 降到 0.01，防止梯度爆炸导致 NaN
     'momentum': 0.9,
     'weight_decay': 5e-4,
     
@@ -51,7 +69,7 @@ CONFIG = {
     'num_classes': 10,
     
     # Evolution schedule
-    'warmup_epochs': 3,
+    'warmup_epochs': 5,  # FIX: 增加 warmup 周期，让 Fisher 分数有足够时间积累
     'cooldown_epochs': 5,
     'surgery_interval_steps': 200,
     'prune_rate': 0.1,
@@ -60,8 +78,15 @@ CONFIG = {
     
     # System
     'device': 'cuda' if torch.cuda.is_available() else 'cpu',
-    'data_dir': './data',
-    'log_file': 'resnet_evolution_log.csv',
+    'data_dir': os.path.join(PROJECT_ROOT, 'data'),
+    
+    # Output paths (organized structure)
+    'checkpoint_dir': CHECKPOINT_DIR,
+    'log_dir': LOG_DIR,
+    'result_dir': RESULT_DIR,
+    'log_file': os.path.join(LOG_DIR, f'training_log_{EXPERIMENT_TIMESTAMP}.csv'),
+    'best_model_path': os.path.join(CHECKPOINT_DIR, 'best_model.pt'),
+    'final_model_path': os.path.join(CHECKPOINT_DIR, f'final_model_{EXPERIMENT_TIMESTAMP}.pt'),
 }
 
 
@@ -146,7 +171,17 @@ def train_one_epoch(
         optimizer.zero_grad()
         outputs = model(inputs)
         loss = criterion(outputs, labels)
+        
+        # FIX: 检查 Loss 是否为 NaN，防止 NaN 传播
+        if torch.isnan(loss) or torch.isinf(loss):
+            print(f"[Warning] Epoch {epoch} Step {i}: Loss is NaN/Inf, skipping this batch")
+            continue
+            
         loss.backward()
+        
+        # FIX: 梯度裁剪，防止梯度爆炸
+        torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
+        
         optimizer.step()
         
         # Surgery decision
@@ -241,6 +276,11 @@ def main():
     print(f"ResNet Depth: {CONFIG['depth']}")
     print(f"Epochs: {CONFIG['epochs']}")
     print()
+    print(f"Output Directories:")
+    print(f"  Checkpoints: {CONFIG['checkpoint_dir']}")
+    print(f"  Logs: {CONFIG['log_dir']}")
+    print(f"  Results: {CONFIG['result_dir']}")
+    print()
     
     # Setup logging
     log_file = open(CONFIG['log_file'], 'w', newline='')
@@ -325,11 +365,29 @@ def main():
         # Track best
         if test_acc > best_acc:
             best_acc = test_acc
-            torch.save(model.state_dict(), 'best_resnet_model.pt')
+            torch.save({
+                'epoch': epoch,
+                'model_state_dict': model.state_dict(),
+                'optimizer_state_dict': optimizer.state_dict(),
+                'best_acc': best_acc,
+                'config': CONFIG,
+            }, CONFIG['best_model_path'])
     
     # Cleanup
     evo_wrapper.detach_hooks()
     log_file.close()
+    
+    # Save final model
+    torch.save({
+        'epoch': CONFIG['epochs'] - 1,
+        'model_state_dict': model.state_dict(),
+        'optimizer_state_dict': optimizer.state_dict(),
+        'final_acc': test_acc,
+        'best_acc': best_acc,
+        'initial_params': initial_params,
+        'final_params': count_parameters(model),
+        'config': CONFIG,
+    }, CONFIG['final_model_path'])
     
     # Final summary
     print()
@@ -340,8 +398,11 @@ def main():
     print(f"Initial Parameters: {initial_params:,}")
     print(f"Final Parameters: {count_parameters(model):,}")
     print(f"Compression Ratio: {initial_params/count_parameters(model):.2f}x")
-    print(f"Log saved to: {CONFIG['log_file']}")
-    print(f"Best model saved to: best_resnet_model.pt")
+    print()
+    print("Output Files:")
+    print(f"  Training Log: {CONFIG['log_file']}")
+    print(f"  Best Model: {CONFIG['best_model_path']}")
+    print(f"  Final Model: {CONFIG['final_model_path']}")
 
 
 if __name__ == '__main__':

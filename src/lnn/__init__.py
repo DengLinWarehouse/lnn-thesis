@@ -60,6 +60,7 @@ from lnn.monitoring.rcc_analyzer import LayerCouplingAnalyzer
 # Utils
 from lnn.utils.fisher import FisherImportanceEvaluator
 from lnn.utils.visualization import LNNVisualizer
+from lnn.utils.experiment_logger import ExperimentLogger, create_logger
 
 __all__ = [
     # Version
@@ -88,4 +89,6 @@ __all__ = [
     # Utils
     "FisherImportanceEvaluator",
     "LNNVisualizer",
+    "ExperimentLogger",
+    "create_logger",
 ]
