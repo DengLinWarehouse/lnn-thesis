@@ -52,7 +52,7 @@ class TestOptimizerStability(unittest.TestCase):
         # 保留前 10 个神经元，删除后 10 个
         keep_indices = torch.arange(10, device=self.device)
         print("Pruning: 20 -> 10 neurons")
-        layer.prune_out_dim(keep_indices, optimizer)
+        layer.prune_out_dim(optimizer, keep_indices)
         
         # 4. 验证结构变化
         self.assertEqual(layer.out_features, 10)
@@ -106,7 +106,7 @@ class TestOptimizerStability(unittest.TestCase):
         
         # 再生
         print("Growing: 10 -> 15 neurons")
-        layer.grow_out_dim(5, optimizer)
+        layer.grow_out_dim(optimizer, 5)
         
         self.assertEqual(layer.out_features, 15)
         

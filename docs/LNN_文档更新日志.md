@@ -3,6 +3,390 @@
 
 ---
 
+## 2025-12-26 - v3.0.0 ResNet 完整统一进化实现 🎉 里程碑更新
+
+### 概述
+
+这是 LNN 技术的**重大里程碑更新**！完整实现了 ResNet 架构中所有层类型的神经元级 + 连接级统一进化。
+
+**核心成就**：ResNet-18/34/50/101/152 全系列现已可用！
+
+### 新增文件
+
+| 文件路径 | 功能 |
+|---------|------|
+| `src/core/unified_life_batchnorm.py` | 统一进化 BatchNorm2d |
+| `src/core/unified_life_adapter.py` | 统一进化残差适配器 |
+| `src/models/lnn_basic_block.py` | LNN ResNet BasicBlock |
+| `src/models/lnn_bottleneck.py` | LNN ResNet Bottleneck |
+| `src/models/lnn_resnet.py` | LNN ResNet 完整模型 |
+| `src/models/__init__.py` | 模型导出模块 |
+| `test/test_lnn_resnet.py` | ResNet 单元测试 (23 tests) |
+| `experiments/train_lnn_resnet_cifar.py` | CIFAR-10/100 验证脚本 |
+
+### 新增组件
+
+#### 1. `UnifiedLifeBatchNorm2d` - 统一进化 BatchNorm2d
+```python
+class UnifiedLifeBatchNorm2d(nn.BatchNorm2d):
+    def sync_prune_channels(self, optimizer, keep_indices)  # 同步剪枝
+    def sync_grow_channels(self, optimizer, n_new)          # 同步生长
+```
+- 配合 `UnifiedLifeConv2d` 自动同步通道变化
+- 支持 `running_mean` / `running_var` 的动态调整
+- 优化器状态正确迁移
+
+#### 2. `UnifiedLifeAdapter` - 统一进化残差适配器
+```python
+class UnifiedLifeAdapter(nn.Module):
+    def sync_prune_output(self, optimizer, keep_indices)  # 输出同步剪枝
+    def sync_grow_output(self, optimizer, n_new)          # 输出同步生长
+    def sync_prune_input(self, optimizer, keep_indices)   # 输入同步剪枝
+    def sync_grow_input(self, optimizer, n_new)           # 输入同步生长
+```
+- 内部使用 `UnifiedLifeConv2d` 1×1 卷积
+- 支持 Shortcut 连接的进化
+- 恒等初始化（当维度匹配时）
+
+#### 3. `LNNBasicBlock` - ResNet-18/34 基础块
+```python
+class LNNBasicBlock(nn.Module):
+    # 2 个 UnifiedLifeConv2d + 2 个 UnifiedLifeBatchNorm2d + UnifiedLifeAdapter
+    def evolve(self, optimizer, ...)  # 统一进化接口
+```
+
+#### 4. `LNNBottleneck` - ResNet-50/101/152 瓶颈块
+```python
+class LNNBottleneck(nn.Module):
+    # 3 个 UnifiedLifeConv2d + 3 个 UnifiedLifeBatchNorm2d + UnifiedLifeAdapter
+    # 支持内部维度 (mid_channels) 进化
+    def evolve(self, optimizer, ...)  # 统一进化接口
+```
+
+#### 5. `LNNResNet` - 完整 ResNet 模型
+```python
+# 支持的架构
+LNNResNet18(num_classes=10)       # ResNet-18
+LNNResNet34(num_classes=10)       # ResNet-34
+LNNResNet50(num_classes=1000)     # ResNet-50
+LNNResNet101(num_classes=1000)    # ResNet-101
+LNNResNet152(num_classes=1000)    # ResNet-152
+
+# CIFAR 专用版本
+LNNResNet18_CIFAR(num_classes=10)  # 适配 32×32 输入
+LNNResNet50_CIFAR(num_classes=10)  # 适配 32×32 输入
+```
+
+### 进化日志完整性
+
+v3.0 修复了进化日志不完整的问题，现在可以看到所有类型的进化操作：
+
+```
+[UnifiedLifeConv2d] 连接剪枝: -103 连接, 剩余 1625     ← 连接级剪枝 ✅
+[UnifiedLifeConv2d] 连接生长: +26 连接, 总计 1651      ← 连接级生长 ✅
+[UnifiedLifeConv2d] 主动 Filter 剪枝: 64 -> 58 (-6)   ← 神经元级剪枝 ✅
+[UnifiedLifeConv2d] Filter 生长 (Mitosis): 58 -> 61  ← 神经元级生长 ✅
+[UnifiedLifeBN2d] 同步剪枝: 64 -> 61 (-3)            ← BN 同步 ✅
+[UnifiedLifeConv2d] 输入通道级联同步: in_channels=61  ← 级联同步 ✅
+```
+
+### 验证结果
+
+```
+test/test_lnn_resnet.py
+├── TestUnifiedLifeBatchNorm2d (3 tests)  ✅
+├── TestUnifiedLifeAdapter (3 tests)      ✅
+├── TestLNNBottleneck (4 tests)           ✅
+├── TestLNNBasicBlock (3 tests)           ✅
+├── TestLNNResNet (7 tests)               ✅
+├── TestGradientFlow (2 tests)            ✅
+└── TestEvolutionStability (1 test)       ✅
+
+总计: 23 tests passed in 446.242s ✅
+```
+
+### 关键修复
+
+1. **级联同步修复**：`LNNBottleneck.evolve()` 中的内部维度级联逻辑修正
+   - 新增 `conv2.prune_in_channels()` 同步
+   - 新增 `bn2.sync_prune()` 同步
+   
+2. **进化日志补全**：
+   - `UnifiedLifeConv2d._prune_connections_by_mask()` 添加剪枝日志
+   - `UnifiedLifeLinear._prune_connections_by_mask()` 添加剪枝日志
+
+### 文档更新
+
+1. **`docs/README.md`**：版本升级至 v3.0.0，添加 ResNet 实现说明
+2. **`docs/LNN_文档更新日志.md`**：添加 v3.0 更新日志（本条目）
+3. **`docs/LNN_扩展任务规划书.md`**：更新任务完成状态
+
+### 影响范围
+
+- 新增 8 个核心代码文件
+- 新增 1 个测试文件
+- 新增 1 个实验脚本
+- 更新 3 个文档文件
+
+---
+
+## 2025-12-22 - v2.8.1 余弦退火调度器强制规范 ⚠️ 重要规范
+
+### 概述
+
+本次更新**强制规定所有进化必须使用余弦退火调度器**，禁止使用固定剪枝率。
+
+### 背景：固定剪枝率的问题
+
+**实验发现**：使用固定 15% 剪枝率训练 30 个 epoch：
+- 最佳准确率：73.18%
+- 最终准确率：**47.33%**（崩溃式下降！）
+- 最终稀疏度：76.4%
+
+**问题根因**：固定剪枝率在训练后期继续激进剪枝，导致模型容量不足。
+
+### 解决方案：余弦退火调度器
+
+**使用余弦退火**（15 个 epoch）：
+- 最佳准确率：69.16%
+- 最终准确率：**69.02%**（稳定保持！）
+- 最终稀疏度：17.4%
+
+### 新增规范
+
+在以下文档中添加了**强制性规范**：
+
+1. **`docs/README.md`**：添加「进化调度规范」章节
+2. **`docs/LNN_扩展任务规划书.md`**：添加完整的余弦退火使用规范
+
+### 验收检查清单（所有训练脚本必须满足）
+
+- [ ] 使用 `AdaptiveEvolutionScheduler` 或等效调度器
+- [ ] 剪枝率随 epoch 变化（不是固定值）
+- [ ] 探索期、收敛期、精调期三阶段明显
+- [ ] 设置了稀疏度上限保护
+- [ ] 日志输出当前阶段和动态剪枝率
+
+### 代码更新
+
+**`experiments/train_unified_evolution.py`**：
+- 集成 `AdaptiveEvolutionScheduler`
+- 添加 `--no-cosine` 参数（默认启用余弦退火）
+- 添加 `--max-sparsity` 参数（稀疏度上限保护）
+
+---
+
+## 2025-12-21 - v2.8 统一进化层（LNN 完整形态）⭐ 重要更新
+
+### 概述
+
+这是 LNN 技术的**里程碑更新**！实现了「统一进化层」，解决了神经元级进化和连接级进化**只能分开使用**的局限性。
+
+**核心问题**：之前 `LifeXxx`（神经元级）和 `SparseLifeXxx`（连接级）是分离的层类型，无法在同一层上同时进行两种粒度的进化。
+
+**解决方案**：创建 `UnifiedLifeXxx` 系列层，在同一层上同时支持：
+- 主动神经元级剪枝（Fisher 信息）
+- 主动连接级剪枝（Taylor 近似）
+- 被动神经元死亡检测
+- 神经元级生长（Mitosis）
+- 连接级生长
+
+### 新增文件
+
+| 文件 | 功能 |
+|------|------|
+| `src/core/unified_life_linear.py` | 统一进化全连接层 |
+| `src/core/unified_life_conv.py` | 统一进化卷积层 |
+| `test/test_unified_evolution.py` | 统一进化层测试套件（12 个测试全部通过） |
+
+### 新增功能
+
+#### 1. `UnifiedLifeLinear` - 统一进化全连接层
+```python
+class UnifiedLifeLinear(nn.Module):
+    # 同一层同时支持：
+    def prune_neurons(self, optimizer, prune_ratio)    # 主动神经元级剪枝
+    def prune_connections(self, optimizer, prune_ratio) # 主动连接级剪枝
+    def prune_dead_neurons(self, optimizer)             # 被动神经元死亡
+    def grow_neurons(self, optimizer, n_new, strategy)  # 神经元级生长 (Mitosis)
+    def grow_connections(self, optimizer, n_new)        # 连接级生长
+    
+    # 统一进化接口
+    def evolve(self, optimizer, 
+               neuron_prune_ratio, connection_prune_ratio,
+               neuron_grow_ratio, connection_grow_ratio)
+```
+
+#### 2. `UnifiedLifeConv2d` - 统一进化卷积层
+- 类似 `UnifiedLifeLinear`，但针对 2D 卷积
+- 支持 Filter 级（神经元级）+ 连接级进化
+
+#### 3. 技术演进路线规范
+
+在 `LNN_扩展任务规划书.md` 中添加了重要的演进原则：
+
+```
+阶段 1: 分离验证阶段 → LifeXxx / SparseLifeXxx 独立验证 ✅
+阶段 2: 协同验证阶段 → 混合模型测试 ⚠️ 过渡阶段
+阶段 3: 统一融合阶段 → UnifiedLifeXxx ★ 最终目标
+```
+
+**关键原则**：
+- 验证阶段可以分开验证神经元级和连接级
+- **技术验证通过后，必须进行统一融合**
+- 每个层类型最终都必须有 `UnifiedLifeXxx` 版本
+
+### 验证结果
+
+```
+============================================================
+测试核心问题：神经元级 + 连接级能否在同一层协同工作？
+============================================================
+
+--- Epoch 1 ---
+Before: neurons=64, connections=8192, sparsity=0.0%
+After: neurons=61, connections=6766, sparsity=13.3%
+  - Pruned connections: 1638       # 连接级剪枝
+  - Pruned neurons (active): 6     # 神经元级剪枝
+  - Grown connections: 491         # 连接级生长
+  - Grown neurons: 3               # 神经元级生长 (Mitosis)
+
+--- Epoch 3 ---
+Before: neurons=58, connections=5515, sparsity=25.7%
+After: neurons=55, connections=4488, sparsity=36.3%
+
+============================================================
+结论：神经元级和连接级进化可以在同一层协同工作！
+============================================================
+[PASS] All 12 tests passed
+```
+
+### 文档更新
+
+1. **`LNN_扩展任务规划书.md`**：
+   - 添加「⚠️ 重要：技术演进路线原则」章节
+   - 更新 Phase 规划，每个 Phase 最后一步为统一融合
+   - 添加演进路线检查清单
+   - 添加演进路线风险与对策
+
+2. **`README.md`**：
+   - 添加「⚠️ 重要：技术演进路线原则」说明
+   - 更新版本号至 v2.8
+   - 添加 v2.8 新增内容说明
+
+### 设计决策
+
+| 决策 | 选择 | 理由 |
+|------|------|------|
+| 统一层存储格式 | COO 稀疏 | 保持与连接级剪枝兼容，同时支持神经元概念 |
+| 进化执行顺序 | 连接剪枝 → 被动神经元死亡 → 主动神经元剪枝 → 连接生长 → 神经元生长 | 细粒度优先，逐步扩大 |
+| 神经元重要性 | Fisher 信息聚合 | 与现有 `LifeXxx` 层一致 |
+| 连接重要性 | Taylor 一阶近似 | 与现有 `SparseLifeXxx` 层一致 |
+
+### 影响范围
+
+- 新增 2 个核心模块文件
+- 新增 1 个测试文件
+- 更新 `__init__.py` 导出
+- 更新 2 个文档文件
+
+---
+
+## 2025-12-21 - v2.7 混合粒度进化
+
+### 概述
+
+实现神经元级进化与连接级进化的**协同工作**，支持在同一模型中混合使用两种进化粒度。
+
+### 新增功能
+
+#### 1. 混合进化支持
+- **`EvolutionaryOptimizerWrapper.evolve_all()`** 统一进化接口
+  - 同时处理神经元级剪枝/生长和连接级剪枝/生长
+  - 自动识别 `LifeXxx` 和 `SparseLifeXxx` 层
+  - 支持独立配置两种粒度的进化比例
+
+#### 2. 连接级进化扩展组件
+- **`SparseLifeBatchNorm2d`** - 配合 `SparseLifeConv2d` 的动态 BN
+- **`SparseLifeAdapter`** - 连接级稀疏残差适配器
+- **`SparseLifeResNetBlock`** - 完整的稀疏 ResNet Block 示例
+
+#### 3. 混合进化训练脚本
+- **`experiments/train_hybrid_evolution.py`**
+  - 演示神经元级 + 连接级协同工作
+  - 包含完整的日志输出（神经元变化、连接变化、稀疏度）
+  - 支持 CIFAR-10 数据集
+
+### 验证结果
+
+```
+🧬 神经元级进化结果:
+  - 剪枝神经元: 28
+  - 生长神经元: 12
+  - conv1: 32 -> 33 (+1)
+  - conv2: 64 -> 67 (+3)
+  - fc2: 128 -> 105 (-23)
+
+🔗 连接级进化结果:
+  - 剪枝连接: 150732
+  - 生长连接: 8847
+  - 死亡神经元 (因连接剪枝): 52
+  - sparse_conv1: 稀疏度 0.0% -> 16.0%
+  - sparse_fc1: 稀疏度 0.0% -> 20.3%
+```
+
+---
+
+## 2025-12-21 - v2.6 扩展工具包
+
+### 概述
+
+为连接级物理剪枝添加完整的工程工具链，包括推理导出、高级生长策略、EDHI 扩展、检查点管理和 Conv-FC 级联管理。
+
+### 新增文件
+
+| 文件 | 功能 |
+|------|------|
+| `src/core/sparse_export.py` | 推理导出工具（CSR/Dense） |
+| `src/core/growth_strategies.py` | 高级生长策略 |
+| `src/core/connection_edhi.py` | 连接级 EDHI |
+| `src/core/sparse_checkpoint.py` | 动态检查点管理 |
+| `src/core/flatten_cascade.py` | Conv-FC 级联管理 |
+| `test/test_new_features.py` | 新功能测试（16 个测试全部通过） |
+
+### 新增功能详情
+
+#### 1. 推理导出工具 (`sparse_export.py`)
+- `SparseModelExporter`: 导出训练好的稀疏模型
+- `CSRSparseLinear`: CSR 格式推理层
+- 支持格式: COO, CSR, Dense, 元数据
+
+#### 2. 高级生长策略 (`growth_strategies.py`)
+- `GradientProjectionStrategy`: 基于梯度投影选择候选连接
+- `ActivationCorrelationStrategy`: 基于激活相关性选择
+- `HybridGrowthStrategy`: 混合策略（可配置比例）
+
+#### 3. 连接级 EDHI (`connection_edhi.py`)
+- `ConnectionEDHI`: 计算连接的有效分化健康指数
+- `ConnectionEDHITracker`: 追踪新生连接的健康状态
+- 支持 warmup 保护期
+
+#### 4. 检查点管理 (`sparse_checkpoint.py`)
+- `SparseCheckpointManager`: 保存/加载动态结构模型
+- 支持保存稀疏层元数据（indices, values, dimensions）
+- 支持正确重建模型结构
+
+#### 5. Conv-FC 级联管理 (`flatten_cascade.py`)
+- `ConvFCCascadeManager`: 管理 Conv -> Flatten -> FC 级联
+- `AutoCascadeWrapper`: 自动检测和管理级联关系
+- 自动推断空间尺寸，正确映射索引
+
+### 新增文档
+
+- **`docs/LNN_扩展任务规划书.md`** - 后续扩展工作路线图
+
+---
+
 ## 2025-12-02 - v2.4 重大更新
 
 ### 概述

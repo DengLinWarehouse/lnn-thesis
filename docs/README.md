@@ -1,8 +1,85 @@
 # LNN 技术文档索引
 **Life Neural Network - Technical Documentation Index**
 
-**当前版本：** v2.4  
-**最后更新：** 2025-12-02
+**当前版本：** v3.0.0 (ResNet 完整统一进化实现 🎉)  
+**最后更新：** 2025-12-26
+
+---
+
+## ⚠️ 重要：技术演进路线原则
+
+> **LNN 的完整形态是「统一进化层」，而非分离实现！**
+
+### 演进阶段
+
+| 阶段 | 说明 | 层类型 | 状态 |
+|:----:|------|--------|:----:|
+| **分离验证** | 独立验证神经元级和连接级 | `LifeXxx` / `SparseLifeXxx` | ✅ 可用 |
+| **协同验证** | 不同层使用不同粒度 | 混合模型 | ⚠️ 过渡阶段 |
+| **统一融合** ★ | 同一层支持双粒度 | `UnifiedLifeXxx` | ✅ **最终目标** |
+
+### 关键原则
+
+1. **分步验证阶段**：`LifeXxx` 和 `SparseLifeXxx` 可以独立开发和测试
+2. **技术验证通过后**：**必须** 将两者整合为 `UnifiedLifeXxx`
+3. **最终形态**：所有层都应有统一进化版本
+4. **进化调度**：**必须** 使用余弦退火调度器，禁止固定剪枝率
+
+### ⚠️ 进化调度规范（余弦退火）
+
+> **严禁使用固定剪枝率！必须使用 `AdaptiveEvolutionScheduler` 余弦退火调度！**
+
+**为什么？**
+- 固定剪枝率会导致**过度剪枝**，准确率急剧下降
+- 余弦退火可以平滑降低剪枝强度，保持模型性能
+
+**三阶段进化策略**：
+```
+┌─────────────────────────────────────────────────────────────────┐
+│ Epoch    0%          20%            70%           100%          │
+│          │            │              │              │           │
+│          │ 探索期     │   收敛期     │   精调期     │           │
+│          │ (高手术率) │ (余弦退火)   │ (熵门控)     │           │
+│          │            │              │              │           │
+│ 剪枝率   │   15%      │  10% → 2%    │   0~3%       │           │
+└─────────────────────────────────────────────────────────────────┘
+```
+
+**使用示例**：
+```python
+from src.schedulers.evolution_scheduler import AdaptiveEvolutionScheduler
+
+scheduler = AdaptiveEvolutionScheduler(
+    total_epochs=100,
+    base_prune_rate=0.15,
+    explore_phase_ratio=0.2,   # 前 20% 为探索期
+    finetune_phase_ratio=0.7,  # 70% 后为精调期
+    min_rate=0.02,             # 收敛期最小剪枝率
+)
+
+# 在训练循环中获取动态剪枝率
+config = scheduler.get_rates(epoch)
+prune_ratio = config['prune_rate']  # 余弦退火动态调整
+```
+
+详见：[LNN_高级优化策略_v2.4.md](./LNN_高级优化策略_v2.4.md) 第 3 章
+
+### 已完成统一融合
+
+#### ResNet 完整支持 🎉 (v3.0 新增)
+- [x] `UnifiedLifeLinear` - 神经元级 + 连接级融合 ✅
+- [x] `UnifiedLifeConv2d` - Filter级 + 连接级融合 ✅
+- [x] `UnifiedLifeBatchNorm2d` - BN 同步进化层 ✅ **NEW**
+- [x] `UnifiedLifeAdapter` - 残差适配器进化层 ✅ **NEW**
+- [x] `LNNBasicBlock` - ResNet-18/34 基础块 ✅ **NEW**
+- [x] `LNNBottleneck` - ResNet-50/101/152 瓶颈块 ✅ **NEW**
+- [x] `LNNResNet` - 完整 ResNet 模型 ✅ **NEW**
+
+#### 待实现
+- [ ] `UnifiedLifeAttention` - 待实现
+- [ ] `UnifiedLifeEmbedding` - 待实现
+
+详见：[LNN_扩展任务规划书.md](./LNN_扩展任务规划书.md) 中的「技术演进路线原则」章节
 
 ---
 
@@ -127,9 +204,107 @@
 
 ---
 
+### 前沿研究文档
+
+#### 7. [LGNN_概念分析报告.md](./LGNN_概念分析报告.md) 🔬
+**定位：** 生命图神经网络概念设计与可行性分析
+
+**适合读者：** 研究人员、对 GNN 扩展感兴趣的开发者
+
+**核心内容：**
+- 将 LNN 扩展到图神经网络的理论分析
+- 节点级与边级双重动态拓扑进化
+- 工程挑战评估与实现路线图
+- 与现有研究的关系对比
+
+**阅读时长：** 20-30 分钟
+
+---
+
+#### 8. [LNN_连接级物理剪枝方案.md](./LNN_连接级物理剪枝方案.md) 🔬 ⭐ **v2.5 核心 - 已实现**
+**定位：** 连接级（权重级）物理剪枝方案设计
+
+**适合读者：** 研究人员、开发者
+
+**核心内容：**
+- 当前 LNN 结构化剪枝的局限性分析
+- 连接级物理剪枝的需求与方案对比
+- `SparseLifeLinear` 稀疏张量原生存储实现
+- 连接重要性评估与优化器状态迁移
+- 与现有 LNN 架构的集成方案
+
+**阅读时长：** 25-35 分钟
+
+---
+
+#### 9. [连接级物理剪枝技术文档.md](./连接级物理剪枝技术文档.md) 📘 ⭐ **v2.5 技术手册**
+**定位：** 连接级物理剪枝完整技术文档
+
+**适合读者：** 复现者、开发者
+
+**核心内容：**
+- 完整的研发动机与创新点
+- 核心算法（5个算法的详细伪代码）
+- API 参考（所有类和方法）
+- 使用指南（4个递进示例）
+- 实验复现步骤
+
+**阅读时长：** 40-60 分钟
+
+---
+
+#### 10. [LNN_连接级物理剪枝_深度分析报告.md](./LNN_连接级物理剪枝_深度分析报告.md) 📕 ⭐ **v2.5 研究报告**
+**定位：** 连接级物理剪枝深度分析与实验记录
+
+**适合读者：** 研究人员
+
+**核心内容：**
+- 理论可行性分析（信息论、梯度流）
+- 工程挑战（性能、内存、优化器）
+- 验证实验结果（MNIST 98.42%, CIFAR-10 79.18%）
+- 详细实现过程记录（问题与解决方案）
+
+**阅读时长：** 60-90 分钟
+
+---
+
+#### 11. [LNN_连接级物理剪枝_问题与解决方案.md](./LNN_连接级物理剪枝_问题与解决方案.md) 📒 ⭐ **v2.5 问题记录**
+**定位：** 实现过程中遇到的问题与解决方案详细记录
+
+**适合读者：** 开发者、复现者
+
+**核心内容：**
+- 7个关键问题的详细分析与解决方案
+- 性能瓶颈根因分析（PyTorch 稀疏张量）
+- 级联同步问题的完整解决流程
+- 技术突破总结（COO 动态训练、优化器迁移等）
+- 经验教训与问题排查检查清单
+
+**阅读时长：** 30-40 分钟
+
+---
+
+#### 12. [LNN_扩展任务规划书.md](./LNN_扩展任务规划书.md) 📋 ⭐ **v2.7 规划文档**
+**定位：** 后续扩展工作的任务规划与路线图
+
+**适合读者：** 项目管理者、开发者、研究人员
+
+**核心内容：**
+- 当前项目状态总结（已完成功能、验证实验）
+- 扩展优先级规划（P0-P4 网络层）
+- Phase 2-5 详细路线图（Transformer、Conv1d、高级卷积等）
+- Phase 2 详细任务分解（LayerNorm、Embedding、Attention）
+- 技术实现规范（代码规范、接口规范、测试规范）
+- 验证实验规划（ViT、GPT 等）
+- 风险与对策、里程碑与交付物
+
+**阅读时长：** 20-30 分钟
+
+---
+
 ### 元文档
 
-#### 7. [LNN_文档更新日志.md](./LNN_文档更新日志.md) 📋
+#### 8. [LNN_文档更新日志.md](./LNN_文档更新日志.md) 📋
 **定位：** 版本历史与设计决策记录
 
 **核心内容：**
@@ -144,6 +319,37 @@
 ---
 
 ## 🚀 快速开始路径
+
+### 路径 0：连接级物理剪枝（v2.5 新功能）
+```
+1. 连接级物理剪枝技术文档.md（附录 B.1 最小示例）
+2. LNN_连接级物理剪枝方案.md
+3. 运行 test/test_sparse_integration.py 验证环境
+```
+**适合：** 想要使用连接级剪枝的开发者
+
+**快速代码示例：**
+```python
+from src.core import SparseLifeLinear, EvolutionaryOptimizerWrapper
+
+# 创建稀疏模型
+model = nn.Sequential(
+    SparseLifeLinear(784, 256),
+    nn.ReLU(),
+    SparseLifeLinear(256, 10),
+)
+
+# 创建进化包装器
+optimizer = torch.optim.Adam(model.parameters())
+wrapper = EvolutionaryOptimizerWrapper(optimizer, model)
+wrapper.attach_hooks()
+
+# 训练中进化
+stats = wrapper.evolve_all(connection_prune_ratio=0.1, connection_grow_ratio=0.05)
+print(f"稀疏度: {model[0].sparsity:.1%}")
+```
+
+---
 
 ### 路径 1：快速上手（实践优先）
 ```
@@ -316,9 +522,59 @@ def example():
 | 文档版本 | 代码版本 | 状态 |
 |---------|---------|------|
 | v2.3 | LNN Academic v2.3 | Stable（生产可用） |
-| **v2.4** | **LNN Academic v2.4** | **Development（开发中）** |
+| v2.4 | LNN Academic v2.4 | Stable（生产可用） |
+| v2.5 | LNN Academic v2.5 | Stable（连接级剪枝扩展） |
+| v2.6 | LNN Academic v2.6 | Stable（扩展工具） |
+| v2.7 | LNN Academic v2.7 | Stable（混合粒度进化） |
+| v2.8 | LNN Academic v2.8 | Stable（统一进化层） |
+| **v3.0** | **LNN Academic v3.0** | **Stable（ResNet 完整实现）** ✅ 🎉 |
 
-**注意：** v2.4 的高级功能尚未完全实现，部分内容处于理论设计阶段。
+**v3.0 新增内容：** ⭐ **里程碑更新 - ResNet 完整统一进化**
+- **`UnifiedLifeBatchNorm2d`**：统一进化 BatchNorm2d - 配合 Conv2d 同步剪枝/生长
+- **`UnifiedLifeAdapter`**：统一进化残差适配器 - 支持 Shortcut 连接的进化
+- **`LNNBasicBlock`**：ResNet-18/34 基础块 - 2 个 Conv + BN + Adapter
+- **`LNNBottleneck`**：ResNet-50/101/152 瓶颈块 - 3 个 Conv + BN + Adapter
+- **`LNNResNet`**：完整 ResNet 模型 - 支持 ResNet-18/34/50/101/152 全系列
+- **`train_lnn_resnet_cifar.py`**：CIFAR-10/100 验证实验脚本
+- **`test_lnn_resnet.py`**：23 个单元测试全部通过
+- **完整进化日志**：连接剪枝、连接生长、Filter 剪枝、Filter 生长、BN 同步、级联同步
+
+**v2.8 新增内容：**
+- **`UnifiedLifeLinear`**：统一进化全连接层 - 同一层同时支持神经元级 + 连接级进化
+- **`UnifiedLifeConv2d`**：统一进化卷积层 - 同一层同时支持 Filter 级 + 连接级进化
+- **技术演进路线规范**：明确"分离验证 → 协同验证 → 统一融合"的演进阶段
+- **`test_unified_evolution.py`**：统一进化层测试套件
+- 文档更新：添加演进路线原则说明，避免技术路线偏离
+
+**v2.7 新增内容：**
+- **混合粒度进化**：神经元级 + 连接级协同工作
+- `SparseLifeBatchNorm2d`：连接级进化配套 BN
+- `SparseLifeAdapter`：连接级进化残差适配器
+- `SparseLifeResNetBlock`：稀疏 ResNet Block 示例
+- `train_hybrid_evolution.py`：混合进化训练脚本
+
+**v2.6 新增内容：**
+- `SparseModelExporter`：推理导出工具（CSR/Dense）
+- `GrowthStrategy`：高级生长策略（梯度投影、激活相关性）
+- `ConnectionEDHI`：连接级有效分化健康指数
+- `SparseCheckpointManager`：动态结构检查点管理
+- `ConvFCCascadeManager`：Conv-FC 自动级联
+
+**v2.5 新增内容：**
+- `SparseLifeLinear`：COO 格式稀疏全连接层
+- `SparseLifeConv2d`：COO 格式稀疏卷积层
+- `ConnectionImportanceEvaluator`：连接级重要性评估
+- `SparseEvolutionaryWrapper`：多层级联同步
+- `EvolutionaryOptimizerWrapper` 扩展：统一进化接口
+
+**验证实验：**
+- MNIST 单层：98.19% @ 63.8% 稀疏
+- MNIST 多层：**98.42%** @ 83.3% 稀疏
+- CIFAR-10：79.18% @ 77.2% 稀疏
+- 混合进化：✅ 神经元级 + 连接级协同验证通过
+- **ResNet-18 CIFAR-10**：✅ 统一进化训练验证通过 (v3.0)
+- **ResNet-50 CIFAR-10**：✅ Bottleneck 内部维度进化验证通过 (v3.0)
+- **单元测试**：✅ 23 个测试全部通过 (v3.0)
 
 ---
 
@@ -346,6 +602,6 @@ def example():
 
 ---
 
-**最后更新：** 2025-12-02  
-**下次审查：** Phase 1 完成时（预计 2025-12-05）
+**最后更新：** 2025-12-26  
+**最新版本：** v3.0.0 (ResNet 完整统一进化实现 🎉)
 

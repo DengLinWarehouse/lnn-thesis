@@ -166,7 +166,9 @@ class LifeLinear(nn.Module):
             n_norm = noise_ortho.flatten(1).norm(dim=1, keepdim=True).view(-1, 1) + 1e-8
             
             # Scaled Noise: N(0, 1) * scale * |w|
-            final_noise = noise_ortho * (noise_scale * w_norm / n_norm).view_as(noise_ortho)
+            # 使用广播机制而非 view_as，避免 n_new=1 时的 shape 不匹配问题
+            scale_factor = noise_scale * w_norm / n_norm  # [N, 1] 可广播到 [N, in_features]
+            final_noise = noise_ortho * scale_factor
             
             # 子神经元 = 父 + 噪声
             extension_weight = parent_weights + final_noise
