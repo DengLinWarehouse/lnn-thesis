@@ -326,6 +326,107 @@ class UnifiedLifeConv2d(nn.Module):
         return num_pruned
     
     # ============================================================
+    # Filter感知连接剪枝（方案A - 统一进化改进核心）
+    # ============================================================
+    
+    @torch.no_grad()
+    def filter_aware_connection_pruning(
+        self, 
+        optimizer: Optimizer, 
+        base_prune_ratio: float = 0.1,
+        filter_importance_weight: float = 0.5,
+        trigger_passive_death: bool = True  # 是否在内部触发被动死亡
+    ) -> Dict:
+        """
+        Filter感知的连接剪枝 - 方案A核心实现
+        
+        核心创新：连接剪枝时优先剪枝弱Filter的连接，使被动死亡更容易触发
+        
+        组合重要性 = (1 - α) × 连接重要性 + α × Filter重要性
+        弱Filter的连接获得更低分数，更容易被剪枝
+        
+        Args:
+            optimizer: 优化器，用于状态迁移
+            base_prune_ratio: 基础连接剪枝率
+            filter_importance_weight: Filter重要性权重α (0=纯连接, 1=纯Filter)
+        
+        Returns:
+            stats: 包含 total_pruned, passive_deaths, pruned_per_filter
+        """
+        stats = {
+            'total_pruned': 0, 
+            'passive_deaths': 0, 
+            'pruned_per_filter': [],
+            'filter_importance_weight': filter_importance_weight
+        }
+        
+        if base_prune_ratio <= 0 or self.num_connections <= 1:
+            return stats
+        
+        if self.out_channels == 0:
+            return stats
+        
+        device = self.connection_weights.device
+        
+        # 1. 获取Filter重要性（Fisher信息）
+        filter_importance = self.get_filter_importance()  # [out_channels]
+        filter_importance_norm = filter_importance / (filter_importance.max() + 1e-8)
+        
+        # 2. 获取连接重要性
+        connection_importance = self.get_connection_importance()  # [num_connections]
+        connection_importance_norm = connection_importance / (connection_importance.max() + 1e-8)
+        
+        # 3. 获取每个连接所属的Filter索引
+        out_c = self.connection_indices[0]  # [num_connections]
+        
+        # 4. 组合重要性：弱Filter的连接分数更低
+        # 将Filter重要性映射到每个连接
+        filter_scores = filter_importance_norm[out_c]  # [num_connections]
+        
+        # 组合分数：Filter越弱（分数越低），组合重要性越低，越容易被剪枝
+        combined_importance = (
+            (1 - filter_importance_weight) * connection_importance_norm +
+            filter_importance_weight * filter_scores
+        )
+        
+        # 5. 按组合重要性剪枝（分数低的优先剪枝）
+        num_to_prune = max(1, int(self.num_connections * base_prune_ratio))
+        num_to_keep = max(1, self.num_connections - num_to_prune)
+        
+        # 获取要保留的连接（组合重要性最高的）
+        _, keep_indices = torch.topk(combined_importance, num_to_keep, largest=True)
+        
+        # 创建保留掩码
+        keep_mask = torch.zeros(self.num_connections, dtype=torch.bool, device=device)
+        keep_mask[keep_indices] = True
+        
+        # 统计每个Filter被剪枝的连接数（剪枝前）
+        prune_mask = ~keep_mask
+        for f_idx in range(self.out_channels):
+            filter_conn_mask = (out_c == f_idx)
+            pruned_in_filter = (prune_mask & filter_conn_mask).sum().item()
+            stats['pruned_per_filter'].append(pruned_in_filter)
+        
+        # 6. 执行连接剪枝
+        stats['total_pruned'] = self._prune_connections_by_mask(optimizer, keep_mask)
+        
+        # 7. 检查并执行被动死亡（现在更可能触发！）
+        # 注意：在 Bottleneck 块中调用时，设置 trigger_passive_death=False
+        # 以便在块级别统一处理被动死亡和 BatchNorm 同步
+        if trigger_passive_death:
+            dead_count, alive_filters = self.prune_dead_filters(
+                optimizer, 
+                death_threshold=0.0,  # 严格模式：只有0连接才死亡
+                max_deaths=max(1, int(self.out_channels * 0.05))  # 每次最多5%的Filter死亡
+            )
+            stats['passive_deaths'] = dead_count
+        else:
+            # 只统计潜在的死亡数量，不实际执行
+            stats['passive_deaths'] = self.check_dead_filters(death_threshold=0.0)
+        
+        return stats
+    
+    # ============================================================
     # 被动Filter死亡检测
     # ============================================================
     
@@ -611,21 +712,71 @@ class UnifiedLifeConv2d(nn.Module):
     # ============================================================
     
     @torch.no_grad()
+    def evolve_with_filter_aware_pruning(
+        self,
+        optimizer: Optimizer,
+        connection_prune_ratio: float = 0.1,
+        filter_importance_weight: float = 0.5,
+        filter_grow_ratio: float = 0.05,
+        connection_grow_ratio: float = 0.05
+    ) -> Dict:
+        """
+        【方案A便捷接口】使用Filter感知连接剪枝的统一进化
+        
+        这是 evolve() 的简化封装，默认启用Filter感知剪枝。
+        
+        Args:
+            optimizer: 优化器
+            connection_prune_ratio: 连接剪枝比例
+            filter_importance_weight: Filter重要性权重 α∈[0,1]
+            filter_grow_ratio: Filter生长比例  
+            connection_grow_ratio: 连接生长比例
+        
+        Returns:
+            进化统计字典
+        """
+        return self.evolve(
+            optimizer,
+            filter_prune_ratio=0,  # 不主动剪枝Filter
+            connection_prune_ratio=connection_prune_ratio,
+            filter_grow_ratio=filter_grow_ratio,
+            connection_grow_ratio=connection_grow_ratio,
+            enable_passive_death=True,
+            filter_aware_pruning=True,  # 启用Filter感知剪枝
+            filter_importance_weight=filter_importance_weight
+        )
+    
+    @torch.no_grad()
     def evolve(self, optimizer: Optimizer,
                filter_prune_ratio: float = 0.1,
                connection_prune_ratio: float = 0.1,
                filter_grow_ratio: float = 0.05,
                connection_grow_ratio: float = 0.05,
-               enable_passive_death: bool = True) -> Dict:
+               enable_passive_death: bool = True,
+               filter_aware_pruning: bool = False,
+               filter_importance_weight: float = 0.5) -> Dict:
         """
         统一进化接口
         
         进化顺序：
-        1. 连接级剪枝
+        1. 连接级剪枝（可选Filter感知模式）
         2. 被动Filter死亡（可选）
-        3. 主动Filter剪枝
+        3. 主动Filter剪枝（已禁用，遵循LNN协同原则）
         4. 连接级生长
         5. Filter级生长
+        
+        Args:
+            optimizer: 优化器
+            filter_prune_ratio: Filter剪枝比例（当前被禁用）
+            connection_prune_ratio: 连接剪枝比例
+            filter_grow_ratio: Filter生长比例
+            connection_grow_ratio: 连接生长比例
+            enable_passive_death: 是否启用被动死亡检测
+            filter_aware_pruning: 🆕 是否启用Filter感知连接剪枝（方案A）
+            filter_importance_weight: 🆕 Filter重要性权重α (0=纯连接, 1=纯Filter)
+        
+        Returns:
+            进化统计字典
         """
         stats = {
             'before_filters': self.out_channels,
@@ -635,14 +786,30 @@ class UnifiedLifeConv2d(nn.Module):
             'pruned_filters_active': 0,
             'grown_connections': 0,
             'grown_filters': 0,
+            'filter_aware_pruning': filter_aware_pruning,
+            'filter_importance_weight': filter_importance_weight if filter_aware_pruning else None,
         }
         
         # 1. 连接级剪枝
         if connection_prune_ratio > 0:
-            stats['pruned_connections'] = self.prune_connections(optimizer, connection_prune_ratio)
+            if filter_aware_pruning:
+                # 🆕 方案A：Filter感知连接剪枝
+                # 优先剪枝弱Filter的连接，使被动死亡更容易触发
+                prune_stats = self.filter_aware_connection_pruning(
+                    optimizer,
+                    base_prune_ratio=connection_prune_ratio,
+                    filter_importance_weight=filter_importance_weight
+                )
+                stats['pruned_connections'] = prune_stats['total_pruned']
+                stats['pruned_filters_passive'] = prune_stats['passive_deaths']
+                stats['pruned_per_filter'] = prune_stats.get('pruned_per_filter', [])
+            else:
+                # 原始模式：纯连接重要性剪枝
+                stats['pruned_connections'] = self.prune_connections(optimizer, connection_prune_ratio)
         
         # 2. 被动Filter死亡（LNN协同原则：只有所有连接死亡才删除Filter）
-        if enable_passive_death:
+        # 注意：如果使用filter_aware_pruning，被动死亡已经在上面处理过了
+        if enable_passive_death and not filter_aware_pruning:
             dead_count, alive_indices = self.prune_dead_filters(optimizer)
             stats['pruned_filters_passive'] = dead_count
         

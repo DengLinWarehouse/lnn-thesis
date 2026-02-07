@@ -1,0 +1,189 @@
+# ============================================================
+# LNN 训练默认配置
+# ============================================================
+# 说明：所有实验配置都应继承此文件
+# 使用方式：在实验配置中添加 _base_: ['_base_/default.yaml']
+# 
+# 创建日期: 2026-01-27
+
+# ---------- 实验元信息 ----------
+experiment:
+  name: null                    # 实验名称（必填，会自动生成时间戳名称如果为null）
+  description: ""               # 实验描述
+  tags: []                      # 标签，用于分类和搜索
+  seed: 42                      # 随机种子
+  
+# ---------- 设备配置 ----------
+device:
+  type: auto                    # auto | cuda | cpu
+  gpu_id: 0                     # GPU编号
+  amp: false                    # 混合精度训练
+  num_workers: 0                # 数据加载线程数（Windows建议0）
+
+# ---------- 数据配置 ----------
+data:
+  dataset: covid_ct             # 数据集名称
+  data_root: ./data/input_data  # 数据根目录
+  num_classes: 3                # 分类数（COVID/NORMAL/Viral_Pneumonia）
+  batch_size: 32                # 批次大小
+  train_ratio: 0.9              # 训练集比例
+  input_size: 224               # 输入图像尺寸
+  augmentation:
+    enabled: true
+    random_crop: true
+    random_flip: true
+    rotation_range: 15
+    brightness_range: [0.8, 1.2]
+    contrast_range: [0.8, 1.2]
+
+# ---------- 模型配置 ----------
+model:
+  type: UnifiedLifeResNet50     # 模型类型
+  in_channels: 3                # 输入通道数
+  pretrained: false             # 是否使用预训练权重
+  
+# ---------- 训练配置 ----------
+training:
+  epochs: 100                   # 训练轮数
+  
+  optimizer:
+    type: Adam                  # Adam | SGD | AdamW
+    lr: 0.001                   # 学习率
+    weight_decay: 0.0001        # 权重衰减
+    # Adam专用
+    betas: [0.9, 0.999]
+    # SGD专用
+    momentum: 0.9
+    nesterov: true
+    
+  scheduler:
+    type: cosine                # cosine | step | plateau | none
+    # cosine专用
+    T_max: null                 # 默认等于epochs
+    eta_min: 0.00001
+    # step专用
+    step_size: 30
+    gamma: 0.1
+    # plateau专用
+    patience: 5
+    factor: 0.5
+    
+  warmup:
+    enabled: true
+    epochs: 5                   # 预热轮数（禁止进化）
+    
+  cooldown:
+    enabled: true
+    epochs: 5                   # 冷却轮数（禁止进化，只精调）
+    
+  early_stopping:
+    enabled: true
+    patience: 15
+    min_delta: 0.001
+    monitor: val_acc            # val_acc | val_loss
+    
+# ---------- 进化配置 ----------
+evolution:
+  enabled: true                 # 是否启用进化
+  
+  # 进化调度
+  scheduler:
+    type: adaptive              # adaptive | fixed | none
+    exploration_ratio: 0.3      # 探索期占比
+    convergence_ratio: 0.5      # 收敛期占比（精调期=1-收敛期）
+    
+  # 剪枝配置
+  pruning:
+    connection_ratio: 0.1       # 连接剪枝率
+    filter_ratio: 0.0           # Filter主动剪枝率（默认0，依赖被动死亡）
+    
+  # 生长配置
+  growth:
+    connection_ratio: 0.05      # 连接生长率
+    filter_ratio: 0.05          # Filter生长率
+    
+  # 被动死亡配置
+  passive_death:
+    enabled: true               # 是否启用被动死亡
+    threshold: 0.0              # 死亡阈值（0=严格模式：只有0连接才死亡）
+    
+  # 🆕 方案A：Filter感知剪枝
+  filter_aware:
+    enabled: false              # 是否启用
+    importance_weight: 0.5      # α参数 (0=纯连接, 1=纯Filter)
+    
+  # 保护机制
+  protection:
+    acc_drop_threshold: 0.10    # 准确率下降超过此值暂停进化
+    min_filters: 4              # 每层最少保留的Filter数
+    evolve_stem: false          # 是否进化stem层
+    evolve_fc: false            # 是否进化FC层
+
+# ---------- 输出配置 ----------
+output:
+  save_dir: ./experiments       # 保存根目录
+  save_best: true               # 保存最佳模型
+  save_last: true               # 保存最终模型
+  save_interval: 0              # 定期保存间隔（轮），0表示不定期保存
+  
+  # 日志配置
+  logging:
+    level: INFO                 # DEBUG | INFO | WARNING | ERROR
+    log_interval: 20            # 打印间隔（批次）
+    tensorboard: false          # TensorBoard
+    wandb: false                # Weights & Biases
+    
+  # 可视化
+  visualization:
+    plot_curves: true           # 绘制训练曲线
+    plot_sparsity: true         # 绘制稀疏度变化
+    save_format: png            # png | pdf | svg
+
+# ---------- 实验记录配置 ----------
+recording:
+  enabled: true                 # 是否启用自动记录
+  
+  # 记录内容
+  save_config: true             # 保存配置快照
+  save_environment: true        # 保存环境信息
+  save_git_info: true           # 保存Git信息
+  
+  # 指标记录
+  metrics:
+    interval: 1                 # 每N轮记录一次
+    include:                    # 记录的指标
+      - train_loss
+      - train_acc
+      - val_loss
+      - val_acc
+      - lr
+      - epoch_time
+      - memory_used
+  
+  # 进化记录
+  evolution:
+    enabled: true
+    include:
+      - pruned_connections
+      - grown_connections
+      - passive_deaths
+      - filter_sparsity
+      - connection_sparsity
+  
+  # 可视化
+  plots:
+    enabled: true
+    format: png                 # png | pdf | svg
+    dpi: 150
+    include:
+      - loss_curve
+      - accuracy_curve
+      - sparsity_curve
+      - passive_deaths
+      - lr_schedule
+  
+  # 实验注册
+  registry:
+    enabled: true
+    auto_tag: true              # 自动添加标签（如filter_aware）
+
