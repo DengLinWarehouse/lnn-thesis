@@ -77,13 +77,22 @@ class EvolutionaryOptimizerWrapper:
     def _discover_layers(self, model: nn.Module):
         """发现所有进化层"""
         for module in model.modules():
-            if isinstance(module, (LifeConv2d, LifeLinear)):
-                if not isinstance(module, (UnifiedLifeConv2d, UnifiedLifeLinear)):
+            # 神经元级进化层（排除统一级实现，避免重复计数）
+            if isinstance(module, (LifeConv2d, LifeLinear)) and not isinstance(
+                module, (UnifiedLifeConv2d, UnifiedLifeLinear)
+            ):
                 self.life_layers.append(module)
-            elif isinstance(module, (SparseLifeConv2d, SparseLifeLinear)):
-                if not isinstance(module, (UnifiedLifeConv2d, UnifiedLifeLinear)):
+                continue
+
+            # 连接级进化层（排除统一级实现，避免重复计数）
+            if isinstance(module, (SparseLifeConv2d, SparseLifeLinear)) and not isinstance(
+                module, (UnifiedLifeConv2d, UnifiedLifeLinear)
+            ):
                 self.sparse_layers.append(module)
-            elif isinstance(module, (UnifiedLifeConv2d, UnifiedLifeLinear)):
+                continue
+
+            # 统一级进化层
+            if isinstance(module, (UnifiedLifeConv2d, UnifiedLifeLinear)):
                 self.unified_layers.append(module)
     
     def chain(self, prev_layer: nn.Module, next_layer: nn.Module):

@@ -227,30 +227,36 @@ def build_model(config: dict, device):
     
     print(f"正在构建模型: {model_type}")
     
+    def _parse_depth(type_name: str) -> int:
+        if '101' in type_name:
+            return 101
+        if '50' in type_name:
+            return 50
+        # CT 项目当前默认对齐 ResNet-50/101
+        return 50
+
+    depth = _parse_depth(model_type)
+
     # 根据模型类型导入和构建
     if 'Unified' in model_type:
-        from models.lnn.networks.unified_life_resnet import UnifiedLifeResNet
-        model = UnifiedLifeResNet(
-            num_classes=num_classes,
-            in_channels=in_channels,
-            depth=50 if '50' in model_type else 34
-        )
+        from models.lnn.networks import UnifiedLifeResNet50, UnifiedLifeResNet101
+        ModelClass = UnifiedLifeResNet101 if depth == 101 else UnifiedLifeResNet50
+        model = ModelClass(num_classes=num_classes, in_channels=in_channels)
     elif 'Connection' in model_type:
-        from models.lnn.networks.connection_life_resnet import ConnectionLifeResNet
-        model = ConnectionLifeResNet(
-            num_classes=num_classes,
-            in_channels=in_channels,
-            depth=50 if '50' in model_type else 34
-        )
+        # 配置系统中的 “ConnectionLifeResNetXX” 对齐到 SparseLifeResNetXX（连接级进化）
+        from models.lnn.networks import SparseLifeResNet50, SparseLifeResNet101
+        ModelClass = SparseLifeResNet101 if depth == 101 else SparseLifeResNet50
+        model = ModelClass(num_classes=num_classes, in_channels=in_channels)
     elif 'Filter' in model_type:
-        from models.lnn.networks.filter_life_resnet import FilterLifeResNet
-        model = FilterLifeResNet(
-            num_classes=num_classes,
-            in_channels=in_channels,
-            depth=50 if '50' in model_type else 34
-        )
+        # 配置系统中的 “FilterLifeResNetXX” 对齐到 LifeResNetXX（Filter/神经元级进化）
+        from models.lnn.networks import LifeResNet50, LifeResNet101
+        ModelClass = LifeResNet101 if depth == 101 else LifeResNet50
+        model = ModelClass(num_classes=num_classes, in_channels=in_channels)
     else:
-        raise ValueError(f"未知的模型类型: {model_type}")
+        raise ValueError(
+            f"未知的模型类型: {model_type}. "
+            f"请使用 UnifiedLifeResNet50/101、ConnectionLifeResNet50/101、FilterLifeResNet50/101 等配置名。"
+        )
     
     model = model.to(device)
     print(f"[OK] Model loaded to {device}")

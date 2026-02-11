@@ -115,6 +115,17 @@ from .training.trainer import create_trainer
 from .visualization import LNNVisualizer
 
 # ============================================================
+# 监控模块（从原型项目迁移）
+# ============================================================
+
+from .monitoring import (
+    TopologyMetricsCalculator,
+    GradientFlowMonitor,
+    MitosisTracker,
+    LayerCouplingAnalyzer,
+)
+
+# ============================================================
 # 兼容性导入 - 保持向后兼容
 # ============================================================
 
@@ -198,6 +209,14 @@ __all__ = [
     # 可视化
     # ============================================================
     'LNNVisualizer',
+
+    # ============================================================
+    # 监控模块
+    # ============================================================
+    'TopologyMetricsCalculator',
+    'GradientFlowMonitor',
+    'MitosisTracker',
+    'LayerCouplingAnalyzer',
     
     # ============================================================
     # 兼容性别名
