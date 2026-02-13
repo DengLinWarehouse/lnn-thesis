@@ -29,7 +29,7 @@ class ConfigLoader:
     
     示例:
         loader = ConfigLoader()
-        config = loader.load('configs/experiments/unified_filter_aware.yaml')
+        config = loader.load('configs/experiments/unified_budget_targeted.yaml')
         
         # 带命令行覆盖
         config = loader.load('config.yaml', overrides={'training.epochs': 50})
@@ -228,7 +228,7 @@ def parse_overrides(override_list: List[str]) -> Dict[str, Any]:
     解析命令行覆盖参数列表
     
     格式：key1.key2=value
-    示例：['training.epochs=50', 'evolution.filter_aware.enabled=true']
+    示例：['training.epochs=50', 'evolution.budget_targeted.target_filter_ratio=0.05']
     
     Args:
         override_list: 覆盖参数列表
@@ -352,9 +352,10 @@ def get_default_config() -> Dict[str, Any]:
                 'connection_ratio': 0.05,
                 'filter_ratio': 0.05,
             },
-            'filter_aware': {
-                'enabled': False,
-                'importance_weight': 0.5,
+            'budget_targeted': {
+                'target_filter_ratio': 0.05,
+                'target_prune_intensity': 0.9,
+                'max_deaths': -1,
             },
         },
         'output': {
@@ -382,6 +383,6 @@ if __name__ == '__main__':
     
     # 测试覆盖解析
     print("\n覆盖参数解析测试:")
-    overrides = parse_overrides(['training.epochs=50', 'evolution.filter_aware.enabled=true'])
+    overrides = parse_overrides(['training.epochs=50', 'evolution.budget_targeted.target_filter_ratio=0.05'])
     print(f"  {overrides}")
 

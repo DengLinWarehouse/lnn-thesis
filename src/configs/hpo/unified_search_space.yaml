@@ -1,0 +1,72 @@
+# ============================================================
+# AutoHPO 搜索空间：统一进化策略
+# ============================================================
+# 说明：统一进化 = 连接级 + 神经元级（被动死亡 + 定向灭活）
+# 这是 LNN 的核心策略，搜索空间最大
+#
+# target_filter_ratio=0 退化为纯连接剪枝（消融对照组）
+# 创建日期: 2026-02-13
+
+# 基础配置（所有 trial 共享的固定配置）
+base_config: configs/experiments/unified_budget_targeted.yaml
+
+# 优化目标
+objective:
+  metric: best_val_acc          # 从 summary.json 读取的字段名
+  direction: maximize           # maximize | minimize
+
+# 搜索空间定义
+search_space:
+  # === 定向灭活核心参数 ===
+  evolution.budget_targeted.target_filter_ratio:
+    type: float
+    low: 0.0                    # 0 = 消融对照组
+    high: 0.15
+    description: "定向灭活目标Filter比例（0=禁用）"
+
+  evolution.budget_targeted.target_prune_intensity:
+    type: float
+    low: 0.7
+    high: 1.0
+    description: "目标Filter连接剪枝强度"
+
+  # === 连接级进化参数 ===
+  evolution.pruning.connection_ratio:
+    type: float
+    low: 0.05
+    high: 0.20
+    description: "连接剪枝率"
+
+  evolution.growth.connection_ratio:
+    type: float
+    low: 0.02
+    high: 0.10
+    description: "连接生长率"
+
+  # === Filter 生长参数 ===
+  evolution.growth.filter_ratio:
+    type: float
+    low: 0.02
+    high: 0.10
+    description: "Filter生长率"
+
+  # === 学习率 ===
+  training.optimizer.lr:
+    type: log_float             # 对数均匀采样
+    low: 0.0001
+    high: 0.01
+    description: "学习率"
+
+# 条件搜索空间
+# 当 target_filter_ratio=0 时不需要搜索 intensity
+conditions:
+  evolution.budget_targeted.target_prune_intensity:
+    depends_on: evolution.budget_targeted.target_filter_ratio
+    condition: "> 0"
+
+# 提前终止（可选）
+pruner:
+  type: MedianPruner
+  n_startup_trials: 3           # 前 3 次不剪枝（收集基线）
+  n_warmup_steps: 20            # 前 20 epoch 不剪枝（等 warmup 结束）
+  interval_steps: 5             # 每 5 个 epoch 检查一次

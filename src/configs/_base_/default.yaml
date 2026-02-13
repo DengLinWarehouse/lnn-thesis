@@ -107,11 +107,14 @@ evolution:
     enabled: true               # 是否启用被动死亡
     threshold: 0.0              # 死亡阈值（0=严格模式：只有0连接才死亡）
     
-  # 🆕 方案A：Filter感知剪枝
-  filter_aware:
-    enabled: false              # 是否启用
-    importance_weight: 0.5      # α参数 (0=纯连接, 1=纯Filter)
-    
+  # 定向灭活配置（统一进化的内置机制）
+  # target_filter_ratio=0 退化为纯连接重要性剪枝（用于消融对照组）
+  # target_filter_ratio>0 启用预算化定向灭活（推荐值: 0.05）
+  budget_targeted:
+    target_filter_ratio: 0.05   # 每次选为灭活目标的Filter比例（0=禁用，0.05=5%）
+    target_prune_intensity: 0.9 # 目标Filter连接的剪枝强度（90%）
+    max_deaths: -1              # 每步最大Filter死亡数（-1=默认上限5%）
+
   # 保护机制
   protection:
     acc_drop_threshold: 0.10    # 准确率下降超过此值暂停进化
@@ -185,5 +188,5 @@ recording:
   # 实验注册
   registry:
     enabled: true
-    auto_tag: true              # 自动添加标签（如filter_aware）
+    auto_tag: true              # 自动添加标签（如budget_targeted）
 

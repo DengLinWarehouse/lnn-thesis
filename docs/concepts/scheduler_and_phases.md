@@ -59,9 +59,9 @@ Filter/神经元级：
 - `evolution.passive_death.enabled`
 - `evolution.passive_death.threshold`
 
-方案A（Filter-aware）：
-- `evolution.filter_aware.enabled`
-- `evolution.filter_aware.importance_weight`
+预算化定向灭活（Budget-targeted）：
+- `evolution.budget_targeted.target_filter_ratio`（>0启用，=0禁用）
+- `evolution.budget_targeted.budget_ratio`
 
 ---
 

@@ -8,7 +8,7 @@
 
 - `experiment.name`：实验名（空值时通常自动生成）
 - `experiment.description`：实验描述（建议写一句话说明变更点）
-- `experiment.tags`：标签（如 `unified`、`filter_aware`、`ablation_alpha_0.3`）
+- `experiment.tags`：标签（如 `unified`、`budget_targeted`、`ablation`）
 - `experiment.seed`：随机种子（**必须固定并记录**）
 
 ---
@@ -89,10 +89,11 @@ Filter 级：
 相关分析见：
 - `../concepts/unified_evolution_failure_analysis.md`
 
-### 6.5 方案A（Filter-aware）
+### 6.5 预算化定向灭活（Budget-targeted）
 
-- `evolution.filter_aware.enabled`
-- `evolution.filter_aware.importance_weight`（α）
+- `evolution.budget_targeted.target_filter_ratio`（>0启用定向灭活，=0禁用，默认0.05）
+- `evolution.budget_targeted.budget_ratio`
+- `evolution.budget_targeted.importance_type`
 
 消融执行剧本见：
 - `../tutorials/ablation_guide.md`

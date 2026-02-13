@@ -22,9 +22,9 @@ evolution:
     enabled: true
     threshold: 0.0
     
-  filter_aware:
-    enabled: true
-    importance_weight: 0.6      # 稍高的Filter权重，促进被动死亡
+  budget_targeted:
+    target_filter_ratio: 0.10   # 激进：每步约10%的Filter被靶向
+    target_prune_intensity: 0.9
     
   protection:
     acc_drop_threshold: 0.15    # 放宽保护阈值

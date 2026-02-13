@@ -43,7 +43,7 @@
 
 - **症状**：连接稀疏度上升，但 Filter 稀疏度长期为 0%
 - **根因**：被动死亡条件“0 连接才死”在大卷积核上概率近 0
-- **建议**：优先使用 Filter-aware（方案A）或渐进阈值/保守主动剪枝（详见 `concepts/unified_evolution_failure_analysis.md`）
+- **建议**：优先使用预算化定向灭活（budget_targeted）或渐进阈值/保守主动剪枝（详见 `concepts/unified_evolution_failure_analysis.md`）
 
 ---
 
@@ -75,7 +75,7 @@
 1. Base 训练稳定（对照组）
 2. Life（神经元级）稳定（先不用 Unified）
 3. Sparse（连接级）稳定
-4. Unified + 方案A / 阈值策略（最后做）
+4. Unified + 预算化定向灭活 / 阈值策略（最后做）
 
 ---
 

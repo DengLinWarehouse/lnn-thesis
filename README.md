@@ -4,6 +4,10 @@
 
 本项目将 **LNN（Life Neural Network，生命神经网络）/ Dynamic Physical Sparsity** 的动态物理剪枝与生长机制，应用到 **ResNet-based 肺炎影像识别**（3 类：`COVID` / `NORMAL` / `Viral_Pneumonia`）任务中，目标是在保持诊断准确率的同时，实现**真实的参数压缩**与可解释的结构演化过程。
 
+> 重要澄清（避免论文表述失真）：
+> - **Filter/通道级物理剪枝（Life/Unified 中的 Filter 死亡）**：当层的通道维度真实变小（例如 `out_channels` 下降）时，参数量与后续稠密卷积 FLOPs 才会同步下降；导出为更小的稠密模型后，推理端通常能获得更直接的速度/显存收益。
+> - **连接级稀疏（Sparse/Unified）**：本工程当前实现通常会在 `forward()` 时重建稠密权重并调用稠密算子，因此训练阶段不必然带来显存/速度下降；其主要价值在于“可追踪的稀疏结构演化 + 最终可压缩/可导出的结构”。如需训练/推理端的稀疏加速，需要稀疏算子或结构化稀疏路径支持。
+
 本工程由原型项目 `DynamicPhysicalSparsity/` 演化而来：该原型用于验证 LNN 的核心原子层（`Life* / SparseLife* / UnifiedLife*`）、优化器状态迁移（`OptimizerPatcher`）与三阶段进化调度；本仓库则进一步工程化为可复现实验工程（CLI + YAML 配置系统 + 实验记录与可视化）。
 
 ---
@@ -48,13 +52,13 @@ python main.py predict --image path/to/image.png
 在 `src/` 目录运行：
 
 ```bash
-python train.py --config configs/experiments/unified_filter_aware.yaml
+python train.py --config configs/experiments/unified_budget_targeted.yaml
 ```
 
 你也可以用命令行覆盖配置（不改 yaml 文件）：
 
 ```bash
-python train.py --config configs/experiments/unified_filter_aware.yaml training.epochs=50
+python train.py --config configs/experiments/unified_budget_targeted.yaml training.epochs=50
 ```
 
 ---

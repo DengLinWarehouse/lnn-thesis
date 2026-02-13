@@ -43,13 +43,13 @@ data/
 
 ```bash
 cd src
-python train.py --config configs/experiments/unified_filter_aware.yaml
+python train.py --config configs/experiments/unified_budget_targeted.yaml
 ```
 
 你也可以临时覆盖参数（不改 yaml 文件）：
 
 ```bash
-python train.py --config configs/experiments/unified_filter_aware.yaml training.epochs=30
+python train.py --config configs/experiments/unified_budget_targeted.yaml training.epochs=30
 ```
 
 ---

@@ -203,8 +203,7 @@ def merge_args_to_config(config: Dict, args: 'argparse.Namespace',
         'lr': 'training.optimizer.lr',
         'batch_size': 'data.batch_size',
         'name': 'experiment.name',
-        'use_filter_aware': 'evolution.filter_aware.enabled',
-        'filter_importance_weight': 'evolution.filter_aware.importance_weight',
+        'target_filter_ratio': 'evolution.budget_targeted.target_filter_ratio',
         'connection_prune_ratio': 'evolution.pruning.connection_ratio',
         'filter_prune_ratio': 'evolution.pruning.filter_ratio',
         'connection_grow_ratio': 'evolution.growth.connection_ratio',
@@ -254,9 +253,9 @@ def get_experiment_name(config: Dict) -> str:
     
     # 添加关键特征
     features = []
-    if config.get('evolution', {}).get('filter_aware', {}).get('enabled'):
-        alpha = config.get('evolution', {}).get('filter_aware', {}).get('importance_weight', 0.5)
-        features.append(f"fa{alpha}")
+    r = config.get('evolution', {}).get('budget_targeted', {}).get('target_filter_ratio', 0.05)
+    if r and r > 0:
+        features.append(f"bt{r}")
     
     feature_str = "_".join(features) if features else ""
     
@@ -310,8 +309,8 @@ def get_key_hyperparameters(config: Dict) -> Dict[str, Any]:
         'epochs': config.get('training', {}).get('epochs'),
         'lr': config.get('training', {}).get('optimizer', {}).get('lr'),
         'batch_size': config.get('data', {}).get('batch_size'),
-        'filter_aware_enabled': config.get('evolution', {}).get('filter_aware', {}).get('enabled', False),
-        'filter_importance_weight': config.get('evolution', {}).get('filter_aware', {}).get('importance_weight'),
+        'target_filter_ratio': config.get('evolution', {}).get('budget_targeted', {}).get('target_filter_ratio', 0.05),
+        'target_prune_intensity': config.get('evolution', {}).get('budget_targeted', {}).get('target_prune_intensity'),
         'connection_prune_ratio': config.get('evolution', {}).get('pruning', {}).get('connection_ratio'),
         'filter_prune_ratio': config.get('evolution', {}).get('pruning', {}).get('filter_ratio'),
     }
@@ -325,7 +324,7 @@ if __name__ == '__main__':
             'optimizer': {'lr': 0.001}
         },
         'evolution': {
-            'filter_aware': {'enabled': True, 'importance_weight': 0.5}
+            'budget_targeted': {'target_filter_ratio': 0.05}
         }
     }
     
@@ -335,7 +334,7 @@ if __name__ == '__main__':
             'optimizer': {'lr': 0.001}
         },
         'evolution': {
-            'filter_aware': {'enabled': True, 'importance_weight': 0.7}  # 不同
+            'budget_targeted': {'target_filter_ratio': 0.10}  # 不同
         }
     }
     

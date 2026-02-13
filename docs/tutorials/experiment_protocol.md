@@ -15,7 +15,7 @@
 
 如要验证统一级改进，额外添加：
 
-- **Unified + Filter-aware（方案A）**
+- **Unified + 预算化定向灭活（Budget-targeted）**
 
 ---
 
@@ -39,14 +39,14 @@
 进入 `src/`，选择一个实验配置：
 
 ```bash
-python train.py --config configs/experiments/unified_filter_aware.yaml
+python train.py --config configs/experiments/unified_budget_targeted.yaml
 ```
 
 用命令行覆盖做消融（示例）：
 
 ```bash
-python train.py --config configs/experiments/unified_filter_aware.yaml \
-  evolution.filter_aware.importance_weight=0.3 \
+python train.py --config configs/experiments/unified_budget_targeted.yaml \
+  evolution.budget_targeted.budget_ratio=0.02 \
   training.epochs=50
 ```
 

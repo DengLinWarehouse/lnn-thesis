@@ -146,7 +146,6 @@ class EvolutionaryOptimizerWrapper:
             if hasattr(layer, 'evolve'):
                 layer_stats = layer.evolve(
                     self.optimizer,
-                    filter_prune_ratio=prune_ratio,
                     connection_prune_ratio=prune_ratio,
                     filter_grow_ratio=grow_ratio,
                     connection_grow_ratio=grow_ratio,
@@ -196,18 +195,20 @@ class UnifiedEvolutionWrapper:
             self.model.detach_importance_hooks()
     
     @torch.no_grad()
-    def evolve(self, filter_prune_ratio: float = 0.1, 
-               connection_prune_ratio: float = 0.1,
+    def evolve(self, connection_prune_ratio: float = 0.1,
                filter_grow_ratio: float = 0.05,
-               connection_grow_ratio: float = 0.05) -> Dict:
+               connection_grow_ratio: float = 0.05,
+               target_filter_ratio: float = 0.05,
+               target_prune_intensity: float = 0.9) -> Dict:
         """执行统一进化"""
         if hasattr(self.model, 'evolve'):
             stats = self.model.evolve(
                 self.optimizer,
-                filter_prune_ratio=filter_prune_ratio,
                 connection_prune_ratio=connection_prune_ratio,
                 filter_grow_ratio=filter_grow_ratio,
                 connection_grow_ratio=connection_grow_ratio,
+                target_filter_ratio=target_filter_ratio,
+                target_prune_intensity=target_prune_intensity,
             )
         else:
             stats = {'error': 'Model does not support evolve method'}

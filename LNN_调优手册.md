@@ -9,7 +9,8 @@
 5. [三阶段调度调优](#5-三阶段调度调优)
 6. [场景化配置方案](#6-场景化配置方案)
 7. [故障诊断与调优](#7-故障诊断与调优)
-8. [实验设计建议](#8-实验设计建议)
+8. [自动超参数优化 (AutoHPO)](#8-自动超参数优化-autohpo)
+9. [实验设计建议](#9-实验设计建议)
 
 ---
 
@@ -17,15 +18,26 @@
 
 ### 1.1 配置文件位置
 
-所有参数集中在 `src/configs/lnn_config.py` 中，分为以下几类：
+推荐使用 YAML 配置系统，配置文件位于 `src/configs/` 目录：
 
-| 配置类别 | 变量名 | 功能 |
-|---------|--------|------|
-| 数据配置 | `DATA_CONFIG` | 批大小、增强策略 |
-| 模型配置 | `MODEL_CONFIG` | 网络深度、通道数、进化策略 |
-| 进化配置 | `EVOLUTION_CONFIG` | 剪枝率、生长率、手术间隔 |
-| 训练配置 | `TRAINING_CONFIG` | 学习率、优化器、调度器 |
-| 输出配置 | `OUTPUT_CONFIG` | 保存路径、日志 |
+| 目录/文件 | 功能 |
+|---------|------|
+| `_base_/default.yaml` | 全局默认配置 |
+| `_base_/model/*.yaml` | 模型配置（3种策略） |
+| `_base_/evolution/*.yaml` | 进化策略配置 |
+| `experiments/*.yaml` | 具体实验配置 |
+
+**主要配置类别**：
+
+| 配置类别 | YAML路径 | 功能 |
+|---------|----------|------|
+| 数据配置 | `data.*` | 批大小、增强策略 |
+| 模型配置 | `model.*` | 网络类型、通道数 |
+| 进化配置 | `evolution.*` | 剪枝率、生长率、方案选择 |
+| 训练配置 | `training.*` | 学习率、优化器、调度器 |
+| 输出配置 | `output.*` | 保存路径、日志 |
+
+> 兼容方式：也可使用 `src/configs/lnn_config.py` 中的 Python 字典配置。
 
 ### 1.2 三种进化策略
 
@@ -242,8 +254,9 @@ EVOLUTION_CONFIG = {
 │  LifeResNet50.evolve(optimizer, prune_ratio, grow_ratio)   │
 │  SparseLifeResNet50.evolve(optimizer, prune_ratio, grow_ratio) │
 │  UnifiedLifeResNet50.evolve(optimizer,                      │
-│      filter_prune_ratio, connection_prune_ratio,            │
-│      filter_grow_ratio, connection_grow_ratio)              │
+│      connection_prune_ratio, filter_grow_ratio,             │
+│      connection_grow_ratio, target_filter_ratio,            │
+│      target_prune_intensity, max_deaths)                    │
 └─────────────────────────────────────────────────────────────┘
 ```
 
@@ -253,14 +266,17 @@ EVOLUTION_CONFIG = {
 EVOLUTION_CONFIG = {
     'pruning_mode': 'unified',  # 使用 UnifiedLifeResNet50
     
-    # 神经元级配置
-    'filter_prune_rate': 0.08,   # Filter剪枝率
-    'filter_grow_rate': 0.05,    # Filter生长率
-    
     # 连接级配置
-    'connection_prune_rate': 0.05,   # 连接剪枝率
-    'connection_grow_rate': 0.03,    # 连接生长率
-    'enable_passive_death': True,    # 允许被动神经元死亡检测
+    'connection_prune_rate': 0.10,   # 连接剪枝率
+    'connection_grow_rate': 0.05,    # 连接生长率
+    
+    # 定向灭活配置（target_filter_ratio>0 启用）
+    'target_filter_ratio': 0.05,     # 定向灭活目标Filter比例
+    'target_prune_intensity': 0.9,   # 目标Filter连接剪枝强度
+    
+    # Filter 生长
+    'filter_grow_rate': 0.05,        # Filter生长率
+    'enable_passive_death': True,    # 被动死亡检测
 }
 ```
 
@@ -289,10 +305,11 @@ stats = model.evolve(
 model = UnifiedLifeResNet50(num_classes=3)
 stats = model.evolve(
     optimizer,
-    filter_prune_ratio=0.1,        # Filter剪枝率
-    connection_prune_ratio=0.05,   # 连接剪枝率
+    connection_prune_ratio=0.1,    # 连接剪枝率
     filter_grow_ratio=0.05,        # Filter生长率
-    connection_grow_ratio=0.02     # 连接生长率
+    connection_grow_ratio=0.05,    # 连接生长率
+    target_filter_ratio=0.05,      # >0启用定向灭活，=0纯连接剪枝
+    target_prune_intensity=0.9,    # 目标Filter连接剪枝强度
 )
 
 # 返回统一统计
@@ -725,9 +742,53 @@ torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
 
 ---
 
-## 8. 实验设计建议
+## 8. 自动超参数优化 (AutoHPO)
 
-### 8.1 消融实验设计
+上述所有超参数都可以通过 AutoHPO 工具自动搜索最优值，无需手动逐一调试。
+
+### 工作原理
+
+AutoHPO 基于 Optuna 贝叶斯优化（TPE 采样器），用 20-30 次实验就能在大参数空间中找到近优解。每次 trial 在独立子进程中执行训练，保证 GPU 显存隔离。
+
+### 使用方式
+
+```bash
+# 安装依赖
+pip install optuna
+
+# 自动搜索统一进化的最优参数
+python -m tools.auto_hpo \
+    --search-space configs/hpo/unified_search_space.yaml \
+    --n-trials 30
+
+# 运行完成后查看结果
+cat experiments/hpo_unified_*/hpo_report.md     # 排名报告
+cat experiments/hpo_unified_*/best_params.yaml  # 最优参数
+```
+
+### 搜索空间自定义
+
+编辑 `configs/hpo/unified_search_space.yaml`，修改参数范围：
+
+```yaml
+search_space:
+  evolution.budget_targeted.target_filter_ratio:
+    type: float
+    low: 0.0
+    high: 0.15
+  training.optimizer.lr:
+    type: log_float
+    low: 0.0001
+    high: 0.01
+```
+
+详细文档见 `docs/AutoHPO_自动超参数优化方案.md`。
+
+---
+
+## 9. 实验设计建议
+
+### 9.1 消融实验设计
 
 | 实验ID | 变量 | 配置 | 目的 |
 |--------|------|------|------|
@@ -737,7 +798,7 @@ torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
 | E4 | 无调度 | 固定rate，无三阶段 | 验证调度器价值 |
 | E5 | 完整LNN | 默认配置 | 完整效果 |
 
-### 8.2 超参数敏感性实验
+### 9.2 超参数敏感性实验
 
 ```python
 # 剪枝率敏感性
@@ -750,7 +811,7 @@ surgery_intervals = [20, 50, 100, 200]
 min_channels_list = [4, 8, 16, 32]
 ```
 
-### 8.3 结果记录模板
+### 9.3 结果记录模板
 
 | 实验 | 准确率 | 参数量 | 压缩比 | 训练时间 | 备注 |
 |------|--------|--------|--------|---------|------|
@@ -758,7 +819,7 @@ min_channels_list = [4, 8, 16, 32]
 | E2 | | | | | |
 | ... | | | | | |
 
-### 8.4 可视化分析
+### 9.4 可视化分析
 
 ```python
 import pandas as pd

@@ -154,7 +154,6 @@ def test_unified_life_resnet50():
     optimizer = torch.optim.Adam(model.parameters(), lr=0.001)
     stats = model.evolve(
         optimizer,
-        filter_prune_ratio=0.1,
         connection_prune_ratio=0.1,
         filter_grow_ratio=0.05,
         connection_grow_ratio=0.05,

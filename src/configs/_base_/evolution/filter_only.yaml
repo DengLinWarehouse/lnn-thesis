@@ -19,7 +19,4 @@ evolution:
     
   passive_death:
     enabled: false              # 不需要被动死亡（直接主动剪枝）
-    
-  filter_aware:
-    enabled: false
 

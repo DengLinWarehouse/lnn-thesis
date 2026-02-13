@@ -27,7 +27,7 @@
 
 ### 2) 让 AI 生成实验复现协议
 
-“请根据 `LNN_实验操作指南.md` 的结构，为 CT 工程写 `docs/tutorials/experiment_protocol.md`，输出：实验分组（base/life/sparse/unified/filter-aware）、每组命令、必须记录的指标字段、产出图表清单、失败排查清单。”
+“请根据 `LNN_实验操作指南.md` 的结构，为 CT 工程写 `docs/tutorials/experiment_protocol.md`，输出：实验分组（base/life/sparse/unified/budget-targeted）、每组命令、必须记录的指标字段、产出图表清单、失败排查清单。”
 
 ### 3) 让 AI 从问题记录提炼‘最佳实践’
 

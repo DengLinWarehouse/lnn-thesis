@@ -10,7 +10,7 @@
 
 建议表头（你可按论文口径调整）：
 
-- Strategy（Base/Life/Sparse/Unified/Unified+FA）
+- Strategy（Base/Life/Sparse/Unified/Unified+BT）
 - Best Acc（%）
 - Compression（×）或 Params Reduced（%）
 - Connection Sparsity（%）
@@ -54,14 +54,14 @@
 
 1. **口径统一**：压缩比到底用“参数量”还是“有效连接数”？必须全篇一致  
 2. **类别映射固定**：class_to_idx 必须被记录，否则混淆标签会导致结论不可信  
-3. **策略命名统一**：Base/Life/Sparse/Unified/Unified+FA 的定义要写清楚（对应配置文件）
+3. **策略命名统一**：Base/Life/Sparse/Unified/Unified+BT 的定义要写清楚（对应配置文件）
 
 ---
 
 ## 4. 建议的“从实验到论文”工作流
 
 1. 先跑一轮 Base/Life/Sparse/Unified（各 1 次）拿到“能画图的最小结果”
-2. 再做 Unified 相关消融（α、阈值、强度）
+2. 再做 Unified 相关消融（budget_ratio、阈值、强度）
 3. 把每轮实验的摘要写入“实验登记表”（可以是一个表格文件或论文附录）
 4. 最后从登记表中挑选“代表性实验”生成论文主图
 

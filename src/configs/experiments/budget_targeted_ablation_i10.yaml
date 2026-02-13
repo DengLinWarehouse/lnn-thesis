@@ -1,0 +1,26 @@
+# ============================================================
+# 消融实验：极端剪枝强度（intensity=1.0）
+# ============================================================
+# 对照：与 intensity=0.9（推荐）对比
+# intensity=1.0 意味着目标 Filter 的连接当步全部清零 → 当步即死
+
+_base_:
+  - ../_base_/default.yaml
+  - ../_base_/model/unified_resnet50.yaml
+  - ../_base_/evolution/budget_targeted.yaml
+
+experiment:
+  name: budget_targeted_ablation_i10
+  description: "消融实验：target_prune_intensity=1.0（极端，当步即死）"
+  tags:
+    - unified
+    - budget_targeted
+    - ablation
+    - prune_intensity
+
+evolution:
+  budget_targeted:
+    target_prune_intensity: 1.0  # 极端：目标Filter连接全部清零
+
+training:
+  epochs: 100

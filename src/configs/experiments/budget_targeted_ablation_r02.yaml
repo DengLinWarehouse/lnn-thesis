@@ -1,0 +1,25 @@
+# ============================================================
+# 消融实验：保守目标比例（r=0.02）
+# ============================================================
+# 对照：与 r=0.05（推荐）和 r=0.10（激进）对比
+
+_base_:
+  - ../_base_/default.yaml
+  - ../_base_/model/unified_resnet50.yaml
+  - ../_base_/evolution/budget_targeted.yaml
+
+experiment:
+  name: budget_targeted_ablation_r02
+  description: "消融实验：target_ratio=0.02（保守）"
+  tags:
+    - unified
+    - budget_targeted
+    - ablation
+    - target_ratio
+
+evolution:
+  budget_targeted:
+    target_filter_ratio: 0.02   # 保守：每步只靶向 2% Filter
+
+training:
+  epochs: 100

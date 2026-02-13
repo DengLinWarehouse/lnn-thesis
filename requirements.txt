@@ -1,0 +1,19 @@
+# LNN 项目依赖
+# 安装方式: pip install -r requirements.txt
+
+# 核心深度学习框架
+torch>=2.0
+torchvision>=0.15
+
+# 数据处理
+numpy>=1.24
+Pillow>=9.0
+
+# 配置系统
+PyYAML>=6.0
+
+# 自动超参数优化 (AutoHPO)
+optuna>=3.0
+
+# 可视化（可选）
+matplotlib>=3.7

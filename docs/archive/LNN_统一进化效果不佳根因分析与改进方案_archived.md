@@ -41,6 +41,8 @@
 
 $$P(\text{Filter死亡}) = p^K$$
 
+> 注：这里的 \(p\) 指“**单条连接被剪掉的概率**”（剪枝率），不是“被保留概率”。若用保留概率 \(1-p\) 代入，会得到完全相反的结论（这是常见的口径错误来源）。
+
 #### 数值分析
 
 以ResNet-50 Stage3的3×3卷积为例：
@@ -173,7 +175,7 @@ ResNet-50 参数分布：
 
 ## 4. 改进方案
 
-### 4.1 方案A：Filter感知的连接剪枝（推荐）
+### 4.1 方案A：Filter感知的连接剪枝（推荐）-- 采用
 
 **核心思想**：让连接剪枝"有目的性"，优先剪除弱Filter的连接。
 
@@ -184,8 +186,12 @@ def filter_aware_connection_pruning(self, prune_ratio: float):
     """
     Filter感知的连接剪枝
     
-    策略：将连接重要性乘以其所属Filter的重要性倒数，
-    使弱Filter的连接更容易被剪除。
+    策略：在“连接重要性”基础上引入其所属 Filter 的重要性，使剪枝更倾向集中发生在弱 Filter 上，
+    从而更有可能触发严格被动死亡（0连接才死亡）。
+
+    注：本工程当前实现采用“归一化后凸组合”口径：
+      combined = (1-α) * conn_importance_norm + α * filter_importance_norm[filter_idx]
+    而非简单相乘。论文口径需与代码保持一致。
     """
     conn_importance = self.get_connection_importance()
     filter_importance = self.get_filter_importance()
@@ -193,15 +199,13 @@ def filter_aware_connection_pruning(self, prune_ratio: float):
     # 归一化Filter重要性
     filter_importance_norm = filter_importance / (filter_importance.max() + 1e-8)
     
-    # 弱Filter的连接获得更低的调整后重要性
-    # 调整因子：弱Filter → 0.5~1.0，强Filter → 1.0~1.5
-    adjustment_factor = 0.5 + filter_importance_norm[self.connection_indices[0]]
+    # 组合重要性（示意）：弱Filter的连接获得更低的组合分数，更容易被剪枝
+    filter_scores = filter_importance_norm[self.connection_indices[0]]
+    combined_importance = (1 - alpha) * conn_importance_norm + alpha * filter_scores
     
-    adjusted_importance = conn_importance * adjustment_factor
-    
-    # 基于调整后的重要性剪枝
+    # 基于组合重要性剪枝
     n_prune = int(self.num_connections * prune_ratio)
-    _, prune_indices = torch.topk(adjusted_importance, n_prune, largest=False)
+    _, prune_indices = torch.topk(combined_importance, n_prune, largest=False)
     
     # 执行剪枝...
 ```

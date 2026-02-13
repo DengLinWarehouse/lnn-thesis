@@ -2,10 +2,10 @@
 
 ## LNN 肺炎CT影像识别项目 - 统一配置管理方案
 
-**版本:** v1.1  
+**版本:** v1.2  
 **创建日期:** 2026-01-27  
-**更新日期:** 2026-01-27  
-**状态:** ✅ 已实现
+**更新日期:** 2026-02-11  
+**状态:** ✅ 已实现（代码已整理）
 
 ---
 
@@ -33,7 +33,7 @@
 ├─────────────────────────────────────────────────────────────┤
 │ 痛点3：配置分散                                              │
 │   - 训练参数、模型参数、进化参数分布在不同文件                 │
-│   - 新增功能（如方案A）需要修改多处代码                       │
+│   - 新增功能需要修改多处代码                                 │
 ├─────────────────────────────────────────────────────────────┤
 │ 痛点4：批量实验不便                                          │
 │   - 超参数搜索需要手动修改配置                                │
@@ -41,13 +41,13 @@
 └─────────────────────────────────────────────────────────────┘
 ```
 
-### 1.3 现有训练脚本参数统计
+### 1.3 现有训练入口
 
-| 脚本 | 参数数量 | 主要参数类别 |
-|------|----------|-------------|
-| `train_unified_life_resnet.py` | 10+ | epochs, lr, 剪枝率, 方案A等 |
-| `train_life_resnet.py` | 8+ | epochs, lr, 剪枝率等 |
-| `train_sparse_life_resnet.py` | 10+ | epochs, lr, 连接剪枝率等 |
+| 入口 | 说明 | 推荐度 |
+|------|------|--------|
+| `src/train.py` | 统一训练入口（YAML配置） | ★★★★★ 推荐 |
+| `scripts/train_lnn.py` | CLI脚本（argparse参数） | ★★★☆☆ 兼容 |
+| `src/main.py` | 多功能CLI（train/predict/compare） | ★★★☆☆ 兼容 |
 
 ---
 
@@ -95,14 +95,11 @@
 │   │   │   └── cosine_50e.yaml
 │   │   └── evolution/
 │   │       ├── standard.yaml
-│   │       └── filter_aware.yaml        # 方案A配置
+│   │       └── budget_targeted.yaml     # 预算化定向灭活配置
 │   │
 │   ├── experiments/                     # 具体实验配置
 │   │   ├── unified_baseline.yaml        # 统一进化基线
-│   │   ├── unified_filter_aware.yaml    # 方案A实验
-│   │   ├── ablation_alpha_0.3.yaml      # 消融实验
-│   │   ├── ablation_alpha_0.5.yaml
-│   │   └── ablation_alpha_0.7.yaml
+│   │   └── unified_budget_targeted.yaml # 预算化定向灭活实验
 │   │
 │   └── README.md                        # 配置使用说明
 ```
@@ -215,10 +212,11 @@ evolution:
     enabled: true               # 是否启用被动死亡
     threshold: 0.0              # 死亡阈值（0=严格模式）
     
-  # 🆕 方案A：Filter感知剪枝
-  filter_aware:
-    enabled: false              # 是否启用
-    importance_weight: 0.5      # α参数 (0=纯连接, 1=纯Filter)
+  # 预算化定向灭活
+  budget_targeted:
+    target_filter_ratio: 0.05   # >0启用定向灭活，=0禁用（默认0.05）
+    budget_ratio: 0.05          # 每轮最大灭活比例
+    importance_type: fisher     # 重要性评估方式
     
   # 保护机制
   protection:
@@ -248,23 +246,19 @@ output:
     save_format: png            # png | pdf | svg
 ```
 
-#### `_base_/evolution/filter_aware.yaml` - 方案A配置
+#### `_base_/evolution/budget_targeted.yaml` - 预算化定向灭活配置
 
 ```yaml
 # ============================================================
-# 方案A：Filter感知连接剪枝配置
+# 预算化定向灭活配置
 # ============================================================
-# 继承此配置以启用方案A
+# 继承此配置以启用预算化定向灭活
 
 evolution:
-  filter_aware:
-    enabled: true
-    importance_weight: 0.5      # 默认α=0.5
-    
-  # 方案A下推荐的剪枝配置
-  pruning:
-    connection_ratio: 0.1       # 保持默认
-    filter_ratio: 0.0           # 依赖被动死亡，不主动剪枝
+  budget_targeted:
+    target_filter_ratio: 0.05     # >0启用定向灭活，=0禁用
+    budget_ratio: 0.05            # 每轮最大灭活比例
+    importance_type: fisher       # 重要性评估方式
     
   passive_death:
     enabled: true               # 必须启用
@@ -273,23 +267,23 @@ evolution:
 
 ### 3.3 实验配置文件示例
 
-#### `experiments/unified_filter_aware.yaml` - 方案A完整实验
+#### `experiments/unified_budget_targeted.yaml` - 预算化定向灭活实验
 
 ```yaml
 # ============================================================
-# 实验：统一进化 + Filter感知剪枝（方案A）
+# 实验：统一进化 + 预算化定向灭活
 # ============================================================
-# 用法：python train.py --config configs/experiments/unified_filter_aware.yaml
+# 用法：python train.py --config configs/experiments/unified_budget_targeted.yaml
 
 _base_:
   - ../_base_/default.yaml
   - ../_base_/model/unified_life_resnet50.yaml
-  - ../_base_/evolution/filter_aware.yaml
+  - ../_base_/evolution/budget_targeted.yaml
 
 experiment:
-  name: unified_filter_aware_alpha05
-  description: "统一进化ResNet-50，启用方案A（α=0.5）"
-  tags: [unified, filter_aware, alpha_0.5]
+  name: unified_budget_targeted
+  description: "统一进化ResNet-50，启用预算化定向灭活"
+  tags: [unified, budget_targeted]
 
 training:
   epochs: 100
@@ -297,27 +291,8 @@ training:
     lr: 0.001
 
 evolution:
-  filter_aware:
-    importance_weight: 0.5      # α参数
-```
-
-#### `experiments/ablation_alpha_0.7.yaml` - 消融实验
-
-```yaml
-# ============================================================
-# 消融实验：α=0.7
-# ============================================================
-_base_:
-  - ./unified_filter_aware.yaml   # 继承方案A基线
-
-experiment:
-  name: ablation_alpha_0.7
-  description: "消融实验：测试α=0.7的效果"
-  tags: [ablation, alpha]
-
-evolution:
-  filter_aware:
-    importance_weight: 0.7        # 只覆盖α参数
+  budget_targeted:
+    budget_ratio: 0.05
 ```
 
 ---
@@ -432,7 +407,7 @@ def parse_overrides(args: List[str]) -> Dict:
     """解析命令行覆盖参数
     
     格式：--set key1.key2=value
-    示例：--set training.epochs=50 --set evolution.filter_aware.enabled=true
+    示例：--set training.epochs=50 --set evolution.budget_targeted.target_filter_ratio=0.08
     """
     overrides = {}
     for arg in args:
@@ -478,22 +453,15 @@ if __name__ == '__main__':
 
 ```bash
 # 使用配置文件训练
-python train.py --config configs/experiments/unified_filter_aware.yaml
+python train.py --config configs/experiments/unified_budget_targeted.yaml
 
 # 临时覆盖参数
-python train.py --config configs/experiments/unified_filter_aware.yaml \
+python train.py --config configs/experiments/unified_budget_targeted.yaml \
     --set training.epochs=50 \
-    --set evolution.filter_aware.importance_weight=0.7
-
-# 快速消融实验
-for alpha in 0.3 0.5 0.7; do
-    python train.py --config configs/experiments/unified_filter_aware.yaml \
-        --set evolution.filter_aware.importance_weight=$alpha \
-        --set experiment.name=ablation_alpha_$alpha
-done
+    --set evolution.budget_targeted.budget_ratio=0.03
 
 # 打印配置（不训练）
-python train.py --config configs/experiments/unified_filter_aware.yaml --dry-run
+python train.py --config configs/experiments/unified_budget_targeted.yaml --dry-run
 ```
 
 ---
@@ -545,7 +513,7 @@ python train.py --config configs/experiments/unified_filter_aware.yaml --dry-run
 experiments/
 ├── experiment_registry.json          # 🆕 实验注册表（全局索引）
 │
-├── unified_filter_aware_20260127_143052/
+├── unified_budget_targeted_20260127_143052/
 │   ├── config.yaml                   # 完整配置快照
 │   ├── environment.json              # 运行环境信息
 │   ├── git_info.json                 # Git版本信息
@@ -570,7 +538,7 @@ experiments/
 │   │
 │   └── summary.json                  # 实验摘要报告
 │
-└── ablation_alpha_0.7_20260127_150000/
+└── unified_baseline_20260127_150000/
     └── ...
 ```
 
@@ -584,12 +552,12 @@ experiments/
 
 _meta:
   created_at: "2026-01-27 14:30:52"
-  config_source: "configs/experiments/unified_filter_aware.yaml"
+  config_source: "configs/experiments/unified_budget_targeted.yaml"
   command_line_overrides:
-    - "evolution.filter_aware.importance_weight=0.7"
+    - "evolution.budget_targeted.budget_ratio=0.03"
 
 experiment:
-  name: unified_filter_aware_alpha07
+  name: unified_budget_targeted
   # ... 完整配置 ...
 ```
 
@@ -645,7 +613,7 @@ epoch,phase,pruned_connections,grown_connections,passive_deaths,filter_sparsity,
 ```json
 {
   "experiment": {
-    "name": "unified_filter_aware_alpha07",
+    "name": "unified_budget_targeted",
     "status": "completed",
     "start_time": "2026-01-27T14:30:52",
     "end_time": "2026-01-27T16:45:23",
@@ -672,8 +640,8 @@ epoch,phase,pruned_connections,grown_connections,passive_deaths,filter_sparsity,
   "key_hyperparameters": {
     "lr": 0.001,
     "epochs": 100,
-    "filter_aware_enabled": true,
-    "filter_importance_weight": 0.7
+    "target_filter_ratio": 0.05,
+    "budget_ratio": 0.05
   }
 }
 ```
@@ -700,11 +668,11 @@ epoch,phase,pruned_connections,grown_connections,passive_deaths,filter_sparsity,
     },
     {
       "id": "exp_002",
-      "name": "unified_filter_aware_alpha05",
-      "path": "unified_filter_aware_alpha05_20260127_120000",
+      "name": "unified_budget_targeted",
+      "path": "unified_budget_targeted_20260127_120000",
       "status": "completed",
       "created_at": "2026-01-27T12:00:00",
-      "tags": ["filter_aware", "alpha_0.5"],
+      "tags": ["budget_targeted", "unified"],
       "key_metrics": {
         "best_val_acc": 0.9234,
         "compression_ratio": 9.37,
@@ -727,7 +695,7 @@ epoch,phase,pruned_connections,grown_connections,passive_deaths,filter_sparsity,
 
 用法：
     python tools/compare_experiments.py exp_001 exp_002
-    python tools/compare_experiments.py --tag filter_aware
+    python tools/compare_experiments.py --tag budget_targeted
     python tools/compare_experiments.py --best-by val_acc --top 5
 """
 
@@ -766,16 +734,16 @@ def compare_experiments(exp_ids: List[str]) -> pd.DataFrame:
 3. 发现最优超参数组合
 """
 
-def analyze_alpha_effect():
-    """分析α参数对被动死亡和准确率的影响"""
-    experiments = registry.filter(tags=['ablation', 'alpha'])
+def analyze_budget_effect():
+    """分析预算化定向灭活参数对被动死亡和准确率的影响"""
+    experiments = registry.filter(tags=['ablation', 'budget_targeted'])
     
     data = []
     for exp in experiments:
         summary = load_summary(exp['path'])
         config = load_config(exp['path'])
         data.append({
-            'alpha': config['evolution']['filter_aware']['importance_weight'],
+            'budget_ratio': config['evolution']['budget_targeted']['budget_ratio'],
             'passive_deaths': summary['evolution']['total_passive_deaths'],
             'val_acc': summary['results']['best_val_acc'],
             'filter_sparsity': summary['compression']['filter_sparsity'],
@@ -786,19 +754,19 @@ def analyze_alpha_effect():
     # 绘制关系图
     fig, axes = plt.subplots(1, 3, figsize=(15, 5))
     
-    axes[0].plot(df['alpha'], df['passive_deaths'], 'o-')
-    axes[0].set_xlabel('α (Filter Importance Weight)')
+    axes[0].plot(df['budget_ratio'], df['passive_deaths'], 'o-')
+    axes[0].set_xlabel('Budget Ratio')
     axes[0].set_ylabel('Total Passive Deaths')
     
-    axes[1].plot(df['alpha'], df['val_acc'], 's-')
-    axes[1].set_xlabel('α')
+    axes[1].plot(df['budget_ratio'], df['val_acc'], 's-')
+    axes[1].set_xlabel('Budget Ratio')
     axes[1].set_ylabel('Best Val Accuracy')
     
-    axes[2].plot(df['alpha'], df['filter_sparsity'], '^-')
-    axes[2].set_xlabel('α')
+    axes[2].plot(df['budget_ratio'], df['filter_sparsity'], '^-')
+    axes[2].set_xlabel('Budget Ratio')
     axes[2].set_ylabel('Filter Sparsity')
     
-    plt.savefig('analysis/alpha_effect.png')
+    plt.savefig('analysis/budget_effect.png')
     return df
 ```
 
@@ -840,14 +808,14 @@ def diagnose_experiment(exp_path: str) -> Dict:
             'type': 'no_passive_death',
             'severity': 'info',
             'message': '未触发任何被动死亡',
-            'suggestion': '如果启用了方案A，考虑增加α参数'
+            'suggestion': '考虑启用预算化定向灭活或增大 budget_ratio'
         })
     elif total_deaths > 2000:
         issues.append({
             'type': 'excessive_death',
             'severity': 'warning',
             'message': f'被动死亡过多: {total_deaths}',
-            'suggestion': '可能导致模型容量不足，考虑降低α参数或增加生长率'
+            'suggestion': '可能导致模型容量不足，考虑降低 budget_ratio 或增加生长率'
         })
     
     # 3. 训练不稳定检测
@@ -966,7 +934,7 @@ recording:
   # 实验注册
   registry:
     enabled: true
-    auto_tag: true                  # 自动添加标签（如filter_aware）
+    auto_tag: true                  # 自动添加标签（如budget_targeted）
 ```
 
 ---
@@ -1008,7 +976,7 @@ recording:
 
 2. **创建实验配置**
    - 统一进化基线
-   - 方案A实验
+   - 预算化定向灭活实验
    - 消融实验模板
 
 ### 6.4 Phase 3 详细任务
@@ -1020,7 +988,7 @@ recording:
 ### 6.5 Phase 4 详细任务：实验记录系统 🆕
 
 1. **创建实验记录器模块**
-   - `src/utils/experiment_recorder.py` - 核心记录器
+   - `src/utils/experiment_logger.py` - 核心记录器（已集成）
    - `src/utils/environment_info.py` - 环境信息收集
    - `src/utils/git_utils.py` - Git信息收集
 
@@ -1162,7 +1130,7 @@ if args.config:
 | 进化配置 | `configs/_base_/evolution/*.yaml` | ✅ 完成 | 6种进化策略配置 |
 | 实验配置 | `configs/experiments/*.yaml` | ✅ 完成 | 5个示例实验 |
 | 统一训练入口 | `train.py` | ✅ 完成 | 基于配置的训练脚本 |
-| 实验记录器 | `utils/experiment_recorder.py` | ✅ 完成 | 自动记录配置和指标 |
+| 实验记录器 | `utils/experiment_logger.py` | ✅ 完成 | 自动记录配置和指标 |
 | 实验分析工具 | `tools/analyze_experiments.py` | ✅ 完成 | 对比、报告、敏感性分析 |
 
 ### 10.2 文件目录结构
@@ -1183,38 +1151,35 @@ src/configs/
 │   │   ├── connection_only.yaml
 │   │   ├── filter_only.yaml
 │   │   ├── unified_baseline.yaml
-│   │   ├── filter_aware.yaml      # 方案A
+│   │   ├── budget_targeted.yaml   # 预算化定向灭活
 │   │   ├── aggressive.yaml
 │   │   └── conservative.yaml
 │   └── schedule/
 └── experiments/
-    ├── unified_filter_aware.yaml  # 方案A实验
-    ├── unified_baseline.yaml      # 统一进化基线
-    ├── connection_evolution.yaml  # 连接级进化
-    ├── alpha_ablation_03.yaml     # α消融实验
-    └── alpha_ablation_07.yaml
+    ├── unified_budget_targeted.yaml # 预算化定向灭活实验
+    ├── unified_baseline.yaml        # 统一进化基线
+    └── connection_evolution.yaml    # 连接级进化
 ```
 
 ### 10.3 使用方式
 
 ```bash
 # 使用配置文件训练
-python train.py --config configs/experiments/unified_filter_aware.yaml
+python train.py --config configs/experiments/unified_budget_targeted.yaml
 
 # 配置文件 + 命令行覆盖
-python train.py --config configs/experiments/unified_filter_aware.yaml training.epochs=50
+python train.py --config configs/experiments/unified_budget_targeted.yaml training.epochs=50
 
 # 验证配置（不实际训练）
-python train.py --config configs/experiments/unified_filter_aware.yaml --validate-only
+python train.py --config configs/experiments/unified_budget_targeted.yaml --validate-only
 
 # Dry run（显示配置）
-python train.py --config configs/experiments/unified_filter_aware.yaml --dry-run
+python train.py --config configs/experiments/unified_budget_targeted.yaml --dry-run
 
 # 实验分析
 python tools/analyze_experiments.py list
 python tools/analyze_experiments.py compare exp1 exp2
 python tools/analyze_experiments.py report my_experiment
-python tools/analyze_experiments.py alpha-analysis
 ```
 
 ### 10.4 验证结果

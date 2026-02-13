@@ -125,13 +125,6 @@ from .monitoring import (
     LayerCouplingAnalyzer,
 )
 
-# ============================================================
-# 兼容性导入 - 保持向后兼容
-# ============================================================
-
-from .resnet import LifeResNetMedical, create_life_resnet
-
-
 __version__ = '2.0.0'
 
 __all__ = [
@@ -217,12 +210,6 @@ __all__ = [
     'GradientFlowMonitor',
     'MitosisTracker',
     'LayerCouplingAnalyzer',
-    
-    # ============================================================
-    # 兼容性别名
-    # ============================================================
-    'LifeResNetMedical',
-    'create_life_resnet',
 ]
 
 

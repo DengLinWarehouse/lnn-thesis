@@ -1,6 +1,6 @@
 ## 消融实验指南（Ablation Guide）
 
-本指南把“你真正需要写进论文的消融实验”整理为可执行的配置维度与运行方式，目标是：
+本指南把"你真正需要写进论文的消融实验"整理为可执行的配置维度与运行方式，目标是：
 
 - 每个消融点都有 **明确的配置字段** 与 **对照组**
 - 每次运行都能产出可写论文的表格/图
@@ -13,12 +13,12 @@
 
 ### 1.1 统一进化（Unified）相关
 
-- **A1：Filter-aware（方案A）是否启用**
+- **A1：预算化定向灭活是否启用**
   - 对照：`enabled=false`
   - 实验：`enabled=true`
 
-- **A2：α（Filter-aware 的权重）**
-  - 典型：0.3 / 0.5 / 0.7
+- **A2：budget_ratio（灭活预算比例）**
+  - 典型：0.02 / 0.05 / 0.10
 
 - **A3：被动死亡阈值**
   - 严格：0.0
@@ -52,9 +52,9 @@
 1. Base（不进化）跑通
 2. Life（神经元级）跑通
 3. Sparse（连接级）跑通
-4. Unified baseline（严格被动死亡，filter-aware 关闭）
-5. Unified + Filter-aware（方案A）
-6. 只在 Unified + Filter-aware 稳定后，才尝试“阈值放宽/渐进阈值”
+4. Unified baseline（严格被动死亡，定向灭活关闭）
+5. Unified + 预算化定向灭活
+6. 只在 Unified + 预算化定向灭活稳定后，才尝试"阈值放宽/渐进阈值"
 
 ---
 
@@ -62,14 +62,14 @@
 
 在 `src/` 目录执行：
 
-### 3.1 α 消融
+### 3.1 budget_ratio 消融
 
 ```bash
-python train.py --config configs/experiments/unified_filter_aware.yaml \
-  evolution.filter_aware.importance_weight=0.3
+python train.py --config configs/experiments/unified_budget_targeted.yaml \
+  evolution.budget_targeted.budget_ratio=0.02
 
-python train.py --config configs/experiments/unified_filter_aware.yaml \
-  evolution.filter_aware.importance_weight=0.7
+python train.py --config configs/experiments/unified_budget_targeted.yaml \
+  evolution.budget_targeted.budget_ratio=0.10
 ```
 
 ### 3.2 被动死亡阈值消融
@@ -85,7 +85,7 @@ python train.py --config configs/experiments/unified_baseline.yaml \
 ### 3.3 剪枝率/生长率消融
 
 ```bash
-python train.py --config configs/experiments/unified_filter_aware.yaml \
+python train.py --config configs/experiments/unified_budget_targeted.yaml \
   evolution.pruning.connection_ratio=0.05 \
   evolution.growth.connection_ratio=0.02
 ```
@@ -107,4 +107,3 @@ python train.py --config configs/experiments/unified_filter_aware.yaml \
 - acc 曲线对比
 - sparsity 曲线对比
 - Pareto（acc vs 压缩比）
-

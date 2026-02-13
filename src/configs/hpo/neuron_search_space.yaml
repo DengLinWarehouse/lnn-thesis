@@ -1,0 +1,47 @@
+# ============================================================
+# AutoHPO 搜索空间：神经元级进化策略
+# ============================================================
+# 说明：探索 Filter 级的剪枝/生长率和定向灭活参数
+# 连接剪枝率固定为默认值，专注搜索 Filter 级参数
+#
+# 创建日期: 2026-02-13
+
+base_config: configs/experiments/unified_budget_targeted.yaml
+
+objective:
+  metric: best_val_acc
+  direction: maximize
+
+search_space:
+  # === 定向灭活（控制 Filter 死亡行为） ===
+  evolution.budget_targeted.target_filter_ratio:
+    type: float
+    low: 0.01
+    high: 0.15
+    description: "定向灭活目标Filter比例"
+
+  evolution.budget_targeted.target_prune_intensity:
+    type: float
+    low: 0.7
+    high: 1.0
+    description: "目标Filter连接剪枝强度"
+
+  # === Filter 生长 ===
+  evolution.growth.filter_ratio:
+    type: float
+    low: 0.01
+    high: 0.15
+    description: "Filter生长率"
+
+  # === 学习率 ===
+  training.optimizer.lr:
+    type: log_float
+    low: 0.0001
+    high: 0.01
+    description: "学习率"
+
+pruner:
+  type: MedianPruner
+  n_startup_trials: 3
+  n_warmup_steps: 20
+  interval_steps: 5

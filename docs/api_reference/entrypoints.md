@@ -19,7 +19,7 @@
 
 ```bash
 cd src
-python train.py --config configs/experiments/unified_filter_aware.yaml
+python train.py --config configs/experiments/unified_budget_targeted.yaml
 ```
 
 ### B) `src/main.py`（推荐：演示/快速跑通）

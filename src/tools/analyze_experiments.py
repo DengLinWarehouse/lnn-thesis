@@ -155,8 +155,8 @@ def compare_experiments(exp_names: List[str], experiments_dir: str, output_dir: 
         ('被动死亡总数', 'total_passive_deaths', 'd', ''),
         ('最终Filter稀疏度', 'final_filter_sparsity', '.4f', ''),
         ('最终连接稀疏度', 'final_connection_sparsity', '.4f', ''),
-        ('Filter感知', 'filter_aware_enabled', '', ''),
-        ('α值', 'filter_importance_weight', '.2f', ''),
+        ('目标Filter比例(r)', 'target_filter_ratio', '.2f', ''),
+        ('剪枝强度', 'target_prune_intensity', '.2f', ''),
         ('训练时长(秒)', 'duration_seconds', '.1f', ''),
     ]
     
@@ -333,9 +333,12 @@ def generate_report(exp_name: str, experiments_dir: str, output_path: str = None
     
     report.append("\n## 模型配置")
     report.append(f"- 模型类型: {summary.get('model_type', '-')}")
-    report.append(f"- Filter感知剪枝: {'是' if summary.get('filter_aware_enabled') else '否'}")
-    if summary.get('filter_aware_enabled'):
-        report.append(f"- α参数: {summary.get('filter_importance_weight', 0)}")
+    r = summary.get('target_filter_ratio', 0)
+    report.append(f"- 定向灭活目标比例(r): {r}")
+    if r and r > 0:
+        report.append(f"- 剪枝强度: {summary.get('target_prune_intensity', 0)}")
+    else:
+        report.append(f"- 定向灭活: 禁用（纯连接重要性剪枝）")
     
     if config:
         report.append("\n## 详细配置")
@@ -377,11 +380,11 @@ def generate_report(exp_name: str, experiments_dir: str, output_path: str = None
     print(f"\n✅ 报告已保存到: {output_file}")
 
 
-def alpha_sensitivity_analysis(experiments_dir: str, output_dir: str = None):
-    """α参数敏感性分析"""
+def hyperparameter_sensitivity_analysis(experiments_dir: str, output_dir: str = None):
+    """预算化定向灭活超参数敏感性分析"""
     exp_dir = Path(experiments_dir)
     
-    # 收集所有启用filter_aware的实验
+    # 收集所有启用budget_targeted的实验
     results = []
     for item in exp_dir.iterdir():
         if item.is_dir():
@@ -390,31 +393,33 @@ def alpha_sensitivity_analysis(experiments_dir: str, output_dir: str = None):
                 with open(summary_path, 'r', encoding='utf-8') as f:
                     summary = json.load(f)
                 
-                if summary.get('filter_aware_enabled'):
+                if summary.get('target_filter_ratio', 0) > 0:
                     results.append({
                         'name': summary.get('name'),
-                        'alpha': summary.get('filter_importance_weight', 0),
+                        'target_ratio': summary.get('target_filter_ratio', 0),
+                        'intensity': summary.get('target_prune_intensity', 0),
                         'best_acc': summary.get('best_val_acc', 0),
                         'passive_deaths': summary.get('total_passive_deaths', 0),
                     })
     
     if not results:
-        print("没有找到启用Filter感知的实验")
+        print("没有找到启用预算化定向灭活的实验")
         return
     
-    # 按α排序
-    results.sort(key=lambda x: x['alpha'])
+    # 按target_ratio排序
+    results.sort(key=lambda x: x['target_ratio'])
     
-    print("\n" + "=" * 70)
-    print("  α参数敏感性分析")
-    print("=" * 70)
-    print(f"{'实验名称':<30} {'α值':>8} {'准确率':>10} {'被动死亡':>10}")
-    print("-" * 70)
+    print("\n" + "=" * 80)
+    print("  预算化定向灭活超参数敏感性分析")
+    print("=" * 80)
+    print(f"{'实验名称':<30} {'目标比例':>10} {'剪枝强度':>10} {'准确率':>10} {'被动死亡':>10}")
+    print("-" * 80)
     
     for r in results:
-        print(f"{r['name']:<30} {r['alpha']:>8.2f} {r['best_acc']:>9.2f}% {r['passive_deaths']:>10}")
+        print(f"{r['name']:<30} {r['target_ratio']:>10.2f} {r['intensity']:>10.2f} "
+              f"{r['best_acc']:>9.2f}% {r['passive_deaths']:>10}")
     
-    print("=" * 70)
+    print("=" * 80)
     
     # 生成图表
     if output_dir:
@@ -426,34 +431,34 @@ def alpha_sensitivity_analysis(experiments_dir: str, output_dir: str = None):
             output_path = Path(output_dir)
             output_path.mkdir(parents=True, exist_ok=True)
             
-            alphas = [r['alpha'] for r in results]
+            ratios = [r['target_ratio'] for r in results]
             accs = [r['best_acc'] for r in results]
             deaths = [r['passive_deaths'] for r in results]
             
             fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(14, 5))
             
-            # α vs 准确率
-            ax1.plot(alphas, accs, 'o-', markersize=10, linewidth=2)
-            ax1.set_xlabel('α (Filter Importance Weight)')
+            # target_ratio vs 准确率
+            ax1.plot(ratios, accs, 'o-', markersize=10, linewidth=2)
+            ax1.set_xlabel('Target Filter Ratio (r)')
             ax1.set_ylabel('Best Validation Accuracy (%)')
-            ax1.set_title('α Parameter vs Accuracy')
+            ax1.set_title('Target Ratio vs Accuracy')
             ax1.grid(True, alpha=0.3)
             
-            # α vs 被动死亡
-            ax2.plot(alphas, deaths, 's-', markersize=10, linewidth=2, color='orange')
-            ax2.set_xlabel('α (Filter Importance Weight)')
+            # target_ratio vs 被动死亡
+            ax2.plot(ratios, deaths, 's-', markersize=10, linewidth=2, color='orange')
+            ax2.set_xlabel('Target Filter Ratio (r)')
             ax2.set_ylabel('Total Passive Deaths')
-            ax2.set_title('α Parameter vs Passive Deaths')
+            ax2.set_title('Target Ratio vs Passive Deaths')
             ax2.grid(True, alpha=0.3)
             
             plt.tight_layout()
-            plt.savefig(output_path / 'alpha_sensitivity.png', dpi=150, bbox_inches='tight')
+            plt.savefig(output_path / 'budget_targeted_sensitivity.png', dpi=150, bbox_inches='tight')
             plt.close()
             
-            print(f"✅ 生成: {output_path / 'alpha_sensitivity.png'}")
+            print(f"  生成: {output_path / 'budget_targeted_sensitivity.png'}")
             
         except ImportError:
-            print("⚠️ 需要 matplotlib 来生成图表")
+            print("  需要 matplotlib 来生成图表")
 
 
 def main():
@@ -471,12 +476,12 @@ def main():
   # 生成单个实验报告
   python tools/analyze_experiments.py report my_experiment
   
-  # α敏感性分析
-  python tools/analyze_experiments.py alpha-analysis
+  # 超参数敏感性分析
+  python tools/analyze_experiments.py sensitivity
         """
     )
     
-    parser.add_argument('command', choices=['list', 'compare', 'report', 'alpha-analysis'],
+    parser.add_argument('command', choices=['list', 'compare', 'report', 'sensitivity'],
                         help='操作类型')
     parser.add_argument('experiments', nargs='*', default=[],
                         help='实验名称（compare和report命令需要）')
@@ -502,8 +507,8 @@ def main():
             return
         generate_report(args.experiments[0], args.experiments_dir, args.output)
     
-    elif args.command == 'alpha-analysis':
-        alpha_sensitivity_analysis(args.experiments_dir, args.output)
+    elif args.command == 'sensitivity':
+        hyperparameter_sensitivity_analysis(args.experiments_dir, args.output)
 
 
 if __name__ == '__main__':
