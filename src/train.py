@@ -329,12 +329,23 @@ def build_scheduler(optimizer, config: dict):
 
 def build_dataloader(config: dict):
     """构建数据加载器"""
+    import platform
+    
     data_config = config.get('data', {})
     batch_size = data_config.get('batch_size', 32)
     data_root = data_config.get('data_root', './data/input_data')
     train_ratio = data_config.get('train_ratio', 0.9)
     input_size = data_config.get('input_size', 224)
-    num_workers = config.get('device', {}).get('num_workers', 0)
+    num_workers = config.get('device', {}).get('num_workers', -1)
+    
+    # num_workers 自动推断：-1 表示自动
+    if num_workers < 0:
+        if platform.system() == 'Windows':
+            num_workers = 0   # Windows 多进程数据加载兼容性差
+        else:
+            # Linux/Mac：使用 CPU 核心数的一半（至少 2，最多 8）
+            cpu_count = os.cpu_count() or 4
+            num_workers = min(max(cpu_count // 2, 2), 8)
     
     # 数据增强
     train_transform = transforms.Compose([
@@ -372,13 +383,22 @@ def build_dataloader(config: dict):
     # 验证集使用不同的transform
     val_dataset.dataset = ImageFolder(data_root, transform=val_transform)
     
+    # DataLoader 参数：num_workers > 0 时启用 persistent_workers 和 prefetch
+    loader_kwargs = {
+        'pin_memory': True,
+        'num_workers': num_workers,
+    }
+    if num_workers > 0:
+        loader_kwargs['persistent_workers'] = True   # 避免每个 epoch 重建 worker
+        loader_kwargs['prefetch_factor'] = 2          # 每个 worker 预取 2 个批次
+    
     train_loader = DataLoader(
         train_dataset, batch_size=batch_size, shuffle=True,
-        num_workers=num_workers, pin_memory=True
+        **loader_kwargs
     )
     val_loader = DataLoader(
         val_dataset, batch_size=batch_size, shuffle=False,
-        num_workers=num_workers, pin_memory=True
+        **loader_kwargs
     )
     
     print(f"[OK] Dataset: {len(train_dataset)} train / {len(val_dataset)} val")

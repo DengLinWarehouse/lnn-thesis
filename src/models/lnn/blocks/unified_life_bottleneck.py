@@ -144,6 +144,56 @@ class UnifiedLifeBottleneck(nn.Module):
         return 1.0 - (self.mid_channels / self._original_mid_channels)
     
     # ============================================================
+    # 维度一致性保障
+    # ============================================================
+    
+    @torch.no_grad()
+    def _fix_bn(self, bn: nn.Module, expected_channels: int):
+        """修复单个 BN 层使其维度与期望通道数一致"""
+        if bn.num_features == expected_channels:
+            return
+        
+        device = bn.running_mean.device if bn.track_running_stats else (
+            bn.weight.device if bn.affine else torch.device('cpu'))
+        old_n = bn.num_features
+        new_n = expected_channels
+        
+        # 修复 running stats
+        if bn.track_running_stats:
+            if new_n < old_n:
+                bn.running_mean = bn.running_mean[:new_n].clone()
+                bn.running_var = bn.running_var[:new_n].clone()
+            else:
+                bn.running_mean = torch.cat([bn.running_mean,
+                    torch.zeros(new_n - old_n, device=device)])
+                bn.running_var = torch.cat([bn.running_var,
+                    torch.ones(new_n - old_n, device=device)])
+        
+        # 修复可训练参数
+        if bn.affine:
+            if new_n < old_n:
+                bn.weight = nn.Parameter(bn.weight.data[:new_n].clone())
+                bn.bias = nn.Parameter(bn.bias.data[:new_n].clone())
+            else:
+                bn.weight = nn.Parameter(torch.cat([bn.weight.data,
+                    torch.ones(new_n - old_n, device=device)]))
+                bn.bias = nn.Parameter(torch.cat([bn.bias.data,
+                    torch.zeros(new_n - old_n, device=device)]))
+        
+        bn.num_features = new_n
+    
+    def _ensure_bn_sync(self):
+        """
+        进化后维度一致性检查与自动修复。
+        
+        确保每个 BN 层的 num_features 与其前置 Conv 的 out_channels 精确匹配。
+        通道链: conv1(→mid) → bn1(mid) → conv2(mid→mid) → bn2(mid) → conv3(→out) → bn3(out)
+        """
+        self._fix_bn(self.bn1, self.conv1.out_channels)
+        self._fix_bn(self.bn2, self.conv2.out_channels)
+        self._fix_bn(self.bn3, self.conv3.out_channels)
+    
+    # ============================================================
     # 统一进化接口
     # ============================================================
     
@@ -282,6 +332,11 @@ class UnifiedLifeBottleneck(nn.Module):
             grow_stats = self._grow_mid_filters(optimizer, filter_grow_ratio)
             stats['mid_channel_grown'] = grow_stats.get('grown', 0)
         
+        # 7. 进化后维度一致性修复
+        #    防止 grow_filters / prune_dead_filters 因 mitosis 跳过等原因
+        #    导致 Conv 输出通道数与 BN 的 num_features 不匹配
+        self._ensure_bn_sync()
+        
         # 更新统计
         stats['after_mid_channels'] = self.conv1.out_channels
         stats['after_connections'] = self.total_connections
@@ -399,16 +454,19 @@ class UnifiedLifeBottleneck(nn.Module):
         n_grow = max(1, int(self.conv2.out_channels * grow_ratio))
         
         # 生长新Filter（Mitosis策略）
-        actual_grown = self.conv1.grow_filters(optimizer, n_grow, strategy='mitosis')
+        # 注意：每一步都必须用实际返回的生长数量，因为 mitosis 可能跳过空Filter
+        actual_grown_conv1 = self.conv1.grow_filters(optimizer, n_grow, strategy='mitosis')
         
-        if actual_grown > 0:
-            self.bn1.sync_grow(optimizer, actual_grown)
-            self.conv2.grow_in_channels(optimizer, actual_grown)
-            self.conv2.grow_filters(optimizer, actual_grown, strategy='mitosis')
-            self.bn2.sync_grow(optimizer, actual_grown)
-            self.conv3.grow_in_channels(optimizer, actual_grown)
+        if actual_grown_conv1 > 0:
+            self.bn1.sync_grow(optimizer, actual_grown_conv1)
+            self.conv2.grow_in_channels(optimizer, actual_grown_conv1)
+            
+            # conv2 的 grow_filters 可能返回与请求不同的数量
+            actual_grown_conv2 = self.conv2.grow_filters(optimizer, actual_grown_conv1, strategy='mitosis')
+            self.bn2.sync_grow(optimizer, actual_grown_conv2)
+            self.conv3.grow_in_channels(optimizer, actual_grown_conv2)
         
-        stats['grown'] = actual_grown
+        stats['grown'] = actual_grown_conv1
         return stats
     
     @torch.no_grad()

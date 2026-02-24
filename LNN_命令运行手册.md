@@ -275,6 +275,126 @@ experiments/hpo_unified_20260213_150000/
     └── ...
 ```
 
+### 4.4 多 GPU 并行与全量实验批处理
+
+#### 多 GPU 并行 HPO（三种策略同时跑）
+
+如果服务器有多张 GPU，可以让三种进化策略各占一张卡**同时**进行 HPO：
+
+```bash
+# 3 卡并行：GPU 0/1/2 各跑一种策略
+python -m tools.run_all_experiments --phase hpo --gpus 0,1,2 --hpo-trials 30
+
+# 2 卡并行：自动调度（先完成的 GPU 接手下一个任务）
+python -m tools.run_all_experiments --phase hpo --gpus 0,1 --hpo-trials 30
+```
+
+也可以手动在不同终端里分别启动（效果等价）：
+
+```bash
+# 终端 1 (GPU 0)
+python -m tools.auto_hpo --search-space configs/hpo/unified_search_space.yaml \
+    --n-trials 30 --gpu-id 0
+
+# 终端 2 (GPU 1)
+python -m tools.auto_hpo --search-space configs/hpo/connection_search_space.yaml \
+    --n-trials 30 --gpu-id 1
+
+# 终端 3 (GPU 2)
+python -m tools.auto_hpo --search-space configs/hpo/neuron_search_space.yaml \
+    --n-trials 30 --gpu-id 2
+```
+
+#### 一键全量实验（推荐）
+后台运行：nohup + 命令
+
+`run_all_experiments` 脚本可以**一键依次执行**所有实验阶段：
+
+```bash
+# 快速测试
+python -m tools.run_all_experiments --gpus 0,1,2 \
+    --hpo-trials 3 --train-epochs 5
+
+# 全部跑（HPO + 正式训练 + 轻量化对比 + 知识验证）
+python -m tools.run_all_experiments --gpus 0,1,2 \
+    --hpo-trials 30 --train-epochs 100
+
+# 单 GPU 全部串行（适合单卡服务器）
+python -m tools.run_all_experiments --hpo-trials 20 --train-epochs 100
+```
+
+#### 分阶段执行
+
+```bash
+# 阶段1：只跑 HPO 超参数搜索
+python -m tools.run_all_experiments --phase hpo --gpus 0,1,2 --hpo-trials 30
+
+# 阶段2：只跑正式训练（核心策略 + 消融实验，共 7 个）
+python -m tools.run_all_experiments --phase train --gpus 0,1 --train-epochs 100
+
+# 阶段3：只跑辅助实验（轻量化对比 + 预训练知识验证）
+python -m tools.run_all_experiments --phase auxiliary
+```
+
+#### 查看任务计划（不执行）
+
+```bash
+python -m tools.run_all_experiments --dry-run
+```
+
+输出示例：
+```
+============================================================
+  全量实验批处理
+============================================================
+  执行阶段: all
+  总任务数: 13
+  GPU: [0, 1, 2] (并行)
+
+  任务列表:
+     1. [hpo   ] HPO-统一进化
+     2. [hpo   ] HPO-连接级进化
+     3. [hpo   ] HPO-神经元级进化
+     4. [train ] 训练-统一进化(HPO最优参数)
+     5. [train ] 训练-统一进化(基线,无定向灭活)
+     6. [train ] 训练-连接级进化(HPO最优参数)
+     7. [train ] 训练-神经元级进化(HPO最优参数)
+     8. [train ] 消融-定向灭活r=0.02
+     9. [train ] 消融-定向灭活r=0.10
+    10. [train ] 消融-定向灭活i=1.0
+    11. [script] 对比-MobileNetV3训练
+    12. [script] 对比-剪枝vs轻量化报告
+    13. [script] 验证-下载ImageNette
+```
+
+#### 全量实验的执行流程
+
+```
+Phase 1: HPO 搜索最优超参数 → 结果保存到 experiments/hpo_studies/*.db
+                ↓
+Phase 2: 正式训练自动加载 HPO 最优参数 → 核心策略使用最优参数，消融实验使用固定参数
+                ↓
+Phase 3: 辅助实验（轻量化对比 + 知识验证）
+```
+
+> **HPO 参数自动注入**: Phase 2 开始前，脚本会从 `experiments/hpo_studies/` 读取 HPO 找到的最优参数，自动注入到对应策略的正式训练中。无需手动复制参数。如果 HPO 尚未运行或无历史数据，则使用默认配置。
+
+#### 全量实验的任务说明
+
+| 阶段 | 任务 | 参数来源 | 说明 |
+|------|------|---------|------|
+| HPO | 统一进化 HPO | 搜索空间 YAML | 搜索最优超参数（6 维空间） |
+| HPO | 连接级进化 HPO | 搜索空间 YAML | 搜索连接剪枝/生长参数 |
+| HPO | 神经元级进化 HPO | 搜索空间 YAML | 搜索 Filter 定向灭活参数 |
+| 训练 | 统一进化 | **HPO 最优参数** | 核心策略正式训练 |
+| 训练 | 统一进化(基线) | 默认配置 | 无定向灭活对照组 |
+| 训练 | 连接级进化 | **HPO 最优参数** | 纯连接级进化 |
+| 训练 | 神经元级进化 | **HPO 最优参数** | 纯 Filter 级进化 |
+| 训练 | 消融实验 (3 组) | 固定参数 | 定向灭活超参数消融 |
+| 辅助 | MobileNetV3 训练 | 默认 | 轻量化原生模型对比 |
+| 辅助 | 剪枝 vs 轻量化报告 | - | 生成对比分析报告 |
+| 辅助 | ImageNette 下载 | - | 预训练知识验证数据集 |
+
 ---
 
 ## 5. 测试与验证
@@ -597,6 +717,28 @@ python src/tools/analyze_experiments.py list
 
 # 对比实验
 python src/tools/analyze_experiments.py compare exp1 exp2
+
+# ========== 多 GPU 并行 / 全量实验 ==========
+
+# 查看任务计划
+python -m tools.run_all_experiments --dry-run
+
+# 三卡并行全量实验（HPO + 训练 + 对比 + 验证）
+python -m tools.run_all_experiments --gpus 0,1,2 --hpo-trials 30 --train-epochs 100
+
+# 单卡串行全量
+python -m tools.run_all_experiments --hpo-trials 20 --train-epochs 100
+
+# 只跑 HPO（三策略并行）
+python -m tools.run_all_experiments --phase hpo --gpus 0,1,2 --hpo-trials 30
+
+# 只跑正式训练（双卡并行）
+python -m tools.run_all_experiments --phase train --gpus 0,1 --train-epochs 100
+
+# 手动多终端并行 HPO
+python -m tools.auto_hpo --search-space configs/hpo/unified_search_space.yaml --n-trials 30 --gpu-id 0
+python -m tools.auto_hpo --search-space configs/hpo/connection_search_space.yaml --n-trials 20 --gpu-id 1
+python -m tools.auto_hpo --search-space configs/hpo/neuron_search_space.yaml --n-trials 20 --gpu-id 2
 
 # ========== 辅助工具 ==========
 

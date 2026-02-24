@@ -18,7 +18,7 @@ device:
   type: auto                    # auto | cuda | cpu
   gpu_id: 0                     # GPU编号
   amp: false                    # 混合精度训练
-  num_workers: 0                # 数据加载线程数（Windows建议0）
+  num_workers: -1               # 数据加载线程数（-1=自动：Linux取CPU核心数/2, Windows取0）
 
 # ---------- 数据配置 ----------
 data:
