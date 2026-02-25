@@ -10,7 +10,7 @@
 /outputs/
 /runs/
 /logs/
-
+服务器训练实验数据/
 # 模型权重文件
 *.pth
 *.pt

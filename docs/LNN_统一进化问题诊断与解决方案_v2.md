@@ -602,12 +602,66 @@ while len(new_connections) < n_new and attempts < max_attempts:
 |:-----|:-----|:---------|
 | v1.0 (根因分析) | 2026-01-18 | 首次发布，推荐方案C(短期)+A(长期) |
 | v1.0 (审计报告) | 2026-02-13 | 口径纠偏，推荐方案A' |
-| **v2.0 (本文档)** | **2026-02-13** | **合并两份文档，新增代码审计、多轮收敛分析、修复方案** |
+| v2.0 | 2026-02-13 | 合并两份文档，新增代码审计、多轮收敛分析、修复方案 |
+| **v2.1 (本文档)** | **2026-02-25** | **新增第9节：长训练崩溃根因分析与修复（6项安全保护机制）** |
 
 ### C. 旧文档归档位置
 
 - `docs/archive/审计报告_统一进化与物理稀疏实现审计_archived.md`
 - `docs/archive/LNN_统一进化效果不佳根因分析与改进方案_archived.md`
+
+---
+
+## 9. 2026-02-25 补充：长训练崩溃根因与修复
+
+### 9.1 崩溃现象（来自服务器实验数据 202602251636）
+
+在 100 epoch 的长训练中发现：
+
+- **所有涉及 Filter 进化（统一进化 + 神经元级进化）的 Trial 全部崩溃**
+  - `final_val_acc = 34.19%`（退化至 3 分类的随机猜测水平）
+  - `final_val_loss = NaN`（数值爆炸）
+  - 最佳准确率出现在极早期 epoch 5~14，之后持续恶化
+- **连接级进化不崩溃**（作为对照）
+  - `best_val_acc = 97.17%`，`final_val_acc = 96.92%` — 始终健康
+  - 连接稀疏度保持在 14.8%~36.8%
+
+### 9.2 崩溃根因
+
+**"剪枝-生长"正反馈陷阱**：
+
+1. 定向灭活杀死大量 Filter 连接 → 触发被动死亡
+2. Mitosis 补偿性大量生长新 Filter → 新 Filter 连接稀疏、脆弱
+3. 下一轮进化又杀死这些脆弱连接 → 更多被动死亡
+4. 循环加速 → 连接稀疏度逼近 100% → 模型坍塌 → loss = NaN
+
+具体数据证据：
+- 统一进化 Trial 7：被动死亡 7816 个，连接稀疏度 99.5%，Filter 稀疏度 81.6%
+- 神经元进化 Trial 17：被动死亡 **49443** 个，连接稀疏度 99.997%，Filter 稀疏度 -4.30（净增长）
+
+### 9.3 实施的修复措施
+
+| 级别 | 修复 | 位置 | 说明 |
+|------|------|------|------|
+| P0 | 稀疏度上限硬停 | `train.py:evolve_model()` | conn_sparsity > 80% 自动停止所有进化 |
+| P0 | NaN 检测早停 | `train.py:run_training()` | loss 出现 NaN/Inf 时立即终止训练，保留最佳模型 |
+| P0 | 准确率骤降保护 | `train.py:evolve_model()` | val_acc 相比 best_acc 下降超 10% 时暂停进化 5 个 epoch |
+| P1 | 被动死亡上限 | `unified_life_bottleneck.py` | max_deaths 默认从 5% 降至 2%（每轮最多删除 2% 的 Filter） |
+| P1 | Mitosis 冻结 | `unified_life_bottleneck.py` | 块级 conn_sparsity > 70% 时冻结 Filter 生长 |
+| P1 | 连接生长冻结 | `unified_life_bottleneck.py` | 块级 conn_sparsity > 85% 时冻结连接生长 |
+| P1 | 稀疏度感知衰减 | `train.py:evolve_model()` | 接近稀疏度上限时自动按比例降低进化力度 |
+
+### 9.4 配置新增参数
+
+`evolution.protection` 下新增：
+
+| 参数 | 默认值 | 说明 |
+|------|--------|------|
+| `max_connection_sparsity` | 0.80 | 连接稀疏度硬上限 |
+| `max_filter_sparsity` | 0.50 | Filter 稀疏度硬上限 |
+| `sparsity_cooldown_factor` | true | 自动力度衰减 |
+| `acc_drop_pause_epochs` | 5 | 准确率骤降后暂停进化的 epoch 数 |
+| `nan_early_stop` | true | NaN 时早停 |
 
 ### D. 参考文献
 
@@ -619,5 +673,5 @@ while len(new_connections) < n_new and attempts < max_attempts:
 ---
 
 **文档维护者:** 首席神经网络研究科学家
-**最后更新:** 2026-02-13
-**下次评审:** Bug #1 和 #2 修复并验证后
+**最后更新:** 2026-02-25
+**下次评审:** 崩溃修复后重新运行 100 epoch 实验验证

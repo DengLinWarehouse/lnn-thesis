@@ -310,7 +310,7 @@ class UnifiedLifeBottleneck(nn.Module):
         
         # 4. 块级被动死亡检测 + 级联同步
         if enable_passive_death:
-            effective_max = max_deaths if max_deaths > 0 else max(1, int(self.conv2.out_channels * 0.05))
+            effective_max = max_deaths if max_deaths > 0 else max(1, int(self.conv2.out_channels * 0.02))
             death_stats = self._sync_passive_filter_death(
                 optimizer,
                 death_threshold=0.0,
@@ -319,18 +319,30 @@ class UnifiedLifeBottleneck(nn.Module):
             stats['passive_deaths'] = death_stats.get('total_deaths', 0)
         
         # 5. 连接生长
-        if connection_grow_ratio > 0:
+        block_conn_sparsity = self.connection_sparsity
+        if connection_grow_ratio > 0 and block_conn_sparsity < 0.85:
             n_grow_1 = max(1, int(self.conv1.num_connections * connection_grow_ratio))
             n_grow_2 = max(1, int(self.conv2.num_connections * connection_grow_ratio))
             n_grow_3 = max(1, int(self.conv3.num_connections * connection_grow_ratio))
             self.conv1.grow_connections(optimizer, n_grow_1)
             self.conv2.grow_connections(optimizer, n_grow_2)
             self.conv3.grow_connections(optimizer, n_grow_3)
+        elif block_conn_sparsity >= 0.85:
+            stats['growth_frozen'] = True
         
         # 6. Filter 生长（恢复因被动死亡损失的容量）
-        if filter_grow_ratio > 0 and stats['passive_deaths'] > 0:
+        # 安全阀：高连接稀疏度时冻结 Mitosis，打断"剪枝-生长"正反馈陷阱
+        can_grow_filters = (
+            filter_grow_ratio > 0
+            and stats['passive_deaths'] > 0
+            and block_conn_sparsity < 0.70
+            and self.conv2.out_channels >= 4
+        )
+        if can_grow_filters:
             grow_stats = self._grow_mid_filters(optimizer, filter_grow_ratio)
             stats['mid_channel_grown'] = grow_stats.get('grown', 0)
+        elif filter_grow_ratio > 0 and stats['passive_deaths'] > 0:
+            stats['mitosis_frozen'] = True
         
         # 7. 进化后维度一致性修复
         #    防止 grow_filters / prune_dead_filters 因 mitosis 跳过等原因
