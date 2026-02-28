@@ -123,6 +123,7 @@ evolution:
     acc_drop_threshold: 0.10        # 准确率相比最佳值下降超过此比例时暂停进化
     acc_drop_pause_epochs: 5        # 准确率骤降后暂停进化的epoch数
     nan_early_stop: true            # 检测到NaN时立即终止训练
+    evolution_patience: 20          # val_acc连续N轮不提升则永久停止进化（0=禁用）
     min_filters: 4                  # 每层最少保留的Filter数
     evolve_stem: false              # 是否进化stem层
     evolve_fc: false                # 是否进化FC层

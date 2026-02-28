@@ -1,25 +1,28 @@
 # -*- coding: utf-8 -*-
 """
-实验分析工具
-============
+LNN 实验数据分析工具 v3.0
+=========================
 
 功能：
-1. 对比多个实验结果
-2. 生成对比图表
-3. 超参数敏感性分析
-4. 生成实验报告
+  1. list       - 列出所有实验（experiments + experiments_archive）
+  2. compare    - 多实验横向对比（含训练曲线、逐类精度）
+  3. report     - 单实验详细报告
+  4. curves     - 训练曲线可视化（loss / acc / sparsity / per-class）
+  5. confusion  - 混淆矩阵可视化
+  6. hpo        - HPO 调优结果汇总分析
+  7. full       - 全量分析（自动扫描所有实验 + 生成全部图表）
 
 使用方式:
-    # 对比实验
-    python tools/analyze_experiments.py compare exp1 exp2 exp3
-    
-    # 列出所有实验
-    python tools/analyze_experiments.py list
-    
-    # 生成报告
-    python tools/analyze_experiments.py report exp1
+    python src/tools/analyze_experiments.py list
+    python src/tools/analyze_experiments.py compare exp1 exp2 -o ./analysis_output
+    python src/tools/analyze_experiments.py report exp_name
+    python src/tools/analyze_experiments.py curves exp_name -o ./analysis_output
+    python src/tools/analyze_experiments.py confusion exp_name -o ./analysis_output
+    python src/tools/analyze_experiments.py hpo --hpo-dir experiments_archive/hpo_xxx
+    python src/tools/analyze_experiments.py full -o ./analysis_output
 
 创建日期: 2026-01-27
+更新日期: 2026-02-28 (v3.0 - 适配 training_history.json / final_detail.json)
 """
 
 import os
@@ -27,490 +30,913 @@ import sys
 import json
 import argparse
 from pathlib import Path
-from typing import List, Dict, Any, Optional
+from typing import List, Dict, Any, Optional, Tuple
 from datetime import datetime
 
-# 添加src到路径
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
+# ──────────────────────────────────────────────
+#  数据加载层
+# ──────────────────────────────────────────────
 
-def list_experiments(experiments_dir: str):
-    """列出所有实验"""
-    exp_dir = Path(experiments_dir)
-    
-    if not exp_dir.exists():
-        print(f"实验目录不存在: {experiments_dir}")
-        return
-    
-    # 尝试读取注册表
-    registry_path = exp_dir / 'experiment_registry.json'
-    if registry_path.exists():
-        with open(registry_path, 'r', encoding='utf-8') as f:
-            registry = json.load(f)
-        
-        print("\n" + "=" * 90)
-        print("  实验注册表")
-        print("=" * 90)
-        print(f"{'序号':>4} {'实验名称':<35} {'最佳Acc':>10} {'时间':>20} {'标签':<20}")
-        print("-" * 90)
-        
-        for i, exp in enumerate(registry.get('experiments', []), 1):
-            tags = ', '.join(exp.get('tags', []))[:18]
-            time_str = exp.get('start_time', '')[:16]
-            print(f"{i:>4} {exp.get('name', 'unknown'):<35} "
-                  f"{exp.get('best_val_acc', 0):>9.2f}% {time_str:>20} {tags:<20}")
-        print("=" * 90)
-        return
-    
-    # 遍历目录
-    experiments = []
-    for item in exp_dir.iterdir():
-        if item.is_dir():
-            summary_path = item / 'summary.json'
-            if summary_path.exists():
-                with open(summary_path, 'r', encoding='utf-8') as f:
-                    summary = json.load(f)
-                experiments.append({
-                    'name': summary.get('name', item.name),
-                    'path': str(item),
-                    'best_val_acc': summary.get('best_val_acc', 0),
-                    'start_time': summary.get('start_time', ''),
-                    'tags': summary.get('tags', []),
-                })
-    
-    if not experiments:
-        print(f"在 {experiments_dir} 中没有找到实验")
-        return
-    
-    # 按准确率排序
-    experiments.sort(key=lambda x: x['best_val_acc'], reverse=True)
-    
-    print("\n" + "=" * 90)
-    print("  实验列表")
-    print("=" * 90)
-    print(f"{'序号':>4} {'实验名称':<35} {'最佳Acc':>10} {'时间':>20}")
-    print("-" * 90)
-    
-    for i, exp in enumerate(experiments, 1):
-        time_str = exp.get('start_time', '')[:16]
-        print(f"{i:>4} {exp['name']:<35} {exp['best_val_acc']:>9.2f}% {time_str:>20}")
-    
-    print("=" * 90)
-
-
-def compare_experiments(exp_names: List[str], experiments_dir: str, output_dir: str = None):
-    """对比多个实验"""
-    exp_dir = Path(experiments_dir)
+def _find_experiment_dirs(*search_roots: str) -> List[Path]:
+    """在多个根目录下递归查找含 summary.json 的实验目录（去重）"""
+    seen = set()
     results = []
-    
-    for name in exp_names:
-        # 尝试多种路径
-        possible_paths = [
-            exp_dir / name,
-            exp_dir / name / 'summary.json',
-            Path(name),
-            Path(name) / 'summary.json',
-        ]
-        
-        summary = None
-        for p in possible_paths:
-            if p.is_file() and p.name == 'summary.json':
-                with open(p, 'r', encoding='utf-8') as f:
-                    summary = json.load(f)
-                break
-            elif p.is_dir():
-                sp = p / 'summary.json'
-                if sp.exists():
-                    with open(sp, 'r', encoding='utf-8') as f:
-                        summary = json.load(f)
-                    break
-        
-        if summary is None:
-            print(f"⚠️ 跳过 {name}: 找不到 summary.json")
+    for root in search_roots:
+        rp = Path(root)
+        if not rp.exists():
             continue
-        
-        results.append(summary)
-    
-    if not results:
-        print("没有找到可对比的实验")
+        for sj in rp.rglob('summary.json'):
+            d = sj.parent.resolve()
+            if d not in seen:
+                seen.add(d)
+                results.append(d)
+    results.sort(key=lambda p: p.name)
+    return results
+
+
+def load_experiment(exp_dir: Path) -> Dict[str, Any]:
+    """加载一个实验目录的全部数据"""
+    data: Dict[str, Any] = {'path': str(exp_dir), 'dir_name': exp_dir.name}
+
+    sp = exp_dir / 'summary.json'
+    if sp.exists():
+        with open(sp, 'r', encoding='utf-8') as f:
+            data['summary'] = json.load(f)
+
+    hp = exp_dir / 'training_history.json'
+    if hp.exists():
+        with open(hp, 'r', encoding='utf-8') as f:
+            data['history'] = json.load(f)
+
+    dp = exp_dir / 'final_detail.json'
+    if dp.exists():
+        with open(dp, 'r', encoding='utf-8') as f:
+            data['detail'] = json.load(f)
+
+    cp = exp_dir / 'config.yaml'
+    if not cp.exists():
+        cp = exp_dir / 'config.json'
+    if cp.exists():
+        if cp.suffix == '.yaml':
+            try:
+                import yaml
+                with open(cp, 'r', encoding='utf-8') as f:
+                    data['config'] = yaml.safe_load(f)
+            except Exception:
+                pass
+        else:
+            with open(cp, 'r', encoding='utf-8') as f:
+                data['config'] = json.load(f)
+
+    return data
+
+
+def resolve_experiment(name: str, search_roots: List[str]) -> Optional[Path]:
+    """通过名称或路径解析出实验目录"""
+    p = Path(name)
+    if p.is_dir() and (p / 'summary.json').exists():
+        return p
+    for root in search_roots:
+        candidate = Path(root) / name
+        if candidate.is_dir() and (candidate / 'summary.json').exists():
+            return candidate
+        for sj in Path(root).rglob('summary.json'):
+            if sj.parent.name == name:
+                return sj.parent
+    return None
+
+
+# ──────────────────────────────────────────────
+#  命令: list
+# ──────────────────────────────────────────────
+
+def cmd_list(search_roots: List[str]):
+    """列出所有实验"""
+    dirs = _find_experiment_dirs(*search_roots)
+    if not dirs:
+        print("未找到任何实验（已搜索: " + ", ".join(search_roots) + "）")
         return
-    
-    # 打印对比表
-    print("\n" + "=" * 100)
-    print("  实验对比")
-    print("=" * 100)
-    
-    # 表头
-    headers = ['指标'] + [r.get('name', 'unknown')[:20] for r in results]
-    col_width = max(15, max(len(h) for h in headers))
-    
-    print("  " + "  ".join(f"{h:<{col_width}}" for h in headers))
-    print("-" * 100)
-    
-    # 指标行
-    metrics = [
-        ('最佳验证准确率', 'best_val_acc', '.2f', '%'),
-        ('最佳Epoch', 'best_epoch', 'd', ''),
-        ('总Epoch数', 'total_epochs', 'd', ''),
-        ('被动死亡总数', 'total_passive_deaths', 'd', ''),
-        ('最终Filter稀疏度', 'final_filter_sparsity', '.4f', ''),
-        ('最终连接稀疏度', 'final_connection_sparsity', '.4f', ''),
-        ('目标Filter比例(r)', 'target_filter_ratio', '.2f', ''),
-        ('剪枝强度', 'target_prune_intensity', '.2f', ''),
-        ('训练时长(秒)', 'duration_seconds', '.1f', ''),
-    ]
-    
-    for label, key, fmt, suffix in metrics:
-        row = [f"{label:<{col_width}}"]
-        for r in results:
-            val = r.get(key, '-')
-            if val == '-' or val is None:
-                row.append(f"{'-':<{col_width}}")
-            elif isinstance(val, bool):
-                row.append(f"{'是' if val else '否':<{col_width}}")
-            elif fmt:
-                row.append(f"{val:{fmt}}{suffix:<{col_width - len(f'{val:{fmt}}') - len(suffix) + col_width}}")
-            else:
-                row.append(f"{val:<{col_width}}")
-        print("  " + "  ".join(row))
-    
-    print("=" * 100)
-    
-    # 生成对比图
+
+    rows = []
+    for d in dirs:
+        s = {}
+        sp = d / 'summary.json'
+        if sp.exists():
+            with open(sp, 'r', encoding='utf-8') as f:
+                s = json.load(f)
+        has_hist = (d / 'training_history.json').exists()
+        has_detail = (d / 'final_detail.json').exists()
+        rows.append({
+            'name': s.get('experiment_name', d.name),
+            'best_acc': s.get('best_val_acc', 0),
+            'final_acc': s.get('final_val_acc', 0),
+            'epochs': s.get('actual_epochs', s.get('total_epochs', '?')),
+            'conn_sp': s.get('final_connection_sparsity', 0),
+            'filt_sp': s.get('final_filter_sparsity', 0),
+            'nan': s.get('nan_terminated', False),
+            'hist': has_hist,
+            'detail': has_detail,
+            'path': str(d),
+        })
+
+    rows.sort(key=lambda x: x['best_acc'], reverse=True)
+
+    print(f"\n{'='*110}")
+    print(f"  实验列表  （共 {len(rows)} 个）")
+    print(f"{'='*110}")
+    hdr = (f"{'#':>3}  {'实验名称':<36} {'BestAcc':>8} {'FinalAcc':>8} "
+           f"{'Epochs':>6} {'ConnSp':>7} {'FiltSp':>7} {'NaN':>4} {'Hist':>4} {'Detail':>6}")
+    print(hdr)
+    print('-' * 110)
+    for i, r in enumerate(rows, 1):
+        nan_s = 'Y' if r['nan'] else ''
+        hist_s = 'Y' if r['hist'] else ''
+        det_s = 'Y' if r['detail'] else ''
+        print(f"{i:>3}  {r['name']:<36} {r['best_acc']:>7.2f}% {r['final_acc']:>7.2f}% "
+              f"{r['epochs']:>6} {r['conn_sp']:>7.4f} {r['filt_sp']:>7.4f} "
+              f"{nan_s:>4} {hist_s:>4} {det_s:>6}")
+    print(f"{'='*110}\n")
+
+
+# ──────────────────────────────────────────────
+#  命令: compare
+# ──────────────────────────────────────────────
+
+def cmd_compare(exp_names: List[str], search_roots: List[str], output_dir: Optional[str]):
+    """多实验横向对比"""
+    exps = []
+    for n in exp_names:
+        d = resolve_experiment(n, search_roots)
+        if d is None:
+            print(f"  [WARN] 跳过 {n}: 找不到实验目录")
+            continue
+        exps.append(load_experiment(d))
+
+    if len(exps) < 2:
+        print("至少需要 2 个实验来进行对比")
+        return
+
+    _print_compare_table(exps)
+
     if output_dir:
-        _generate_comparison_plots(results, output_dir, exp_names, experiments_dir)
+        out = Path(output_dir)
+        out.mkdir(parents=True, exist_ok=True)
+        _plot_compare_curves(exps, out)
+        _plot_compare_bar(exps, out)
+        _save_compare_json(exps, out)
+        print(f"\n  对比结果已保存到: {out}")
 
 
-def _generate_comparison_plots(results: List[Dict], output_dir: str, 
-                               exp_names: List[str], experiments_dir: str):
-    """生成对比图表"""
+def _print_compare_table(exps: List[Dict]):
+    """控制台输出对比表"""
+    names = [e.get('summary', {}).get('experiment_name', e['dir_name'])[:24] for e in exps]
+    cw = max(16, max(len(n) for n in names) + 2)
+
+    print(f"\n{'='*(14 + cw * len(names))}")
+    print("  实验对比")
+    print(f"{'='*(14 + cw * len(names))}")
+    print(f"{'指标':<14}" + "".join(f"{n:>{cw}}" for n in names))
+    print('-' * (14 + cw * len(names)))
+
+    metrics = [
+        ('最佳准确率(%)', 'best_val_acc', '.2f'),
+        ('最终准确率(%)', 'final_val_acc', '.2f'),
+        ('最佳Epoch', 'best_epoch', 'd'),
+        ('实际Epoch数', 'actual_epochs', 'd'),
+        ('连接稀疏度', 'final_connection_sparsity', '.4f'),
+        ('Filter稀疏度', 'final_filter_sparsity', '.4f'),
+        ('被动死亡数', 'total_passive_deaths', 'd'),
+        ('学习率', 'learning_rate', '.5f'),
+        ('NaN终止', 'nan_terminated', ''),
+        ('进化提前停止', 'evolution_stopped_early', ''),
+    ]
+
+    for label, key, fmt in metrics:
+        row = f"{label:<14}"
+        for e in exps:
+            v = e.get('summary', {}).get(key)
+            if v is None:
+                row += f"{'-':>{cw}}"
+            elif isinstance(v, bool):
+                row += f"{'是' if v else '否':>{cw}}"
+            elif fmt:
+                row += f"{v:{fmt}:>{cw}}"
+            else:
+                row += f"{str(v):>{cw}}"
+        print(row)
+
+    # 逐类精度（如果存在）
+    first_pca = None
+    for e in exps:
+        pca = e.get('summary', {}).get('final_per_class_acc')
+        if pca:
+            first_pca = pca
+            break
+    if first_pca:
+        print('-' * (14 + cw * len(names)))
+        for cls in first_pca.keys():
+            row = f"{cls:<14}"
+            for e in exps:
+                pca = e.get('summary', {}).get('final_per_class_acc', {})
+                v = pca.get(cls)
+                row += f"{f'{v:.2f}%' if v is not None else '-':>{cw}}"
+            print(row)
+
+    print(f"{'='*(14 + cw * len(names))}\n")
+
+
+def _plot_compare_curves(exps: List[Dict], out: Path):
+    """多实验训练曲线对比图"""
     try:
-        import matplotlib.pyplot as plt
         import matplotlib
         matplotlib.use('Agg')
-        import pandas as pd
+        import matplotlib.pyplot as plt
     except ImportError:
-        print("⚠️ 需要 matplotlib 和 pandas 来生成图表")
+        print("  [WARN] 需要 matplotlib 生成图表")
         return
-    
-    output_path = Path(output_dir)
-    output_path.mkdir(parents=True, exist_ok=True)
-    
-    exp_dir = Path(experiments_dir)
-    
-    # 读取所有实验的详细指标
-    all_metrics = {}
-    for name in exp_names:
-        metrics_path = exp_dir / name / 'metrics.csv'
-        if metrics_path.exists():
-            df = pd.read_csv(metrics_path)
-            all_metrics[name] = df
-    
-    if not all_metrics:
-        print("没有找到详细指标数据")
+
+    plt.rcParams['font.sans-serif'] = ['SimHei', 'DejaVu Sans']
+    plt.rcParams['axes.unicode_minus'] = False
+
+    histories = {}
+    for e in exps:
+        h = e.get('history', {}).get('history')
+        name = e.get('summary', {}).get('experiment_name', e['dir_name'])[:20]
+        if h:
+            histories[name] = h
+
+    if not histories:
+        print("  [WARN] 无训练历史数据，跳过曲线图")
         return
-    
-    # 1. 验证准确率对比
-    plt.figure(figsize=(12, 6))
-    for name, df in all_metrics.items():
-        plt.plot(df['epoch'], df['val_acc'], label=name, marker='.')
-    plt.xlabel('Epoch')
-    plt.ylabel('Validation Accuracy (%)')
-    plt.title('Validation Accuracy Comparison')
-    plt.legend()
-    plt.grid(True, alpha=0.3)
-    plt.savefig(output_path / 'accuracy_comparison.png', dpi=150, bbox_inches='tight')
-    plt.close()
-    print(f"✅ 生成: {output_path / 'accuracy_comparison.png'}")
-    
-    # 2. 验证Loss对比
-    plt.figure(figsize=(12, 6))
-    for name, df in all_metrics.items():
-        plt.plot(df['epoch'], df['val_loss'], label=name, marker='.')
-    plt.xlabel('Epoch')
-    plt.ylabel('Validation Loss')
-    plt.title('Validation Loss Comparison')
-    plt.legend()
-    plt.grid(True, alpha=0.3)
-    plt.savefig(output_path / 'loss_comparison.png', dpi=150, bbox_inches='tight')
-    plt.close()
-    print(f"✅ 生成: {output_path / 'loss_comparison.png'}")
-    
-    # 3. 被动死亡对比
-    if any('passive_deaths' in df.columns for df in all_metrics.values()):
-        plt.figure(figsize=(12, 6))
-        for name, df in all_metrics.items():
-            if 'passive_deaths' in df.columns:
-                cumulative = df['passive_deaths'].cumsum()
-                plt.plot(df['epoch'], cumulative, label=name, marker='.')
-        plt.xlabel('Epoch')
-        plt.ylabel('Cumulative Passive Deaths')
-        plt.title('Passive Deaths Comparison')
-        plt.legend()
-        plt.grid(True, alpha=0.3)
-        plt.savefig(output_path / 'passive_deaths_comparison.png', dpi=150, bbox_inches='tight')
-        plt.close()
-        print(f"✅ 生成: {output_path / 'passive_deaths_comparison.png'}")
-    
-    # 4. 准确率柱状图
-    names = [r.get('name', 'unknown')[:15] for r in results]
-    accs = [r.get('best_val_acc', 0) for r in results]
-    
-    plt.figure(figsize=(10, 6))
-    bars = plt.bar(range(len(names)), accs, color='steelblue', alpha=0.8)
-    plt.xticks(range(len(names)), names, rotation=45, ha='right')
-    plt.ylabel('Best Validation Accuracy (%)')
-    plt.title('Best Accuracy Comparison')
-    
-    # 添加数值标签
-    for bar, acc in zip(bars, accs):
-        plt.text(bar.get_x() + bar.get_width()/2, bar.get_height() + 0.5,
-                f'{acc:.2f}%', ha='center', va='bottom', fontsize=10)
-    
+
+    fig, axes = plt.subplots(2, 2, figsize=(16, 10))
+
+    panels = [
+        (axes[0, 0], 'val_acc', 'Validation Accuracy (%)', True),
+        (axes[0, 1], 'val_loss', 'Validation Loss', False),
+        (axes[1, 0], 'train_loss', 'Training Loss', False),
+        (axes[1, 1], 'connection_sparsity', 'Connection Sparsity', False),
+    ]
+
+    for ax, key, ylabel, mark_best in panels:
+        for name, hist in histories.items():
+            epochs = [r['epoch'] for r in hist]
+            vals = [r.get(key, 0) for r in hist]
+            ax.plot(epochs, vals, label=name, linewidth=1.5)
+            if mark_best:
+                best_i = max(range(len(vals)), key=lambda i: vals[i])
+                ax.annotate(f'{vals[best_i]:.1f}%',
+                            xy=(epochs[best_i], vals[best_i]),
+                            fontsize=8, ha='center', va='bottom')
+        ax.set_xlabel('Epoch')
+        ax.set_ylabel(ylabel)
+        ax.legend(fontsize=7)
+        ax.grid(True, alpha=0.3)
+
+    plt.suptitle('Experiment Comparison', fontsize=14)
     plt.tight_layout()
-    plt.savefig(output_path / 'accuracy_bar.png', dpi=150, bbox_inches='tight')
+    plt.savefig(out / 'compare_curves.png', dpi=150, bbox_inches='tight')
     plt.close()
-    print(f"✅ 生成: {output_path / 'accuracy_bar.png'}")
+    print(f"  [OK] {out / 'compare_curves.png'}")
 
 
-def generate_report(exp_name: str, experiments_dir: str, output_path: str = None):
-    """生成单个实验的详细报告"""
-    exp_dir = Path(experiments_dir) / exp_name
-    
-    if not exp_dir.exists():
-        print(f"实验不存在: {exp_dir}")
+def _plot_compare_bar(exps: List[Dict], out: Path):
+    """最佳准确率柱状图"""
+    try:
+        import matplotlib
+        matplotlib.use('Agg')
+        import matplotlib.pyplot as plt
+    except ImportError:
         return
-    
-    # 读取数据
-    summary_path = exp_dir / 'summary.json'
-    config_path = exp_dir / 'config.json'
-    metrics_path = exp_dir / 'metrics.csv'
-    env_path = exp_dir / 'environment.json'
-    
-    if not summary_path.exists():
-        print(f"summary.json 不存在: {summary_path}")
+
+    plt.rcParams['font.sans-serif'] = ['SimHei', 'DejaVu Sans']
+    plt.rcParams['axes.unicode_minus'] = False
+
+    names = [e.get('summary', {}).get('experiment_name', e['dir_name'])[:20] for e in exps]
+    best_accs = [e.get('summary', {}).get('best_val_acc', 0) for e in exps]
+    final_accs = [e.get('summary', {}).get('final_val_acc', 0) for e in exps]
+
+    import numpy as np
+    x = np.arange(len(names))
+    w = 0.35
+
+    fig, ax = plt.subplots(figsize=(max(8, len(names) * 1.5), 6))
+    b1 = ax.bar(x - w / 2, best_accs, w, label='Best Val Acc', color='steelblue', alpha=0.85)
+    b2 = ax.bar(x + w / 2, final_accs, w, label='Final Val Acc', color='coral', alpha=0.85)
+
+    for bar, val in zip(b1, best_accs):
+        ax.text(bar.get_x() + bar.get_width() / 2, bar.get_height() + 0.3,
+                f'{val:.1f}%', ha='center', va='bottom', fontsize=8)
+    for bar, val in zip(b2, final_accs):
+        ax.text(bar.get_x() + bar.get_width() / 2, bar.get_height() + 0.3,
+                f'{val:.1f}%', ha='center', va='bottom', fontsize=8)
+
+    ax.set_xticks(x)
+    ax.set_xticklabels(names, rotation=30, ha='right', fontsize=8)
+    ax.set_ylabel('Accuracy (%)')
+    ax.set_title('Best vs Final Validation Accuracy')
+    ax.legend()
+    ax.grid(axis='y', alpha=0.3)
+    plt.tight_layout()
+    plt.savefig(out / 'compare_bar.png', dpi=150, bbox_inches='tight')
+    plt.close()
+    print(f"  [OK] {out / 'compare_bar.png'}")
+
+
+def _save_compare_json(exps: List[Dict], out: Path):
+    """保存对比数据 JSON（便于 AI 分析）"""
+    rows = []
+    for e in exps:
+        s = e.get('summary', {})
+        rows.append({
+            'experiment_name': s.get('experiment_name', e['dir_name']),
+            'best_val_acc': s.get('best_val_acc'),
+            'final_val_acc': s.get('final_val_acc'),
+            'best_epoch': s.get('best_epoch'),
+            'actual_epochs': s.get('actual_epochs'),
+            'final_connection_sparsity': s.get('final_connection_sparsity'),
+            'final_filter_sparsity': s.get('final_filter_sparsity'),
+            'total_passive_deaths': s.get('total_passive_deaths'),
+            'nan_terminated': s.get('nan_terminated'),
+            'evolution_stopped_early': s.get('evolution_stopped_early'),
+            'final_per_class_acc': s.get('final_per_class_acc'),
+            'learning_rate': s.get('learning_rate'),
+            'target_filter_ratio': s.get('target_filter_ratio'),
+            'connection_prune_ratio': s.get('connection_prune_ratio'),
+            'training_time_seconds': s.get('training_time_seconds'),
+            'path': e.get('path'),
+        })
+    with open(out / 'compare_data.json', 'w', encoding='utf-8') as f:
+        json.dump({'_meta': {'generated_at': datetime.now().isoformat(), 'version': '3.0'},
+                   'experiments': rows}, f, ensure_ascii=False, indent=2)
+    print(f"  [OK] {out / 'compare_data.json'}")
+
+
+# ──────────────────────────────────────────────
+#  命令: report
+# ──────────────────────────────────────────────
+
+def cmd_report(exp_name: str, search_roots: List[str], output_path: Optional[str]):
+    """单实验详细报告"""
+    d = resolve_experiment(exp_name, search_roots)
+    if d is None:
+        print(f"找不到实验: {exp_name}")
         return
-    
-    with open(summary_path, 'r', encoding='utf-8') as f:
-        summary = json.load(f)
-    
-    config = {}
-    if config_path.exists():
-        with open(config_path, 'r', encoding='utf-8') as f:
-            config = json.load(f)
-    
-    env = {}
-    if env_path.exists():
-        with open(env_path, 'r', encoding='utf-8') as f:
-            env = json.load(f)
-    
-    # 生成报告
-    report = []
-    report.append("=" * 70)
-    report.append(f"  实验报告: {summary.get('name', exp_name)}")
-    report.append("=" * 70)
-    
-    report.append("\n## 基本信息")
-    report.append(f"- 实验名称: {summary.get('name')}")
-    report.append(f"- 描述: {summary.get('description', '-')}")
-    report.append(f"- 标签: {', '.join(summary.get('tags', []))}")
-    report.append(f"- 开始时间: {summary.get('start_time', '-')}")
-    report.append(f"- 结束时间: {summary.get('end_time', '-')}")
-    report.append(f"- 训练时长: {summary.get('duration_seconds', 0):.1f} 秒")
-    
-    report.append("\n## 训练结果")
-    report.append(f"- 最佳验证准确率: {summary.get('best_val_acc', 0):.2f}%")
-    report.append(f"- 最佳Epoch: {summary.get('best_epoch', 0)}")
-    report.append(f"- 最终验证准确率: {summary.get('final_val_acc', 0):.2f}%")
-    report.append(f"- 总训练Epoch: {summary.get('total_epochs', 0)}")
-    
-    report.append("\n## 进化统计")
-    report.append(f"- 剪枝连接总数: {summary.get('total_pruned_connections', 0)}")
-    report.append(f"- 生长连接总数: {summary.get('total_grown_connections', 0)}")
-    report.append(f"- 被动死亡总数: {summary.get('total_passive_deaths', 0)}")
-    report.append(f"- 最终Filter稀疏度: {summary.get('final_filter_sparsity', 0):.4f}")
-    report.append(f"- 最终连接稀疏度: {summary.get('final_connection_sparsity', 0):.4f}")
-    
-    report.append("\n## 模型配置")
-    report.append(f"- 模型类型: {summary.get('model_type', '-')}")
-    r = summary.get('target_filter_ratio', 0)
-    report.append(f"- 定向灭活目标比例(r): {r}")
-    if r and r > 0:
-        report.append(f"- 剪枝强度: {summary.get('target_prune_intensity', 0)}")
-    else:
-        report.append(f"- 定向灭活: 禁用（纯连接重要性剪枝）")
-    
-    if config:
-        report.append("\n## 详细配置")
-        training = config.get('training', {})
-        report.append(f"- 训练轮数: {training.get('epochs', '-')}")
-        report.append(f"- 学习率: {training.get('optimizer', {}).get('lr', '-')}")
-        report.append(f"- 批次大小: {config.get('data', {}).get('batch_size', '-')}")
-        
-        evolution = config.get('evolution', {})
-        report.append(f"- 连接剪枝率: {evolution.get('pruning', {}).get('connection_ratio', '-')}")
-        report.append(f"- 连接生长率: {evolution.get('growth', {}).get('connection_ratio', '-')}")
-        report.append(f"- Filter生长率: {evolution.get('growth', {}).get('filter_ratio', '-')}")
-    
-    if env:
-        report.append("\n## 运行环境")
-        report.append(f"- Python版本: {env.get('python', {}).get('version', '-')[:30]}")
-        report.append(f"- PyTorch版本: {env.get('pytorch', {}).get('version', '-')}")
-        report.append(f"- CUDA版本: {env.get('pytorch', {}).get('cuda_version', '-')}")
-        gpu_info = env.get('gpu', {})
-        if gpu_info.get('available'):
-            devices = gpu_info.get('devices', [])
-            if devices:
-                report.append(f"- GPU: {devices[0].get('name', '-')}")
-    
-    report.append("\n" + "=" * 70)
-    
-    report_text = "\n".join(report)
+
+    exp = load_experiment(d)
+    s = exp.get('summary', {})
+    det = exp.get('detail', {})
+    hist_data = exp.get('history', {})
+
+    lines = []
+    lines.append("=" * 70)
+    lines.append(f"  实验报告: {s.get('experiment_name', exp_name)}")
+    lines.append("=" * 70)
+
+    lines.append("\n## 训练结果")
+    lines.append(f"  最佳验证准确率:  {s.get('best_val_acc', 0):.2f}% (Epoch {s.get('best_epoch', '?')})")
+    lines.append(f"  最终验证准确率:  {s.get('final_val_acc', 0):.2f}%")
+    lines.append(f"  最终验证Loss:    {s.get('final_val_loss', '?')}")
+    lines.append(f"  实际训练轮数:    {s.get('actual_epochs', '?')} / {s.get('total_epochs', '?')}")
+    lines.append(f"  NaN终止:         {'是' if s.get('nan_terminated') else '否'}")
+    lines.append(f"  进化提前停止:    {'是' if s.get('evolution_stopped_early') else '否'}")
+    lines.append(f"  训练时长:        {s.get('training_time_seconds', 0):.0f} 秒")
+
+    lines.append("\n## 稀疏度与进化")
+    lines.append(f"  最终连接稀疏度:  {s.get('final_connection_sparsity', 0):.4f}")
+    lines.append(f"  最终Filter稀疏度: {s.get('final_filter_sparsity', 0):.4f}")
+    lines.append(f"  被动死亡总数:    {s.get('total_passive_deaths', 0)}")
+
+    lines.append("\n## 超参数")
+    lines.append(f"  学习率:          {s.get('learning_rate', '?')}")
+    lines.append(f"  连接剪枝率:      {s.get('connection_prune_ratio', '?')}")
+    lines.append(f"  目标Filter比例:  {s.get('target_filter_ratio', '?')}")
+    lines.append(f"  剪枝强度:        {s.get('target_prune_intensity', '?')}")
+
+    pca = s.get('final_per_class_acc')
+    if pca:
+        lines.append("\n## 逐类准确率")
+        for cls, acc in pca.items():
+            lines.append(f"  {cls:<20} {acc:.2f}%")
+
+    cm = det.get('confusion_matrix')
+    cn = det.get('class_names', [])
+    if cm and cn:
+        lines.append("\n## 混淆矩阵")
+        lines.append(f"  {'':>15}" + "".join(f"{c:>12}" for c in cn))
+        for i, row in enumerate(cm):
+            lines.append(f"  {cn[i] if i < len(cn) else '?':>15}" +
+                          "".join(f"{v:>12}" for v in row))
+
+    arch = det.get('architecture_snapshot')
+    if arch:
+        lines.append("\n## 架构快照（含稀疏度的层）")
+        for layer in arch:
+            sp = layer.get('sparsity')
+            if sp is not None and sp > 0:
+                lines.append(f"  {layer['name']:<40} out_ch={layer['out_channels']:<5} "
+                              f"sparsity={sp:.4f}")
+
+    hist = hist_data.get('history', [])
+    if hist:
+        lines.append(f"\n## 训练历史概要 ({len(hist)} epochs)")
+        peak_epoch = max(hist, key=lambda r: r.get('val_acc', 0))
+        lines.append(f"  峰值 Epoch {peak_epoch['epoch']}: val_acc={peak_epoch['val_acc']:.2f}%")
+        last = hist[-1]
+        lines.append(f"  末尾 Epoch {last['epoch']}: val_acc={last['val_acc']:.2f}% "
+                      f"conn_sp={last.get('connection_sparsity', 0):.4f}")
+
+    lines.append("\n" + "=" * 70)
+
+    report_text = "\n".join(lines)
     print(report_text)
-    
-    # 保存报告
+
     if output_path:
-        output_file = Path(output_path)
-    else:
-        output_file = exp_dir / 'report.txt'
-    
-    with open(output_file, 'w', encoding='utf-8') as f:
-        f.write(report_text)
-    
-    print(f"\n✅ 报告已保存到: {output_file}")
+        out = Path(output_path)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        with open(out, 'w', encoding='utf-8') as f:
+            f.write(report_text)
+        print(f"\n  报告已保存到: {out}")
 
 
-def hyperparameter_sensitivity_analysis(experiments_dir: str, output_dir: str = None):
-    """预算化定向灭活超参数敏感性分析"""
-    exp_dir = Path(experiments_dir)
-    
-    # 收集所有启用budget_targeted的实验
-    results = []
-    for item in exp_dir.iterdir():
-        if item.is_dir():
-            summary_path = item / 'summary.json'
-            if summary_path.exists():
-                with open(summary_path, 'r', encoding='utf-8') as f:
-                    summary = json.load(f)
-                
-                if summary.get('target_filter_ratio', 0) > 0:
-                    results.append({
-                        'name': summary.get('name'),
-                        'target_ratio': summary.get('target_filter_ratio', 0),
-                        'intensity': summary.get('target_prune_intensity', 0),
-                        'best_acc': summary.get('best_val_acc', 0),
-                        'passive_deaths': summary.get('total_passive_deaths', 0),
-                    })
-    
-    if not results:
-        print("没有找到启用预算化定向灭活的实验")
+# ──────────────────────────────────────────────
+#  命令: curves
+# ──────────────────────────────────────────────
+
+def cmd_curves(exp_names: List[str], search_roots: List[str], output_dir: str):
+    """训练曲线可视化"""
+    try:
+        import matplotlib
+        matplotlib.use('Agg')
+        import matplotlib.pyplot as plt
+    except ImportError:
+        print("需要 matplotlib 才能生成图表")
         return
-    
-    # 按target_ratio排序
-    results.sort(key=lambda x: x['target_ratio'])
-    
-    print("\n" + "=" * 80)
-    print("  预算化定向灭活超参数敏感性分析")
-    print("=" * 80)
-    print(f"{'实验名称':<30} {'目标比例':>10} {'剪枝强度':>10} {'准确率':>10} {'被动死亡':>10}")
-    print("-" * 80)
-    
-    for r in results:
-        print(f"{r['name']:<30} {r['target_ratio']:>10.2f} {r['intensity']:>10.2f} "
-              f"{r['best_acc']:>9.2f}% {r['passive_deaths']:>10}")
-    
-    print("=" * 80)
-    
-    # 生成图表
-    if output_dir:
-        try:
-            import matplotlib.pyplot as plt
-            import matplotlib
-            matplotlib.use('Agg')
-            
-            output_path = Path(output_dir)
-            output_path.mkdir(parents=True, exist_ok=True)
-            
-            ratios = [r['target_ratio'] for r in results]
-            accs = [r['best_acc'] for r in results]
-            deaths = [r['passive_deaths'] for r in results]
-            
-            fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(14, 5))
-            
-            # target_ratio vs 准确率
-            ax1.plot(ratios, accs, 'o-', markersize=10, linewidth=2)
-            ax1.set_xlabel('Target Filter Ratio (r)')
-            ax1.set_ylabel('Best Validation Accuracy (%)')
-            ax1.set_title('Target Ratio vs Accuracy')
-            ax1.grid(True, alpha=0.3)
-            
-            # target_ratio vs 被动死亡
-            ax2.plot(ratios, deaths, 's-', markersize=10, linewidth=2, color='orange')
-            ax2.set_xlabel('Target Filter Ratio (r)')
-            ax2.set_ylabel('Total Passive Deaths')
-            ax2.set_title('Target Ratio vs Passive Deaths')
-            ax2.grid(True, alpha=0.3)
-            
-            plt.tight_layout()
-            plt.savefig(output_path / 'budget_targeted_sensitivity.png', dpi=150, bbox_inches='tight')
-            plt.close()
-            
-            print(f"  生成: {output_path / 'budget_targeted_sensitivity.png'}")
-            
-        except ImportError:
-            print("  需要 matplotlib 来生成图表")
 
+    plt.rcParams['font.sans-serif'] = ['SimHei', 'DejaVu Sans']
+    plt.rcParams['axes.unicode_minus'] = False
+    out = Path(output_dir)
+    out.mkdir(parents=True, exist_ok=True)
+
+    for name in exp_names:
+        d = resolve_experiment(name, search_roots)
+        if d is None:
+            print(f"  [WARN] 跳过 {name}: 找不到")
+            continue
+        exp = load_experiment(d)
+        hist = exp.get('history', {}).get('history', [])
+        if not hist:
+            print(f"  [WARN] {name}: 无 training_history.json")
+            continue
+
+        exp_name = exp.get('summary', {}).get('experiment_name', name)
+        _plot_single_curves(hist, exp_name, exp.get('history', {}).get('class_names', []), out)
+
+
+def _plot_single_curves(hist: List[Dict], exp_name: str,
+                        class_names: List[str], out: Path):
+    """为单个实验生成完整训练曲线"""
+    import matplotlib
+    matplotlib.use('Agg')
+    import matplotlib.pyplot as plt
+
+    epochs = [r['epoch'] for r in hist]
+    safe_name = exp_name.replace('/', '_').replace('\\', '_')[:40]
+
+    fig, axes = plt.subplots(2, 3, figsize=(20, 10))
+
+    # 1. Loss
+    ax = axes[0, 0]
+    ax.plot(epochs, [r['train_loss'] for r in hist], label='Train', linewidth=1.2)
+    ax.plot(epochs, [r['val_loss'] for r in hist], label='Val', linewidth=1.2)
+    ax.set_title('Loss')
+    ax.set_xlabel('Epoch')
+    ax.legend()
+    ax.grid(True, alpha=0.3)
+
+    # 2. Accuracy
+    ax = axes[0, 1]
+    ax.plot(epochs, [r['train_acc'] for r in hist], label='Train', linewidth=1.2)
+    ax.plot(epochs, [r['val_acc'] for r in hist], label='Val', linewidth=1.2)
+    best_r = max(hist, key=lambda r: r.get('val_acc', 0))
+    ax.axhline(y=best_r['val_acc'], color='r', linestyle='--', alpha=0.4, label=f"Best={best_r['val_acc']:.1f}%")
+    ax.set_title('Accuracy (%)')
+    ax.set_xlabel('Epoch')
+    ax.legend()
+    ax.grid(True, alpha=0.3)
+
+    # 3. Sparsity
+    ax = axes[0, 2]
+    conn_sp = [r.get('connection_sparsity', 0) for r in hist]
+    filt_sp = [r.get('filter_sparsity', 0) for r in hist]
+    ax.plot(epochs, conn_sp, label='Connection', linewidth=1.2)
+    ax.plot(epochs, filt_sp, label='Filter', linewidth=1.2)
+    ax.set_title('Sparsity')
+    ax.set_xlabel('Epoch')
+    ax.legend()
+    ax.grid(True, alpha=0.3)
+
+    # 4. Learning Rate
+    ax = axes[1, 0]
+    ax.plot(epochs, [r.get('lr', 0) for r in hist], linewidth=1.2, color='green')
+    ax.set_title('Learning Rate')
+    ax.set_xlabel('Epoch')
+    ax.grid(True, alpha=0.3)
+
+    # 5. Passive Deaths per Epoch
+    ax = axes[1, 1]
+    deaths = [r.get('passive_deaths', 0) for r in hist]
+    ax.bar(epochs, deaths, alpha=0.7, color='salmon')
+    ax.set_title('Passive Deaths / Epoch')
+    ax.set_xlabel('Epoch')
+    ax.grid(True, alpha=0.3)
+
+    # 6. Per-class Accuracy
+    ax = axes[1, 2]
+    if hist[0].get('per_class_acc') and class_names:
+        for cls in class_names:
+            vals = [r.get('per_class_acc', {}).get(cls, 0) for r in hist]
+            ax.plot(epochs, vals, label=cls, linewidth=1.2)
+        ax.set_title('Per-Class Val Accuracy (%)')
+        ax.set_xlabel('Epoch')
+        ax.legend(fontsize=8)
+        ax.grid(True, alpha=0.3)
+    else:
+        ax.text(0.5, 0.5, 'No per-class data', ha='center', va='center', transform=ax.transAxes)
+        ax.set_title('Per-Class Val Accuracy')
+
+    plt.suptitle(f'Training Curves: {exp_name}', fontsize=14)
+    plt.tight_layout()
+    fname = out / f'curves_{safe_name}.png'
+    plt.savefig(fname, dpi=150, bbox_inches='tight')
+    plt.close()
+    print(f"  [OK] {fname}")
+
+
+# ──────────────────────────────────────────────
+#  命令: confusion
+# ──────────────────────────────────────────────
+
+def cmd_confusion(exp_names: List[str], search_roots: List[str], output_dir: str):
+    """混淆矩阵可视化"""
+    try:
+        import matplotlib
+        matplotlib.use('Agg')
+        import matplotlib.pyplot as plt
+        import numpy as np
+    except ImportError:
+        print("需要 matplotlib + numpy 才能生成图表")
+        return
+
+    plt.rcParams['font.sans-serif'] = ['SimHei', 'DejaVu Sans']
+    plt.rcParams['axes.unicode_minus'] = False
+    out = Path(output_dir)
+    out.mkdir(parents=True, exist_ok=True)
+
+    for name in exp_names:
+        d = resolve_experiment(name, search_roots)
+        if d is None:
+            print(f"  [WARN] 跳过 {name}: 找不到")
+            continue
+        exp = load_experiment(d)
+        det = exp.get('detail', {})
+        cm = det.get('confusion_matrix')
+        cn = det.get('class_names', [])
+        if not cm or not cn:
+            print(f"  [WARN] {name}: 无 final_detail.json 或无混淆矩阵")
+            continue
+
+        exp_name = exp.get('summary', {}).get('experiment_name', name)
+        safe_name = exp_name.replace('/', '_').replace('\\', '_')[:40]
+
+        cm_arr = np.array(cm)
+        fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(14, 5))
+
+        # 绝对数量
+        im1 = ax1.imshow(cm_arr, interpolation='nearest', cmap='Blues')
+        ax1.set_title('Confusion Matrix (counts)')
+        ax1.set_xticks(range(len(cn)))
+        ax1.set_yticks(range(len(cn)))
+        ax1.set_xticklabels(cn, rotation=45, ha='right')
+        ax1.set_yticklabels(cn)
+        ax1.set_xlabel('Predicted')
+        ax1.set_ylabel('True')
+        fig.colorbar(im1, ax=ax1, fraction=0.046)
+        for i in range(len(cn)):
+            for j in range(len(cn)):
+                ax1.text(j, i, str(cm_arr[i, j]), ha='center', va='center',
+                         color='white' if cm_arr[i, j] > cm_arr.max() / 2 else 'black')
+
+        # 归一化
+        row_sums = cm_arr.sum(axis=1, keepdims=True)
+        cm_norm = np.divide(cm_arr, row_sums, where=row_sums != 0, out=np.zeros_like(cm_arr, dtype=float))
+        im2 = ax2.imshow(cm_norm, interpolation='nearest', cmap='Blues', vmin=0, vmax=1)
+        ax2.set_title('Confusion Matrix (normalized)')
+        ax2.set_xticks(range(len(cn)))
+        ax2.set_yticks(range(len(cn)))
+        ax2.set_xticklabels(cn, rotation=45, ha='right')
+        ax2.set_yticklabels(cn)
+        ax2.set_xlabel('Predicted')
+        ax2.set_ylabel('True')
+        fig.colorbar(im2, ax=ax2, fraction=0.046)
+        for i in range(len(cn)):
+            for j in range(len(cn)):
+                ax2.text(j, i, f'{cm_norm[i, j]:.2f}', ha='center', va='center',
+                         color='white' if cm_norm[i, j] > 0.5 else 'black')
+
+        plt.suptitle(f'Confusion Matrix: {exp_name}', fontsize=13)
+        plt.tight_layout()
+        fname = out / f'confusion_{safe_name}.png'
+        plt.savefig(fname, dpi=150, bbox_inches='tight')
+        plt.close()
+        print(f"  [OK] {fname}")
+
+
+# ──────────────────────────────────────────────
+#  命令: hpo
+# ──────────────────────────────────────────────
+
+def cmd_hpo(hpo_dir: str, output_dir: Optional[str]):
+    """HPO 调优结果分析"""
+    hpo_path = Path(hpo_dir)
+    if not hpo_path.exists():
+        print(f"HPO 目录不存在: {hpo_dir}")
+        return
+
+    # 读取 hpo_summary.json
+    summary_path = hpo_path / 'hpo_summary.json'
+    if summary_path.exists():
+        with open(summary_path, 'r', encoding='utf-8') as f:
+            hpo_summary = json.load(f)
+        print(f"\n  HPO Summary 已存在: {summary_path}")
+        print(f"  Best Acc: {hpo_summary.get('best_result', {}).get('val_acc', '?')}")
+        print(f"  Trials: {hpo_summary.get('study_info', {}).get('n_trials', '?')}")
+
+    # 收集所有 trial 目录
+    trials = []
+    for td in sorted(hpo_path.iterdir()):
+        if td.is_dir() and (td / 'summary.json').exists():
+            exp = load_experiment(td)
+            trials.append(exp)
+
+    if not trials:
+        print(f"  在 {hpo_dir} 中未找到 trial 数据")
+        return
+
+    print(f"\n{'='*100}")
+    print(f"  HPO Trial 分析 ({len(trials)} trials)")
+    print(f"{'='*100}")
+    print(f"{'#':>3} {'Trial名称':<30} {'BestAcc':>8} {'FinalAcc':>8} "
+          f"{'ConnSp':>7} {'FiltSp':>7} {'NaN':>4} {'有历史':>6}")
+    print('-' * 100)
+
+    accs = []
+    for i, t in enumerate(trials, 1):
+        s = t.get('summary', {})
+        ba = s.get('best_val_acc', 0)
+        accs.append(ba)
+        has_h = 'Y' if t.get('history') else ''
+        nan_s = 'Y' if s.get('nan_terminated') else ''
+        print(f"{i:>3} {s.get('experiment_name', t['dir_name']):<30} {ba:>7.2f}% "
+              f"{s.get('final_val_acc', 0):>7.2f}% {s.get('final_connection_sparsity', 0):>7.4f} "
+              f"{s.get('final_filter_sparsity', 0):>7.4f} {nan_s:>4} {has_h:>6}")
+
+    if accs:
+        import statistics
+        print(f"\n  统计: mean={statistics.mean(accs):.2f}%, "
+              f"max={max(accs):.2f}%, min={min(accs):.2f}%, "
+              f"std={statistics.stdev(accs):.2f}%" if len(accs) > 1 else "")
+    print(f"{'='*100}\n")
+
+    if output_dir:
+        out = Path(output_dir)
+        out.mkdir(parents=True, exist_ok=True)
+        # 对所有 trial 进行曲线绘制
+        histories = {}
+        for t in trials:
+            h = t.get('history', {}).get('history')
+            name = t.get('summary', {}).get('experiment_name', t['dir_name'])[:20]
+            if h:
+                histories[name] = h
+
+        if histories:
+            _plot_hpo_overview(trials, histories, out)
+
+
+def _plot_hpo_overview(trials: List[Dict], histories: Dict, out: Path):
+    """HPO 综合图"""
+    try:
+        import matplotlib
+        matplotlib.use('Agg')
+        import matplotlib.pyplot as plt
+        import numpy as np
+    except ImportError:
+        return
+
+    plt.rcParams['font.sans-serif'] = ['SimHei', 'DejaVu Sans']
+    plt.rcParams['axes.unicode_minus'] = False
+
+    fig, axes = plt.subplots(1, 3, figsize=(20, 6))
+
+    # 1. 所有 trial 的 val_acc 曲线叠加
+    ax = axes[0]
+    for name, hist in histories.items():
+        epochs = [r['epoch'] for r in hist]
+        vals = [r.get('val_acc', 0) for r in hist]
+        ax.plot(epochs, vals, linewidth=0.8, alpha=0.6)
+    ax.set_title(f'All Trials Val Accuracy ({len(histories)} trials)')
+    ax.set_xlabel('Epoch')
+    ax.set_ylabel('Val Acc (%)')
+    ax.grid(True, alpha=0.3)
+
+    # 2. 排序后的 best_acc 柱状图
+    accs = sorted(
+        [(t.get('summary', {}).get('experiment_name', t['dir_name'])[:15],
+          t.get('summary', {}).get('best_val_acc', 0)) for t in trials],
+        key=lambda x: x[1], reverse=True)
+    names = [a[0] for a in accs]
+    vals = [a[1] for a in accs]
+    ax = axes[1]
+    colors = ['steelblue' if v > 80 else 'coral' if v < 50 else 'gold' for v in vals]
+    ax.barh(range(len(names)), vals, color=colors, alpha=0.8)
+    ax.set_yticks(range(len(names)))
+    ax.set_yticklabels(names, fontsize=7)
+    ax.set_xlabel('Best Val Acc (%)')
+    ax.set_title('Trial Ranking')
+    ax.invert_yaxis()
+    ax.grid(axis='x', alpha=0.3)
+
+    # 3. 超参数相关性（lr vs best_acc）
+    ax = axes[2]
+    lrs = [t.get('summary', {}).get('learning_rate', 0) for t in trials]
+    baccs = [t.get('summary', {}).get('best_val_acc', 0) for t in trials]
+    ax.scatter(lrs, baccs, alpha=0.7, s=40, color='teal')
+    ax.set_xlabel('Learning Rate')
+    ax.set_ylabel('Best Val Acc (%)')
+    ax.set_title('LR vs Accuracy')
+    ax.grid(True, alpha=0.3)
+
+    plt.suptitle('HPO Overview', fontsize=14)
+    plt.tight_layout()
+    fname = out / 'hpo_overview.png'
+    plt.savefig(fname, dpi=150, bbox_inches='tight')
+    plt.close()
+    print(f"  [OK] {fname}")
+
+
+# ──────────────────────────────────────────────
+#  命令: full
+# ──────────────────────────────────────────────
+
+def cmd_full(search_roots: List[str], output_dir: str):
+    """全量分析"""
+    out = Path(output_dir)
+    out.mkdir(parents=True, exist_ok=True)
+
+    print("\n" + "=" * 60)
+    print("  全量实验分析")
+    print("=" * 60)
+
+    # 1. 列表
+    cmd_list(search_roots)
+
+    # 2. 收集所有实验
+    dirs = _find_experiment_dirs(*search_roots)
+    if not dirs:
+        print("  无实验数据")
+        return
+
+    all_exps = [load_experiment(d) for d in dirs]
+
+    # 3. 全局对比（如果 > 1）
+    if len(all_exps) >= 2:
+        print("\n--- 全局对比 ---")
+        _print_compare_table(all_exps)
+        _plot_compare_curves(all_exps, out)
+        _plot_compare_bar(all_exps, out)
+        _save_compare_json(all_exps, out)
+
+    # 4. 每个实验的 curves + confusion
+    for exp in all_exps:
+        hist = exp.get('history', {}).get('history', [])
+        name = exp.get('summary', {}).get('experiment_name', exp['dir_name'])
+        cn = exp.get('history', {}).get('class_names', [])
+        if hist:
+            print(f"\n--- 训练曲线: {name} ---")
+            _plot_single_curves(hist, name, cn, out)
+
+        det = exp.get('detail', {})
+        cm = det.get('confusion_matrix')
+        if cm and det.get('class_names'):
+            print(f"\n--- 混淆矩阵: {name} ---")
+            cmd_confusion([exp['path']], search_roots, str(out))
+
+    # 5. 保存完整的机器可读数据
+    full_data = {
+        '_meta': {
+            'generated_at': datetime.now().isoformat(),
+            'version': '3.0',
+            'search_roots': search_roots,
+            'total_experiments': len(all_exps),
+        },
+        'experiments': [],
+    }
+    for exp in all_exps:
+        entry = {
+            'summary': exp.get('summary', {}),
+            'has_history': bool(exp.get('history', {}).get('history')),
+            'has_detail': bool(exp.get('detail')),
+            'history_epochs': len(exp.get('history', {}).get('history', [])),
+        }
+        full_data['experiments'].append(entry)
+
+    with open(out / 'full_analysis.json', 'w', encoding='utf-8') as f:
+        json.dump(full_data, f, ensure_ascii=False, indent=2)
+    print(f"\n  [OK] {out / 'full_analysis.json'}")
+    print(f"\n  全量分析完成，结果保存到: {out}\n")
+
+
+# ──────────────────────────────────────────────
+#  CLI
+# ──────────────────────────────────────────────
 
 def main():
     parser = argparse.ArgumentParser(
-        description='LNN实验分析工具',
+        description='LNN 实验数据分析工具 v3.0',
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 示例:
-  # 列出所有实验
-  python tools/analyze_experiments.py list
-  
-  # 对比实验
-  python tools/analyze_experiments.py compare exp1 exp2 exp3
-  
-  # 生成单个实验报告
-  python tools/analyze_experiments.py report my_experiment
-  
-  # 超参数敏感性分析
-  python tools/analyze_experiments.py sensitivity
-        """
-    )
-    
-    parser.add_argument('command', choices=['list', 'compare', 'report', 'sensitivity'],
-                        help='操作类型')
-    parser.add_argument('experiments', nargs='*', default=[],
-                        help='实验名称（compare和report命令需要）')
-    parser.add_argument('--experiments-dir', '-d', type=str, default='./experiments',
-                        help='实验目录')
-    parser.add_argument('--output', '-o', type=str, default=None,
-                        help='输出目录/文件')
-    
+  python src/tools/analyze_experiments.py list
+  python src/tools/analyze_experiments.py compare exp1 exp2 -o ./analysis
+  python src/tools/analyze_experiments.py report exp_name
+  python src/tools/analyze_experiments.py curves exp1 exp2 -o ./analysis
+  python src/tools/analyze_experiments.py confusion exp1 -o ./analysis
+  python src/tools/analyze_experiments.py hpo --hpo-dir experiments_archive/hpo_xxx -o ./analysis
+  python src/tools/analyze_experiments.py full -o ./analysis
+        """)
+
+    parser.add_argument('command',
+                        choices=['list', 'compare', 'report', 'curves', 'confusion', 'hpo', 'full'],
+                        help='分析命令')
+    parser.add_argument('experiments', nargs='*', default=[], help='实验名称或路径')
+    parser.add_argument('-d', '--experiments-dir', type=str, default='./experiments',
+                        help='实验目录（默认 ./experiments）')
+    parser.add_argument('-a', '--archive-dir', type=str, default='./experiments_archive',
+                        help='归档目录（默认 ./experiments_archive）')
+    parser.add_argument('-o', '--output', type=str, default=None, help='输出目录')
+    parser.add_argument('--hpo-dir', type=str, default=None, help='HPO 结果目录（hpo 命令使用）')
+
     args = parser.parse_args()
-    
+    roots = [args.experiments_dir, args.archive_dir]
+
     if args.command == 'list':
-        list_experiments(args.experiments_dir)
-    
+        cmd_list(roots)
+
     elif args.command == 'compare':
-        if not args.experiments:
-            print("请指定要对比的实验名称")
+        if len(args.experiments) < 2:
+            print("compare 命令至少需要 2 个实验名称")
             return
-        compare_experiments(args.experiments, args.experiments_dir, args.output)
-    
+        cmd_compare(args.experiments, roots, args.output)
+
     elif args.command == 'report':
         if not args.experiments:
-            print("请指定实验名称")
+            print("report 命令需要指定实验名称")
             return
-        generate_report(args.experiments[0], args.experiments_dir, args.output)
-    
-    elif args.command == 'sensitivity':
-        hyperparameter_sensitivity_analysis(args.experiments_dir, args.output)
+        cmd_report(args.experiments[0], roots, args.output)
+
+    elif args.command == 'curves':
+        if not args.experiments:
+            print("curves 命令需要指定实验名称")
+            return
+        if not args.output:
+            args.output = './analysis_output'
+        cmd_curves(args.experiments, roots, args.output)
+
+    elif args.command == 'confusion':
+        if not args.experiments:
+            print("confusion 命令需要指定实验名称")
+            return
+        if not args.output:
+            args.output = './analysis_output'
+        cmd_confusion(args.experiments, roots, args.output)
+
+    elif args.command == 'hpo':
+        hpo_dir = args.hpo_dir
+        if not hpo_dir:
+            if args.experiments:
+                hpo_dir = args.experiments[0]
+            else:
+                print("hpo 命令需要 --hpo-dir 或指定路径")
+                return
+        cmd_hpo(hpo_dir, args.output)
+
+    elif args.command == 'full':
+        if not args.output:
+            args.output = './analysis_output'
+        cmd_full(roots, args.output)
 
 
 if __name__ == '__main__':
     main()
-

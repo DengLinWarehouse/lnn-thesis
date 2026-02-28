@@ -37,6 +37,7 @@ import os
 # 解决: "MKL_THREADING_LAYER=INTEL is incompatible with libgomp.so.1"
 os.environ['MKL_THREADING_LAYER'] = 'GNU'
 
+import re
 import sys
 import json
 import time
@@ -44,7 +45,7 @@ import argparse
 import subprocess
 from pathlib import Path
 from datetime import datetime
-from typing import Dict, Any, Optional
+from typing import Dict, Any, Optional, Callable
 
 import yaml
 
@@ -58,6 +59,15 @@ except ImportError:
 # 项目根目录和 src 目录
 PROJECT_ROOT = Path(__file__).parent.parent.parent
 SRC_DIR = PROJECT_ROOT / 'src'
+
+# 训练输出解析正则（用于 MedianPruner epoch 级别上报）
+_RE_EPOCH = re.compile(r'Epoch\s+(\d+)/(\d+)')
+_RE_VAL_ACC = re.compile(r'验证.*Acc:\s*([\d.]+)%')
+
+
+class EarlyPrunedException(Exception):
+    """MedianPruner 决定提前终止该 trial。"""
+    pass
 
 
 def resolve_path(relative_path: str) -> Path:
@@ -169,6 +179,7 @@ def run_single_trial(
     output_dir: str,
     gpu_id: Optional[int] = None,
     train_epochs: Optional[int] = None,
+    on_epoch_callback: Optional[Callable[[int, float], bool]] = None,
 ) -> dict:
     """
     在独立子进程中运行一次训练。
@@ -186,12 +197,15 @@ def run_single_trial(
         output_dir: 输出目录
         gpu_id: GPU 编号
         train_epochs: 覆盖训练轮数（用于快速测试）
+        on_epoch_callback: epoch 结束回调，接受 (epoch_0indexed, val_acc)，
+            返回 True 表示应提前停止（MedianPruner 决策）。
     
     Returns:
         summary.json 的内容
     
     Raises:
-        RuntimeError: 训练失败
+        RuntimeError: 训练失败（子进程非零退出或未生成 summary.json）
+        EarlyPrunedException: MedianPruner 决定提前终止
     """
     # 构建命令行
     cmd = [
@@ -230,66 +244,73 @@ def run_single_trial(
     print(f"\n  [Trial] 执行命令:")
     print(f"    {' '.join(str(c) for c in cmd)}")
     
-    # 执行训练子进程（实时流式输出）
-    # 继承当前环境变量并修复 MKL 线程层兼容性问题
+    # 执行训练子进程（统一使用 Popen 以支持 epoch 级别中间结果解析）
     env = os.environ.copy()
     env['MKL_THREADING_LAYER'] = 'GNU'
     
     trial_start = time.time()
-    
-    # 判断是否处于批处理静默模式（run_all_experiments 会设置此环境变量）
     quiet_mode = os.environ.get('HPO_QUIET_MODE', '0') == '1'
     
-    if quiet_mode:
-        # 批处理模式：静默捕获，避免多进程输出混乱
-        result = subprocess.run(
-            cmd,
-            capture_output=True,
-            text=True,
-            cwd=str(PROJECT_ROOT),
-            encoding='utf-8',
-            errors='replace',
-            env=env,
-        )
-        stdout_text = result.stdout or ''
-        stderr_text = result.stderr or ''
-        returncode = result.returncode
-    else:
-        # 交互模式：实时流式输出，用户可以看到每个 epoch 的进度
-        process = subprocess.Popen(
-            cmd,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            cwd=str(PROJECT_ROOT),
-            encoding='utf-8',
-            errors='replace',
-            env=env,
-            bufsize=1,  # 行缓冲
-        )
-        
-        stdout_lines = []
-        # 实时读取并打印 stdout
-        for line in process.stdout:
-            line_stripped = line.rstrip('\n')
-            stdout_lines.append(line_stripped)
-            # 只打印关键进度行，过滤冗余信息
-            if any(kw in line_stripped for kw in [
-                'Epoch', 'epoch', '训练', '验证', '进化', 'Loss', 'Acc',
-                '[OK]', '[INFO]', '[WARN]', 'best_val_acc', 'sparsity',
-                '学习率', 'passive_death', '被动死亡',
-            ]):
-                print(f"    {line_stripped}")
-        
-        process.wait()
-        stdout_text = '\n'.join(stdout_lines)
-        stderr_text = process.stderr.read() if process.stderr else ''
-        returncode = process.returncode
+    process = subprocess.Popen(
+        cmd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        cwd=str(PROJECT_ROOT),
+        encoding='utf-8',
+        errors='replace',
+        env=env,
+        bufsize=1,
+    )
     
+    stdout_lines = []
+    current_epoch = None
+    pruned_early = False
+    
+    _PROGRESS_KEYWORDS = [
+        'Epoch', 'epoch', '训练', '验证', '进化', 'Loss', 'Acc',
+        '[OK]', '[INFO]', '[WARN]', 'best_val_acc', 'sparsity',
+        '学习率', 'passive_death', '被动死亡',
+    ]
+    
+    for line in process.stdout:
+        line_stripped = line.rstrip('\n')
+        stdout_lines.append(line_stripped)
+        
+        # 解析 Epoch 编号: "Epoch 5/100"
+        m = _RE_EPOCH.search(line_stripped)
+        if m:
+            current_epoch = int(m.group(1)) - 1  # Optuna 使用 0-indexed step
+        
+        # 解析验证准确率: "验证 - Loss: 0.1234, Acc: 96.92%"
+        m = _RE_VAL_ACC.search(line_stripped)
+        if m and current_epoch is not None and on_epoch_callback is not None:
+            val_acc = float(m.group(1))
+            should_stop = on_epoch_callback(current_epoch, val_acc)
+            if should_stop:
+                print(f"    [PRUNED] MedianPruner 决定提前终止 "
+                      f"(epoch {current_epoch + 1}, val_acc={val_acc:.2f}%)")
+                process.kill()
+                process.wait()
+                pruned_early = True
+                break
+        
+        if not quiet_mode and any(kw in line_stripped for kw in _PROGRESS_KEYWORDS):
+            print(f"    {line_stripped}")
+    
+    if not pruned_early:
+        process.wait()
+    
+    stdout_text = '\n'.join(stdout_lines)
+    stderr_text = process.stderr.read() if process.stderr else ''
+    returncode = process.returncode
     trial_time = time.time() - trial_start
     
+    if pruned_early:
+        raise EarlyPrunedException(
+            f"MedianPruner 提前终止于 epoch {current_epoch + 1}")
+    
     if returncode != 0:
-        # 打印最后的错误信息
         stderr_tail = stderr_text[-1000:] if stderr_text else "(无错误输出)"
         stdout_tail = stdout_text[-500:] if stdout_text else "(无标准输出)"
         raise RuntimeError(
@@ -320,18 +341,54 @@ def run_single_trial(
 # ============================================================
 
 def generate_report(study: 'optuna.Study', output_dir: str, search_space_path: str):
-    """生成 HPO 实验报告（Markdown 格式）"""
+    """生成 HPO 实验报告（Markdown 格式），优先使用磁盘真实数据"""
     report_dir = Path(output_dir)
     report_path = report_dir / 'hpo_report.md'
+    metric_key = 'best_val_acc'
     
     completed_trials = [t for t in study.trials if t.state == optuna.trial.TrialState.COMPLETE]
     failed_trials = [t for t in study.trials if t.state == optuna.trial.TrialState.FAIL]
     pruned_trials = [t for t in study.trials if t.state == optuna.trial.TrialState.PRUNED]
     
+    # 从磁盘 summary.json 收集所有有结果的 trial
+    disk_results = []
+    for trial in study.trials:
+        trial_dir = report_dir / f"hpo_trial_{trial.number:04d}"
+        summary_file = trial_dir / 'summary.json'
+        if summary_file.exists():
+            try:
+                with open(summary_file, 'r', encoding='utf-8') as f:
+                    s = json.load(f)
+                acc = s.get(metric_key, 0)
+                if isinstance(acc, (int, float)) and acc > 0:
+                    disk_results.append((trial, acc, s))
+            except Exception:
+                pass
+    
+    # 报告数据源：优先磁盘数据（更完整），回退到 Optuna COMPLETE 状态
+    use_disk = len(disk_results) > len(completed_trials)
+    
+    if use_disk:
+        ranked = sorted(disk_results, key=lambda x: x[1], reverse=True)
+        best_trial, best_value = ranked[0][0], ranked[0][1]
+        best_params = dict(best_trial.params)
+        data_source_note = f"\n> 注意: 排名基于磁盘 summary.json 数据（{len(disk_results)} 个有效 trial）"
+    elif completed_trials:
+        ranked = [(t, t.value, {}) for t in
+                  sorted(completed_trials, key=lambda t: t.value or 0, reverse=True)]
+        best_trial, best_value = study.best_trial, study.best_value
+        best_params = dict(study.best_params)
+        data_source_note = ""
+    else:
+        ranked = []
+        best_trial, best_value, best_params = None, None, {}
+        data_source_note = ""
+    
     lines = [
         "# AutoHPO 实验报告",
         f"\n> 生成时间: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}",
         f"> 搜索空间: `{search_space_path}`",
+        data_source_note,
         "",
         "## 概览",
         "",
@@ -341,18 +398,19 @@ def generate_report(study: 'optuna.Study', output_dir: str, search_space_path: s
         f"| 完成 | {len(completed_trials)} |",
         f"| 失败 | {len(failed_trials)} |",
         f"| 被剪枝 | {len(pruned_trials)} |",
+        f"| 有磁盘结果 | {len(disk_results)} |",
     ]
     
-    if completed_trials:
+    if ranked:
         lines.extend([
-            f"| **最优 val_acc** | **{study.best_value:.2f}%** |",
-            f"| 最优 Trial | #{study.best_trial.number} |",
+            f"| **最优 val_acc** | **{best_value:.2f}%** |",
+            f"| 最优 Trial | #{best_trial.number} |",
             "",
             "## 最优参数",
             "",
         ])
         
-        for key, value in study.best_params.items():
+        for key, value in best_params.items():
             if isinstance(value, float):
                 lines.append(f"- `{key}`: {value:.6f}")
             else:
@@ -362,43 +420,31 @@ def generate_report(study: 'optuna.Study', output_dir: str, search_space_path: s
             "",
             "## 全部 Trial 排名",
             "",
-            "| Rank | Trial | val_acc(%) | 训练时间 | 关键参数 |",
-            "|------|-------|-----------|---------|---------|",
+            "| Rank | Trial | val_acc(%) | 状态 | 训练时间 | 关键参数 |",
+            "|------|-------|-----------|------|---------|---------|",
         ])
         
-        sorted_trials = sorted(completed_trials, key=lambda t: t.value or 0, reverse=True)
-        for rank, trial in enumerate(sorted_trials, 1):
-            if trial.value is not None:
-                # 构建关键参数的简短描述
-                params_parts = []
-                for k, v in trial.params.items():
-                    short_key = k.split('.')[-1]  # 取最后一段
-                    if isinstance(v, float):
-                        params_parts.append(f"{short_key}={v:.4f}")
-                    else:
-                        params_parts.append(f"{short_key}={v}")
-                params_str = ", ".join(params_parts)
-                
-                # 获取训练时间
-                trial_time = trial.user_attrs.get('trial_time', '-')
-                
-                lines.append(f"| {rank} | #{trial.number} | {trial.value:.2f} | {trial_time} | {params_str} |")
+        for rank, (trial, acc, _) in enumerate(ranked, 1):
+            params_parts = []
+            for k, v in trial.params.items():
+                short_key = k.split('.')[-1]
+                if isinstance(v, float):
+                    params_parts.append(f"{short_key}={v:.4f}")
+                else:
+                    params_parts.append(f"{short_key}={v}")
+            params_str = ", ".join(params_parts)
+            trial_time = trial.user_attrs.get('trial_time', '-')
+            state = trial.state.name
+            lines.append(f"| {rank} | #{trial.number} | {acc:.2f} | {state} | "
+                         f"{trial_time} | {params_str} |")
     
     if failed_trials:
-        lines.extend([
-            "",
-            "## 失败的 Trial",
-            "",
-        ])
+        lines.extend(["", "## 失败的 Trial", ""])
         for trial in failed_trials:
             msg = str(trial.system_attrs.get('fail_reason', '未知'))[:100]
             lines.append(f"- Trial #{trial.number}: {msg}")
     
-    lines.extend([
-        "",
-        "---",
-        f"*由 AutoHPO 自动生成*",
-    ])
+    lines.extend(["", "---", f"*由 AutoHPO v2.0 自动生成*"])
     
     with open(report_path, 'w', encoding='utf-8') as f:
         f.write('\n'.join(lines))
@@ -407,28 +453,55 @@ def generate_report(study: 'optuna.Study', output_dir: str, search_space_path: s
 
 
 def save_best_config(study: 'optuna.Study', search_space_config: dict, output_dir: str):
-    """将最优参数保存为可直接使用的 YAML 覆盖文件"""
-    if not study.best_params:
+    """将最优参数保存为可直接使用的 YAML 覆盖文件（对比 Optuna 和磁盘数据取最优）"""
+    metric_key = search_space_config.get('objective', {}).get('metric', 'best_val_acc')
+    out_dir = Path(output_dir)
+    
+    # 从磁盘找到真正的最优 trial
+    disk_best_value = None
+    disk_best_trial = None
+    for trial in study.trials:
+        summary_file = out_dir / f"hpo_trial_{trial.number:04d}" / 'summary.json'
+        if summary_file.exists():
+            try:
+                with open(summary_file, 'r', encoding='utf-8') as f:
+                    s = json.load(f)
+                acc = s.get(metric_key, 0)
+                if isinstance(acc, (int, float)) and (disk_best_value is None or acc > disk_best_value):
+                    disk_best_value = acc
+                    disk_best_trial = trial
+            except Exception:
+                pass
+    
+    # 对比 Optuna 和磁盘数据，取更优者
+    completed = [t for t in study.trials if t.state == optuna.trial.TrialState.COMPLETE]
+    if completed and (disk_best_value is None or study.best_value >= disk_best_value):
+        best_params = dict(study.best_params)
+        best_value = study.best_value
+        best_trial_num = study.best_trial.number
+    elif disk_best_trial is not None:
+        best_params = dict(disk_best_trial.params)
+        best_value = disk_best_value
+        best_trial_num = disk_best_trial.number
+    else:
         return
     
-    best_path = Path(output_dir) / 'best_params.yaml'
+    best_path = out_dir / 'best_params.yaml'
     
-    # 将 flat key (a.b.c=v) 转为嵌套字典
     nested = {}
-    for key, value in study.best_params.items():
+    for key, value in best_params.items():
         parts = key.split('.')
         d = nested
         for part in parts[:-1]:
             d = d.setdefault(part, {})
         d[parts[-1]] = value
     
-    # 添加元信息
     output = {
         '_meta': {
             'generated_by': 'AutoHPO',
             'timestamp': datetime.now().isoformat(),
-            'best_val_acc': study.best_value,
-            'trial_number': study.best_trial.number,
+            'best_val_acc': best_value,
+            'trial_number': best_trial_num,
             'base_config': search_space_config.get('base_config', ''),
         },
         **nested,
@@ -460,8 +533,14 @@ def generate_structured_summary(study: 'optuna.Study', search_space_config: dict
     failed = [t for t in study.trials if t.state == optuna.trial.TrialState.FAIL]
     pruned = [t for t in study.trials if t.state == optuna.trial.TrialState.PRUNED]
     
-    # 收集每个 trial 的 summary.json
+    metric_key = search_space_config.get('objective', {}).get('metric', 'best_val_acc')
+    
+    # 收集每个 trial 的 summary.json + 从磁盘恢复真实结果
     trial_details = []
+    disk_acc_values = []   # (trial, acc) 从磁盘获得的真实准确率
+    disk_best_trial = None
+    disk_best_value = None
+    
     for trial in study.trials:
         trial_dir = out_dir / f"hpo_trial_{trial.number:04d}"
         summary_file = trial_dir / 'summary.json'
@@ -474,17 +553,28 @@ def generate_structured_summary(study: 'optuna.Study', search_space_config: dict
             'user_attrs': dict(trial.user_attrs),
         }
         
-        # 读取 trial 的详细 summary
         if summary_file.exists():
             try:
                 with open(summary_file, 'r', encoding='utf-8') as f:
-                    detail['training_summary'] = json.load(f)
+                    training_summary = json.load(f)
+                detail['training_summary'] = training_summary
+                
+                disk_acc = training_summary.get(metric_key, 0)
+                if isinstance(disk_acc, (int, float)) and disk_acc > 0:
+                    disk_acc_values.append((trial, disk_acc))
+                    if disk_best_value is None or disk_acc > disk_best_value:
+                        disk_best_value = disk_acc
+                        disk_best_trial = trial
             except Exception:
                 detail['training_summary'] = None
         
         trial_details.append(detail)
     
-    # 参数重要性分析（需要至少 2 个完成的 trial）
+    # 参数重要性分析（需要至少 2 个有结果的 trial）
+    # 优先使用磁盘数据，因为 Optuna 可能将部分完成的 trial 误标为 PRUNED
+    analysis_pairs = disk_acc_values if len(disk_acc_values) >= 2 else \
+        [(t, t.value) for t in completed if t.value is not None]
+    
     param_importance = {}
     if len(completed) >= 2:
         try:
@@ -493,15 +583,16 @@ def generate_structured_summary(study: 'optuna.Study', search_space_config: dict
         except Exception:
             pass
     
-    # 参数相关性分析
+    # 参数相关性分析（使用所有有结果的 trial）
     param_correlations = {}
-    if len(completed) >= 3:
-        param_names = list(completed[0].params.keys())
+    if len(analysis_pairs) >= 3:
+        param_names = list(analysis_pairs[0][0].params.keys())
         for pname in param_names:
-            values = [t.params.get(pname) for t in completed if t.params.get(pname) is not None]
-            accs = [t.value for t in completed if t.params.get(pname) is not None]
+            values = [t.params.get(pname) for t, _ in analysis_pairs
+                      if t.params.get(pname) is not None]
+            accs = [acc for t, acc in analysis_pairs
+                    if t.params.get(pname) is not None]
             if len(values) >= 3 and all(isinstance(v, (int, float)) for v in values):
-                # 简单的皮尔逊相关系数
                 n = len(values)
                 mean_v = sum(values) / n
                 mean_a = sum(accs) / n
@@ -511,11 +602,49 @@ def generate_structured_summary(study: 'optuna.Study', search_space_config: dict
                 if std_v > 0 and std_a > 0:
                     param_correlations[pname] = round(cov / (std_v * std_a), 4)
     
-    # 构建完整汇总
+    # 准确率统计：合并 Optuna COMPLETE + 磁盘有结果的 trial
+    all_acc_values = [acc for _, acc in disk_acc_values] if disk_acc_values else \
+        [t.value for t in completed if t.value is not None]
+    
+    if all_acc_values:
+        acc_mean = sum(all_acc_values) / len(all_acc_values)
+        acc_stats = {
+            'mean': round(acc_mean, 4),
+            'max': round(max(all_acc_values), 4),
+            'min': round(min(all_acc_values), 4),
+            'std': round(
+                (sum((v - acc_mean) ** 2 for v in all_acc_values) / len(all_acc_values)) ** 0.5, 4
+            ) if len(all_acc_values) >= 2 else 0,
+            'count': len(all_acc_values),
+        }
+    else:
+        acc_stats = {'mean': 0, 'max': 0, 'min': 0, 'std': 0, 'count': 0}
+    
+    # 最优结果：对比 Optuna 记录 vs 磁盘记录，取更优者
+    if completed and (disk_best_value is None or study.best_value >= disk_best_value):
+        best_result = {
+            'trial_number': study.best_trial.number,
+            'best_value': study.best_value,
+            'best_params': dict(study.best_params),
+            'source': 'optuna_study',
+        }
+    elif disk_best_trial is not None:
+        best_result = {
+            'trial_number': disk_best_trial.number,
+            'best_value': disk_best_value,
+            'best_params': dict(disk_best_trial.params),
+            'source': 'on_disk_summary',
+        }
+    else:
+        best_result = {
+            'trial_number': None, 'best_value': None,
+            'best_params': {}, 'source': 'none',
+        }
+    
     summary = {
         '_meta': {
             'generated_by': 'AutoHPO',
-            'version': '1.0',
+            'version': '2.0',
             'timestamp': datetime.now().isoformat(),
             'description': '自动超参数优化完整汇总数据（供AI分析）',
         },
@@ -523,32 +652,21 @@ def generate_structured_summary(study: 'optuna.Study', search_space_config: dict
             'study_name': study.study_name,
             'direction': study.direction.name,
             'base_config': search_space_config.get('base_config', ''),
-            'objective_metric': search_space_config.get('objective', {}).get('metric', 'best_val_acc'),
+            'objective_metric': metric_key,
             'total_trials': len(study.trials),
             'completed_trials': len(completed),
             'failed_trials': len(failed),
             'pruned_trials': len(pruned),
+            'trials_with_disk_results': len(disk_acc_values),
             'total_time_seconds': round(hpo_time, 1),
         },
         'search_space': search_space_config.get('search_space', {}),
         'fixed_overrides': search_space_config.get('fixed_overrides', {}),
-        'best_result': {
-            'trial_number': study.best_trial.number if completed else None,
-            'best_value': study.best_value if completed else None,
-            'best_params': dict(study.best_params) if completed else {},
-        },
+        'best_result': best_result,
         'analysis': {
             'param_importance': param_importance,
             'param_correlations': param_correlations,
-            'accuracy_stats': {
-                'mean': round(sum(t.value for t in completed) / len(completed), 4) if completed else 0,
-                'max': round(max(t.value for t in completed), 4) if completed else 0,
-                'min': round(min(t.value for t in completed), 4) if completed else 0,
-                'std': round(
-                    (sum((t.value - sum(t2.value for t2 in completed) / len(completed)) ** 2
-                         for t in completed) / len(completed)) ** 0.5, 4
-                ) if len(completed) >= 2 else 0,
-            },
+            'accuracy_stats': acc_stats,
         },
         'trials': trial_details,
     }
@@ -559,30 +677,40 @@ def generate_structured_summary(study: 'optuna.Study', search_space_config: dict
         json.dump(summary, f, ensure_ascii=False, indent=2, default=str)
     print(f"  [SAVED] 结构化汇总(AI): {json_path}")
     
-    # 保存 CSV
-    if completed:
+    # 保存 CSV（包含所有有结果的 trial，不仅限于 COMPLETE）
+    if disk_acc_values or completed:
         csv_path = out_dir / 'hpo_summary.csv'
-        # 收集所有参数名
-        all_param_keys = sorted(set().union(*(t.params.keys() for t in completed)))
+        all_param_keys = sorted(set().union(
+            *(t.params.keys() for t, _ in (disk_acc_values if disk_acc_values else
+                                           [(t, t.value) for t in completed]))
+        ))
         
-        fieldnames = ['trial', 'val_acc', 'filter_sparsity', 'connection_sparsity',
+        fieldnames = ['trial', 'state', 'val_acc', 'filter_sparsity', 'connection_sparsity',
                        'passive_deaths', 'training_time'] + all_param_keys
+        
+        rows = []
+        for trial, acc in (disk_acc_values if disk_acc_values else
+                           [(t, t.value) for t in completed]):
+            row = {
+                'trial': trial.number,
+                'state': trial.state.name,
+                'val_acc': f"{acc:.4f}",
+                'filter_sparsity': trial.user_attrs.get('final_filter_sparsity', ''),
+                'connection_sparsity': trial.user_attrs.get('final_connection_sparsity', ''),
+                'passive_deaths': trial.user_attrs.get('total_passive_deaths', ''),
+                'training_time': trial.user_attrs.get('trial_time', ''),
+            }
+            for key in all_param_keys:
+                val = trial.params.get(key, '')
+                row[key] = f"{val:.6f}" if isinstance(val, float) else val
+            rows.append((acc, row))
+        
+        rows.sort(key=lambda x: x[0], reverse=True)
         
         with open(csv_path, 'w', encoding='utf-8', newline='') as f:
             writer = csv.DictWriter(f, fieldnames=fieldnames)
             writer.writeheader()
-            for trial in sorted(completed, key=lambda t: t.value or 0, reverse=True):
-                row = {
-                    'trial': trial.number,
-                    'val_acc': f"{trial.value:.4f}" if trial.value else '',
-                    'filter_sparsity': trial.user_attrs.get('final_filter_sparsity', ''),
-                    'connection_sparsity': trial.user_attrs.get('final_connection_sparsity', ''),
-                    'passive_deaths': trial.user_attrs.get('total_passive_deaths', ''),
-                    'training_time': trial.user_attrs.get('trial_time', ''),
-                }
-                for key in all_param_keys:
-                    val = trial.params.get(key, '')
-                    row[key] = f"{val:.6f}" if isinstance(val, float) else val
+            for _, row in rows:
                 writer.writerow(row)
         print(f"  [SAVED] 表格汇总(CSV): {csv_path}")
     
@@ -616,8 +744,25 @@ def generate_visualizations(study: 'optuna.Study', output_dir: str):
     out_dir = Path(output_dir)
     completed = [t for t in study.trials if t.state == optuna.trial.TrialState.COMPLETE]
     
-    if len(completed) < 2:
-        print("  [SKIP] 完成的 trial 不足 2 个，跳过可视化")
+    # 回退到磁盘数据：如果 Optuna COMPLETE 不足，尝试从 summary.json 恢复
+    disk_trials = []
+    for trial in study.trials:
+        summary_file = out_dir / f"hpo_trial_{trial.number:04d}" / 'summary.json'
+        if summary_file.exists():
+            try:
+                with open(summary_file, 'r', encoding='utf-8') as f:
+                    s = json.load(f)
+                acc = s.get('best_val_acc', 0)
+                if isinstance(acc, (int, float)) and acc > 0:
+                    disk_trials.append((trial, acc))
+            except Exception:
+                pass
+    
+    viz_source = disk_trials if len(disk_trials) > len(completed) else \
+        [(t, t.value) for t in completed]
+    
+    if len(viz_source) < 2:
+        print("  [SKIP] 有结果的 trial 不足 2 个，跳过可视化")
         return
     
     # 设置中文字体
@@ -628,8 +773,8 @@ def generate_visualizations(study: 'optuna.Study', output_dir: str):
     # ---- 图1: 优化历史 ----
     fig, axes = plt.subplots(1, 2, figsize=(14, 5))
     
-    trial_nums = [t.number for t in completed]
-    accs = [t.value for t in completed]
+    trial_nums = [t.number for t, _ in viz_source]
+    accs = [acc for _, acc in viz_source]
     best_so_far = []
     current_best = float('-inf')
     for acc in accs:
@@ -674,7 +819,7 @@ def generate_visualizations(study: 'optuna.Study', output_dir: str):
     print(f"  [SAVED] 图表: {out_dir / 'plot_optimization_history.png'}")
     
     # ---- 图3: 参数-准确率散点图 ----
-    param_names = sorted(set().union(*(t.params.keys() for t in completed)))
+    param_names = sorted(set().union(*(t.params.keys() for t, _ in viz_source)))
     n_params = len(param_names)
     
     if n_params > 0:
@@ -690,25 +835,23 @@ def generate_visualizations(study: 'optuna.Study', output_dir: str):
         
         for i, pname in enumerate(param_names):
             ax = axes[i]
-            vals = [t.params.get(pname) for t in completed]
-            acc_vals = [t.value for t in completed]
+            vals = [t.params.get(pname) for t, _ in viz_source]
+            acc_vals = [acc for _, acc in viz_source]
             
             if all(isinstance(v, (int, float)) for v in vals if v is not None):
-                # 数值参数：散点图
                 scatter = ax.scatter(vals, acc_vals, c=acc_vals, cmap='RdYlGn', s=60,
                                      edgecolors='white', linewidth=0.5, zorder=3)
                 ax.set_xlabel(pname.split('.')[-1])
                 ax.set_ylabel('val_acc (%)')
                 plt.colorbar(scatter, ax=ax, label='acc')
-                # 标注最佳点
                 best_idx = acc_vals.index(max(acc_vals))
                 ax.scatter([vals[best_idx]], [acc_vals[best_idx]], c='red', s=120,
                            marker='*', zorder=4, label='Best')
                 ax.legend(fontsize=8)
             else:
-                # 分类参数：箱线图
                 categories = sorted(set(vals))
-                data = [[t.value for t in completed if t.params.get(pname) == cat] for cat in categories]
+                data = [[acc for (t, acc) in viz_source if t.params.get(pname) == cat]
+                        for cat in categories]
                 ax.boxplot(data, labels=[str(c) for c in categories])
                 ax.set_xlabel(pname.split('.')[-1])
                 ax.set_ylabel('val_acc (%)')
@@ -716,7 +859,6 @@ def generate_visualizations(study: 'optuna.Study', output_dir: str):
             ax.set_title(pname.split('.')[-1])
             ax.grid(True, alpha=0.3)
         
-        # 隐藏多余的子图
         for i in range(n_params, len(axes)):
             axes[i].set_visible(False)
         
@@ -726,15 +868,16 @@ def generate_visualizations(study: 'optuna.Study', output_dir: str):
         print(f"  [SAVED] 图表: {out_dir / 'plot_param_accuracy.png'}")
     
     # ---- 图4: Trial 对比柱状图 ----
-    fig, axes = plt.subplots(2, 1, figsize=(max(10, len(completed) * 0.8), 8))
+    fig, axes = plt.subplots(2, 1, figsize=(max(10, len(viz_source) * 0.8), 8))
     
-    sorted_trials = sorted(completed, key=lambda t: t.value or 0, reverse=True)
-    trial_labels = [f"T{t.number}" for t in sorted_trials]
-    accs_sorted = [t.value for t in sorted_trials]
+    sorted_viz = sorted(viz_source, key=lambda x: x[1], reverse=True)
+    trial_labels = [f"T{t.number}" for t, _ in sorted_viz]
+    accs_sorted = [acc for _, acc in sorted_viz]
     
     # 准确率柱状图
     ax = axes[0]
-    colors = ['#e74c3c' if t.number == study.best_trial.number else '#3498db' for t in sorted_trials]
+    best_trial_num = sorted_viz[0][0].number
+    colors = ['#e74c3c' if t.number == best_trial_num else '#3498db' for t, _ in sorted_viz]
     bars = ax.bar(trial_labels, accs_sorted, color=colors, edgecolor='white', linewidth=0.5)
     ax.set_ylabel('Validation Accuracy (%)')
     ax.set_title('Trial Comparison (sorted by accuracy)')
@@ -745,8 +888,8 @@ def generate_visualizations(study: 'optuna.Study', output_dir: str):
     
     # 稀疏度柱状图
     ax = axes[1]
-    conn_sparsity = [t.user_attrs.get('final_connection_sparsity', 0) for t in sorted_trials]
-    filter_sparsity = [t.user_attrs.get('final_filter_sparsity', 0) for t in sorted_trials]
+    conn_sparsity = [t.user_attrs.get('final_connection_sparsity', 0) for t, _ in sorted_viz]
+    filter_sparsity = [t.user_attrs.get('final_filter_sparsity', 0) for t, _ in sorted_viz]
     x = range(len(trial_labels))
     width = 0.35
     ax.bar([xi - width / 2 for xi in x], conn_sparsity, width, label='Connection Sparsity',
@@ -845,7 +988,12 @@ def create_objective(search_space_config: dict, args: argparse.Namespace):
                 print(f"    {key}: {value}")
         print(f"{'='*60}")
         
-        # 3. 执行训练
+        # 3. 构建 epoch 级别回调（供 MedianPruner 中途决策）
+        def on_epoch_result(epoch: int, val_acc: float) -> bool:
+            trial.report(val_acc, epoch)
+            return trial.should_prune()
+        
+        # 4. 执行训练
         try:
             result = run_single_trial(
                 base_config_path=base_config,
@@ -855,15 +1003,18 @@ def create_objective(search_space_config: dict, args: argparse.Namespace):
                 output_dir=args.output_dir,
                 gpu_id=args.gpu_id,
                 train_epochs=args.epochs_per_trial,
+                on_epoch_callback=on_epoch_result,
             )
+        except EarlyPrunedException:
+            print(f"  [PRUNED] Trial {trial.number}: MedianPruner 提前终止")
+            raise optuna.TrialPruned()
         except RuntimeError as e:
             print(f"  [FAILED] Trial {trial.number}: {e}")
-            raise optuna.TrialPruned(f"训练失败: {e}")
+            raise
         
-        # 4. 提取目标指标
+        # 5. 提取目标指标
         metric_value = result.get(metric_name, 0.0)
         
-        # 记录额外信息到 trial
         trial.set_user_attr('trial_time', f"{result.get('trial_time_seconds', 0):.0f}s")
         trial.set_user_attr('final_filter_sparsity', result.get('final_filter_sparsity', 0))
         trial.set_user_attr('final_connection_sparsity', result.get('final_connection_sparsity', 0))
@@ -974,7 +1125,11 @@ def main():
         timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
         args.output_dir = str(PROJECT_ROOT / 'experiments' / f'hpo_{args.study_name}_{timestamp}')
     
-    output_dir = Path(args.output_dir)
+    # 重要：将相对路径解析为绝对路径
+    # 子进程 (train.py) 的工作目录是 PROJECT_ROOT，而用户可能从 src/ 目录运行
+    # 如果不转换为绝对路径，相对路径会被子进程错误解析
+    output_dir = Path(args.output_dir).resolve()
+    args.output_dir = str(output_dir)  # 同步更新 args，确保传递给子进程的是绝对路径
     output_dir.mkdir(parents=True, exist_ok=True)
     
     # 5. 保存搜索空间副本到输出目录
