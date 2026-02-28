@@ -253,7 +253,7 @@ def get_experiment_name(config: Dict) -> str:
     
     # 添加关键特征
     features = []
-    r = config.get('evolution', {}).get('budget_targeted', {}).get('target_filter_ratio', 0.05)
+    r = config.get('evolution', {}).get('budget_targeted', {}).get('target_filter_ratio', 0)
     if r and r > 0:
         features.append(f"bt{r}")
     
@@ -309,7 +309,7 @@ def get_key_hyperparameters(config: Dict) -> Dict[str, Any]:
         'epochs': config.get('training', {}).get('epochs'),
         'lr': config.get('training', {}).get('optimizer', {}).get('lr'),
         'batch_size': config.get('data', {}).get('batch_size'),
-        'target_filter_ratio': config.get('evolution', {}).get('budget_targeted', {}).get('target_filter_ratio', 0.05),
+        'target_filter_ratio': config.get('evolution', {}).get('budget_targeted', {}).get('target_filter_ratio', 0),
         'target_prune_intensity': config.get('evolution', {}).get('budget_targeted', {}).get('target_prune_intensity'),
         'connection_prune_ratio': config.get('evolution', {}).get('pruning', {}).get('connection_ratio'),
         'filter_prune_ratio': config.get('evolution', {}).get('pruning', {}).get('filter_ratio'),
