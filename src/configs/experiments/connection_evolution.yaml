@@ -1,9 +1,10 @@
 # ============================================================
-# 实验配置：纯连接级进化
+# 实验配置：纯连接级进化（HPO 最优参数）
 # ============================================================
-# 对照组：验证连接级进化的效果
-# 
+# HPO 来源: connection_search_space.yaml, Trial #17, 97.69%
+#
 # 创建日期: 2026-01-27
+# 更新日期: 2026-02-28 (HPO 最优参数)
 
 _base_:
   - ../_base_/default.yaml
@@ -12,11 +13,20 @@ _base_:
 
 experiment:
   name: connection_evolution
-  description: "纯连接级进化（无Filter变化）"
+  description: "纯连接级进化（HPO最优参数, Trial#17 97.69%）"
   tags:
     - connection
-    - baseline
+    - hpo_optimized
 
 training:
   epochs: 100
+  optimizer:
+    lr: 0.0047
 
+evolution:
+  pruning:
+    connection_ratio: 0.0858
+  growth:
+    connection_ratio: 0.0526
+  budget_targeted:
+    target_filter_ratio: 0

@@ -31,6 +31,10 @@ import zipfile
 import shutil
 from pathlib import Path
 from urllib.request import urlretrieve
+
+if sys.platform == 'win32' and hasattr(sys.stdout, 'reconfigure'):
+    sys.stdout.reconfigure(encoding='utf-8', errors='replace')
+    sys.stderr.reconfigure(encoding='utf-8', errors='replace')
 from tqdm import tqdm
 
 import torch

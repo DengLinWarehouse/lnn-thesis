@@ -28,6 +28,10 @@ data:
   batch_size: 32                # 批次大小
   train_ratio: 0.9              # 训练集比例
   input_size: 224               # 输入图像尺寸
+  auto_download: false           # 数据不存在时自动下载并解压
+  download_url: ""  # 公开版请使用自己有权使用的数据
+  # 如需自动下载，请设置为 input_data.zip 的直链地址，例如:
+  # download_url: https://your-oss.com/input_data.zip
   augmentation:
     enabled: true
     random_crop: true

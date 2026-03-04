@@ -15,35 +15,24 @@ import torch
 from torch.utils.data import DataLoader, Dataset
 from typing import Optional, Tuple, List, Callable
 
-# 导入配置
-from configs import base_config
-from configs import lnn_config
+# 项目根路径推导: src/data/data_loader.py -> src -> project_root
+_SRC_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+_PROJECT_ROOT = os.path.dirname(_SRC_DIR)
 
 
 class DataConfig:
-    """数据配置类，统一管理不同模式的配置"""
+    """数据配置类"""
     
     def __init__(self, mode: str = 'base'):
-        """
-        参数:
-            mode: 'base' 或 'lnn'
-        """
         self.mode = mode
-        
-        if mode == 'lnn':
-            self.batch_size = lnn_config.BATCH_SIZE
-            self.data_path = {
-                "0": os.path.join(lnn_config.PROJECT_ROOT, 'data', 'input_data', 'NORMAL'),
-                "1": os.path.join(lnn_config.PROJECT_ROOT, 'data', 'input_data', 'Viral_Pneumonia'),
-                "2": os.path.join(lnn_config.PROJECT_ROOT, 'data', 'input_data', 'COVID'),
-            }
-            self.src_path = os.path.join(lnn_config.PROJECT_ROOT, 'data', 'input_data.zip')
-            self.dst_path = os.path.join(lnn_config.PROJECT_ROOT, 'data')
-        else:
-            self.batch_size = base_config.BATCH_SIZE
-            self.data_path = base_config.DATA_PATH
-            self.src_path = base_config.SRC_PATH
-            self.dst_path = base_config.DST_PATH
+        self.batch_size = 32 if mode == 'lnn' else 64
+        self.data_path = {
+            "0": os.path.join(_PROJECT_ROOT, 'data', 'input_data', 'NORMAL'),
+            "1": os.path.join(_PROJECT_ROOT, 'data', 'input_data', 'Viral_Pneumonia'),
+            "2": os.path.join(_PROJECT_ROOT, 'data', 'input_data', 'COVID'),
+        }
+        self.src_path = os.path.join(_PROJECT_ROOT, 'data', 'input_data.zip')
+        self.dst_path = os.path.join(_PROJECT_ROOT, 'data')
 
 
 # 默认配置实例

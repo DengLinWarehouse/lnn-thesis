@@ -29,6 +29,11 @@ import argparse
 from pathlib import Path
 from datetime import datetime
 
+# Windows 控制台 GBK 编码兼容
+if sys.platform == 'win32' and hasattr(sys.stdout, 'reconfigure'):
+    sys.stdout.reconfigure(encoding='utf-8', errors='replace')
+    sys.stderr.reconfigure(encoding='utf-8', errors='replace')
+
 # 添加src到路径
 sys.path.insert(0, str(Path(__file__).parent))
 
@@ -188,24 +193,24 @@ def validate_config(config: dict, strict: bool = False):
 
 
 def setup_device(config: dict):
-    """配置设备"""
+    """配置设备（自动降级：请求 cuda 但不可用时回退到 cpu）"""
     device_type = config.get('device', {}).get('type', 'auto')
     gpu_id = config.get('device', {}).get('gpu_id', 0)
-    
-    if device_type == 'auto':
+    use_cuda = False
+
+    if device_type in ('auto', 'cuda'):
         if torch.cuda.is_available():
-            device = torch.device(f'cuda:{gpu_id}')
-            print(f"[OK] Using GPU: {torch.cuda.get_device_name(gpu_id)}")
-        else:
-            device = torch.device('cpu')
-            print("[INFO] CUDA not available, using CPU")
-    elif device_type == 'cuda':
+            use_cuda = True
+        elif device_type == 'cuda':
+            print("[WARN] Config requests CUDA but it is NOT available (torch+cpu?). Falling back to CPU.")
+
+    if use_cuda:
         device = torch.device(f'cuda:{gpu_id}')
         print(f"[OK] Using GPU: {torch.cuda.get_device_name(gpu_id)}")
     else:
         device = torch.device('cpu')
-        print("[INFO] Using CPU")
-    
+        print(f"[INFO] Using CPU")
+
     return device
 
 
@@ -328,13 +333,133 @@ def build_scheduler(optimizer, config: dict):
     return scheduler
 
 
+def _download_file(url: str, dest: Path):
+    """下载文件（带进度条）"""
+    import urllib.request
+    import shutil
+
+    print(f"[DOWNLOAD] {url}")
+    print(f"       ->  {dest}")
+    dest.parent.mkdir(parents=True, exist_ok=True)
+
+    try:
+        req = urllib.request.Request(url, headers={'User-Agent': 'Mozilla/5.0'})
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            total = int(resp.headers.get('Content-Length', 0))
+            downloaded = 0
+            chunk_size = 1024 * 1024
+            with open(dest, 'wb') as f:
+                while True:
+                    chunk = resp.read(chunk_size)
+                    if not chunk:
+                        break
+                    f.write(chunk)
+                    downloaded += len(chunk)
+                    if total > 0:
+                        pct = downloaded * 100 / total
+                        mb = downloaded / 1024 / 1024
+                        total_mb = total / 1024 / 1024
+                        print(f"\r  [{pct:5.1f}%] {mb:.1f}/{total_mb:.1f} MB", end='', flush=True)
+                    else:
+                        mb = downloaded / 1024 / 1024
+                        print(f"\r  {mb:.1f} MB downloaded", end='', flush=True)
+            print()
+        print(f"[OK] Download complete: {dest}")
+        return True
+    except Exception as e:
+        print(f"[ERROR] Download failed: {e}")
+        if dest.exists():
+            dest.unlink()
+        return False
+
+
+def _extract_zip(zip_path: Path, extract_to: Path) -> bool:
+    """解压 zip 文件"""
+    import zipfile
+    print(f"[EXTRACT] {zip_path} -> {extract_to}")
+    try:
+        with zipfile.ZipFile(str(zip_path), 'r') as zf:
+            zf.extractall(str(extract_to))
+        print(f"[OK] Extraction complete")
+        return True
+    except Exception as e:
+        print(f"[ERROR] Extraction failed: {e}")
+        return False
+
+
+def prepare_data(data_config: dict) -> str:
+    """
+    数据准备：按优先级查找 → 解压 → 下载。
+    
+    查找顺序:
+      1. data_root 目录已存在（cwd 相对 或 绝对路径）
+      2. 项目根目录下的 data_root（如 project_root/data/input_data）
+      3. 本地 zip 文件（data_root.zip 或 data/data84451/input_data.zip）→ 自动解压
+      4. 从 download_url 下载 zip → 解压
+    
+    Returns:
+        解析后的 data_root 绝对路径
+    """
+    data_root_raw = data_config.get('data_root', './data/input_data')
+    auto_download = data_config.get('auto_download', True)
+    download_url = data_config.get('download_url', '')
+    project_root = Path(__file__).resolve().parent.parent
+
+    # --- 1. 直接存在 ---
+    for candidate in [Path(data_root_raw), project_root / data_root_raw]:
+        resolved = candidate.resolve()
+        if resolved.is_dir() and any(resolved.iterdir()):
+            print(f"[OK] Data found: {resolved}")
+            return str(resolved)
+
+    # --- 2. 本地 zip 解压 ---
+    target_dir = (project_root / data_root_raw).resolve()
+    zip_candidates = [
+        target_dir.with_suffix('.zip'),
+        project_root / 'data' / 'data84451' / 'input_data.zip',  # 原始 AI Studio 路径
+        Path(data_root_raw).resolve().with_suffix('.zip'),
+    ]
+    for zp in zip_candidates:
+        if zp.is_file():
+            if _extract_zip(zp, target_dir.parent):
+                if target_dir.is_dir():
+                    return str(target_dir)
+
+    # --- 3. 自动下载 ---
+    if auto_download and download_url:
+        zip_dest = target_dir.with_suffix('.zip')
+        print(f"\n{'='*50}")
+        print(f"  数据集不存在，开始自动下载...")
+        print(f"{'='*50}")
+        if _download_file(download_url, zip_dest):
+            if _extract_zip(zip_dest, target_dir.parent):
+                if target_dir.is_dir():
+                    return str(target_dir)
+
+    # --- 4. 全部失败 ---
+    print(f"\n{'='*50}")
+    print(f"  [ERROR] 数据集未找到")
+    print(f"{'='*50}")
+    print(f"  期望路径: {target_dir}")
+    print(f"  需要包含子目录: COVID/ NORMAL/ Viral_Pneumonia/")
+    print(f"")
+    print(f"  解决方法（任选一）:")
+    print(f"    1. 手动放置: 将数据解压到 {target_dir}")
+    print(f"    2. 放置 zip: 将 input_data.zip 放到 {target_dir.parent}")
+    print(f"    3. 运行脚本: python scripts/download_data.py")
+    if download_url:
+        print(f"    4. 手动下载: {download_url}")
+    print(f"{'='*50}\n")
+    return str(target_dir)
+
+
 def build_dataloader(config: dict):
     """构建数据加载器"""
     import platform
     
     data_config = config.get('data', {})
     batch_size = data_config.get('batch_size', 32)
-    data_root = data_config.get('data_root', './data/input_data')
+    data_root = prepare_data(data_config)
     train_ratio = data_config.get('train_ratio', 0.9)
     input_size = data_config.get('input_size', 224)
     num_workers = config.get('device', {}).get('num_workers', -1)
