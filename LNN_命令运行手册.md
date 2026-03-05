@@ -341,12 +341,10 @@ python -m tools.auto_hpo --search-space configs/hpo/unified_search_space.yaml \
     --n-trials 30 --gpu-id 0
 
 # 终端 2 (GPU 1) - 先 cd src
-python -m tools.auto_hpo --search-space configs/hpo/connection_search_space.yaml \
-    --n-trials 30 --gpu-id 1
+python -m tools.auto_hpo --search-space configs/hpo/connection_search_space.yaml --n-trials 30 --gpu-id 1
 
 # 终端 3 (GPU 2) - 先 cd src
-python -m tools.auto_hpo --search-space configs/hpo/neuron_search_space.yaml \
-    --n-trials 30 --gpu-id 2
+python -m tools.auto_hpo --search-space configs/hpo/neuron_search_space.yaml --n-trials 30 --gpu-id 2
 ```
 
 #### 一键全量实验（推荐）
