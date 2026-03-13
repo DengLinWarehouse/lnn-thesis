@@ -34,6 +34,11 @@ data/
     └── Viral_Pneumonia/
 ```
 
+> [注意] 远程/服务器批处理：
+> - `tools.run_all_experiments` 以及 `src/train.py` 始终在服务器端仓库根目录下解析 `data_root`，它们无法访问你本地 `D:` 盘文件。
+> - 请在目标服务器上直接放置 `data/input_data/` 或 `data/input_data.zip`，并在那里执行 `python scripts/download_data.py --output /abs/path/to/data/input_data --keep-zip` 以验证 `COVID/NORMAL/Viral_Pneumonia` 三个子目录是否存在。
+> - 若服务器无外网或需要自管数据，务必在 YAML 或命令行覆写 `data.auto_download=false` 与 `data.data_root=/abs/path/to/data/input_data`，否则 `prepare_data()` 会返回空目录而导致 `torchvision.datasets.ImageFolder` 在训练启动时立即报错。
+
 ---
 
 ## 运行方式（两套入口）

@@ -20,7 +20,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 from torch.optim import Optimizer
-from typing import Union, Tuple, Optional, Dict
+from typing import Union, Tuple, Optional, Dict, List, Any
 import random
 import math
 
@@ -98,6 +98,8 @@ class UnifiedLifeConv2d(nn.Module):
         self.register_buffer('fisher_accumulator', torch.zeros(out_channels))
         self.fisher_count = 0
         self._importance_initialized = False  # 标记是否已经从梯度更新过
+        self._last_prune_summary = None       # 记录最近一次剪枝事件
+        self._last_passive_deaths: Optional[List[int]] = None
         
         # 梯度钩子
         self._grad_hook = None
@@ -310,6 +312,16 @@ class UnifiedLifeConv2d(nn.Module):
         
         old_weights = self.connection_weights
         
+        pruned_mask = ~keep_mask
+        out_c = self.connection_indices[0]
+        pruned_counts = torch.zeros(self.out_channels, device=keep_mask.device)
+        if pruned_mask.any():
+            pruned_indices = torch.where(pruned_mask)[0]
+            ones = torch.ones_like(pruned_indices, dtype=pruned_counts.dtype)
+            pruned_counts.scatter_add_(0, out_c[pruned_indices], ones)
+        else:
+            pruned_indices = torch.empty(0, dtype=torch.long, device=keep_mask.device)
+
         new_indices = self.connection_indices[:, keep_indices].clone()
         new_weights = old_weights.data[keep_indices].clone()
         new_importance = self.connection_importance[keep_indices].clone()
@@ -322,8 +334,19 @@ class UnifiedLifeConv2d(nn.Module):
         
         num_pruned = num_before - self.num_connections
         self._pruned_connections += num_pruned
+
+        self._last_prune_summary = {
+            'num_connections_before': int(num_before),
+            'num_pruned': int(num_pruned),
+            'pruned_filter_counts': pruned_counts.detach().cpu().tolist(),
+        }
         
         return num_pruned
+
+    def consume_last_prune_summary(self) -> Optional[Dict[str, Any]]:
+        summary = getattr(self, '_last_prune_summary', None)
+        self._last_prune_summary = None
+        return summary
     
     # ============================================================
     # 预算化定向灭活（Budget-based Targeted Deactivation）
@@ -371,6 +394,8 @@ class UnifiedLifeConv2d(nn.Module):
             'target_filter_ratio': target_filter_ratio,
             'pruned_in_target': 0,
             'pruned_in_non_target': 0,
+            'target_indices': [],
+            'target_filter_importance': [],
         }
 
         if base_prune_ratio <= 0 or self.num_connections <= 1 or self.out_channels <= 1:
@@ -385,6 +410,8 @@ class UnifiedLifeConv2d(nn.Module):
         n_target = min(n_target, self.out_channels - 1)  # 至少保留 1 个非目标
         _, target_indices = torch.topk(filter_importance, n_target, largest=False)
         stats['target_filters'] = n_target
+        stats['target_indices'] = target_indices.detach().cpu().tolist()
+        stats['target_filter_importance'] = filter_importance[target_indices].detach().cpu().tolist()
 
         # 构建"是否属于目标 Filter"的布尔掩码（逐连接）
         target_lookup = torch.zeros(self.out_channels, dtype=torch.bool, device=device)
@@ -502,6 +529,7 @@ class UnifiedLifeConv2d(nn.Module):
         dead_indices = torch.where(dead_mask)[0]
         
         if dead_indices.numel() == 0:
+            self._last_passive_deaths = []
             return 0, None
         
         # 限制每次最大死亡数量，防止雪崩效应
@@ -518,6 +546,7 @@ class UnifiedLifeConv2d(nn.Module):
         alive_filters = torch.where(alive_mask)[0].sort().values
         
         if alive_filters.numel() >= self.out_channels:
+            self._last_passive_deaths = []
             return 0, None
         
         dead_count = self.out_channels - alive_filters.numel()
@@ -558,6 +587,7 @@ class UnifiedLifeConv2d(nn.Module):
         
         self._pruned_filters += dead_count
         
+        self._last_passive_deaths = dead_indices.detach().cpu().tolist()
         return dead_count, alive_filters
     
     # ============================================================
@@ -818,7 +848,13 @@ class UnifiedLifeConv2d(nn.Module):
         stats['sparsity'] = self.sparsity
         stats['filter_sparsity'] = self.filter_sparsity
         
+        self._last_passive_deaths = dead_indices.detach().cpu().tolist()
         return stats
+
+    def consume_last_passive_deaths(self) -> List[int]:
+        data = self._last_passive_deaths or []
+        self._last_passive_deaths = None
+        return data
     
     # ============================================================
     # 级联同步
@@ -928,4 +964,3 @@ class UnifiedLifeConv2d(nn.Module):
         return (f'in_channels={self.in_channels}, out_channels={self.out_channels}, '
                 f'kernel_size={self.kernel_size}, stride={self.stride}, '
                 f'connections={self.num_connections}, sparsity={self.sparsity:.1%}')
-

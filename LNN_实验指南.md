@@ -390,10 +390,14 @@ python main.py visualize \
 **推荐方式：使用内置分析工具（v3.0）**
 
 ```bash
+# 第一步：增量汇总（自动跳过已处理目录、清洗脏数据）
+python src/tools/analyze_experiments.py ingest
+
 # 全量分析（一键生成所有图表和 JSON）
+# 自动扫描 ./experiments、./experiments_archive，以及 服务器训练实验数据/** 下的实验
 python src/tools/analyze_experiments.py full -o ./analysis_output
 
-# 单独对比
+# 单独对比（若实验目录重名，建议直接粘贴完整路径）
 python src/tools/analyze_experiments.py compare LNN_xxx Base_xxx -o ./analysis_output
 
 # 单实验训练曲线（6 子图）
@@ -401,6 +405,8 @@ python src/tools/analyze_experiments.py curves LNN_xxx -o ./analysis_output
 
 # 混淆矩阵
 python src/tools/analyze_experiments.py confusion LNN_xxx -o ./analysis_output
+
+# 若需禁用服务器目录自动扫描，可加 --no-auto-server-roots
 ```
 
 **手动代码方式（使用 training_history.json）**：

@@ -26,6 +26,7 @@ data:
   data_root: ./data/input_data  # 数据根目录
   num_classes: 3                # 分类数（COVID/NORMAL/Viral_Pneumonia）
   batch_size: 32                # 批次大小
+  reference_batch: 32           # 批次自适应的基准值
   train_ratio: 0.9              # 训练集比例
   input_size: 224               # 输入图像尺寸
   auto_download: false           # 数据不存在时自动下载并解压
@@ -49,10 +50,11 @@ model:
 # ---------- 训练配置 ----------
 training:
   epochs: 100                   # 训练轮数
+  grad_accum_steps: 1           # 梯度累积步数（>=1）
   
   optimizer:
     type: Adam                  # Adam | SGD | AdamW
-    lr: 0.001                   # 学习率
+    lr: 0.0045                  # 学习率（根据批量实验结果抬升，默认更快收敛）
     weight_decay: 0.0001        # 权重衰减
     # Adam专用
     betas: [0.9, 0.999]
@@ -79,6 +81,10 @@ training:
   cooldown:
     enabled: true
     epochs: 5                   # 冷却轮数（禁止进化，只精调）
+
+  batch_scaling:
+    enabled: true
+    lr_power: 0.5               # 学习率缩放幂（0.5=平方根，1=线性）
     
   early_stopping:
     enabled: true
@@ -98,7 +104,7 @@ evolution:
     
   # 剪枝配置
   pruning:
-    connection_ratio: 0.1       # 连接剪枝率
+    connection_ratio: 0.07      # 连接剪枝率（依据最佳 hpo trial 中位值调整）
     filter_ratio: 0.0           # Filter主动剪枝率（默认0，依赖被动死亡）
     
   # 生长配置
@@ -115,7 +121,7 @@ evolution:
   # target_filter_ratio=0 退化为纯连接重要性剪枝（用于消融对照组）
   # target_filter_ratio>0 启用预算化定向灭活（推荐值: 0.05）
   budget_targeted:
-    target_filter_ratio: 0.05   # 每次选为灭活目标的Filter比例（0=禁用，0.05=5%）
+    target_filter_ratio: 0.0    # 每次选为灭活目标的Filter比例（0=禁用，0.05=5%）
     target_prune_intensity: 0.9 # 目标Filter连接的剪枝强度（90%）
     max_deaths: -1              # 每步最大Filter死亡数（-1=默认上限5%）
 
