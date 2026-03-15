@@ -117,6 +117,16 @@ class SparseLifeResNet(nn.Module):
         
         return x
     
+    @property
+    def connection_sparsity(self) -> float:
+        """便捷属性：返回连接级稀疏度（0-1之间）。"""
+        return max(0.0, min(1.0, float(self.sparsity)))
+    
+    @property
+    def filter_sparsity(self) -> float:
+        """连接级网络默认Filter稀疏度为0，用于统一接口。"""
+        return 0.0
+    
     def attach_importance_hooks(self):
         if self._hooks_attached:
             return

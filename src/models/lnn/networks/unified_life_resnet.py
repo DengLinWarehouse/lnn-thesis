@@ -178,7 +178,8 @@ class UnifiedLifeResNet(nn.Module):
         
         if total_original == 0:
             return 0.0
-        return 1.0 - (total_current / total_original)
+        ratio = 1.0 - (total_current / total_original)
+        return max(0.0, min(1.0, float(ratio)))
     
     @torch.no_grad()
     def evolve(self, optimizer: Optimizer,

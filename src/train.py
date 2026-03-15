@@ -1251,12 +1251,23 @@ def run_training(config: dict) -> dict:
     training_time = time.time() - start_time
     
     # 6. 获取最终稀疏度
-    final_conn_sparsity = 0.0
-    final_filter_sparsity = 0.0
-    if hasattr(model, 'connection_sparsity'):
-        final_conn_sparsity = model.connection_sparsity
-    if hasattr(model, 'filter_sparsity'):
-        final_filter_sparsity = model.filter_sparsity
+    def _clamp_sparsity(value: Any, default: float = 0.0) -> float:
+        try:
+            return max(0.0, min(1.0, float(value)))
+        except (TypeError, ValueError):
+            return default
+    
+    def _resolve_sparsity(attr_name: str) -> float:
+        if hasattr(model, attr_name):
+            return _clamp_sparsity(getattr(model, attr_name))
+        if hasattr(model, 'get_sparsity_stats'):
+            stats = model.get_sparsity_stats()
+            value = stats.get(attr_name, stats.get('sparsity', 0.0))
+            return _clamp_sparsity(value)
+        return 0.0
+    
+    final_conn_sparsity = _resolve_sparsity('connection_sparsity')
+    final_filter_sparsity = _resolve_sparsity('filter_sparsity')
     
     # 7. 构建结果摘要
     actual_epochs = epoch + 1 if not nan_terminated else epoch

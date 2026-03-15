@@ -138,6 +138,17 @@ class LifeResNet(nn.Module):
         
         return x
     
+    @property
+    def filter_sparsity(self) -> float:
+        """便捷属性：返回整体Filter级稀疏度（0-1之间）。"""
+        stats = self.get_sparsity_stats()
+        return stats.get('filter_sparsity', 0.0)
+    
+    @property
+    def connection_sparsity(self) -> float:
+        """LifeResNet不执行连接级剪枝，兼容接口返回0。"""
+        return 0.0
+    
     def attach_importance_hooks(self):
         """挂载所有层的重要性计算钩子"""
         if self._hooks_attached:
@@ -289,7 +300,8 @@ class LifeResNet(nn.Module):
                 total_params += module._original_out_features * module.in_features
                 current_params += module.out_features * module.in_features
         
-        filter_sparsity = 1.0 - (current_filters / total_original_filters) if total_original_filters > 0 else 0.0
+        base_ratio = 1.0 - (current_filters / total_original_filters) if total_original_filters > 0 else 0.0
+        filter_sparsity = max(0.0, min(1.0, float(base_ratio)))
         
         return {
             'total_params': total_params,
