@@ -27,6 +27,7 @@ import math
 import time
 import argparse
 import csv
+import inspect
 from pathlib import Path
 from datetime import datetime
 from statistics import mean
@@ -881,6 +882,7 @@ def evolve_model(model, optimizer, config, epoch, val_acc=None, best_acc=None,
     
     conn_prune = prune_config.get('connection_ratio', 0.1)
     conn_grow = grow_config.get('connection_ratio', 0.05)
+    filter_prune = prune_config.get('filter_ratio', 0.0)
     filter_grow = grow_config.get('filter_ratio', 0.05)
     
     target_filter_ratio = budget_targeted_config.get('target_filter_ratio', 0.05)
@@ -892,6 +894,7 @@ def evolve_model(model, optimizer, config, epoch, val_acc=None, best_acc=None,
 
     conn_prune = _scale_ratio(conn_prune, cap=0.95)
     conn_grow = _scale_ratio(conn_grow, cap=0.95)
+    filter_prune = _scale_ratio(filter_prune, cap=0.5)
     filter_grow = _scale_ratio(filter_grow, cap=0.5)
     target_filter_ratio = _scale_ratio(target_filter_ratio, cap=0.5)
     complement = max(1e-4, 1.0 - target_prune_intensity)
@@ -905,6 +908,8 @@ def evolve_model(model, optimizer, config, epoch, val_acc=None, best_acc=None,
         if sparsity_scale < 1.0:
             conn_prune *= sparsity_scale
             target_filter_ratio *= sparsity_scale
+            filter_prune *= sparsity_scale
+            filter_grow *= sparsity_scale
             target_prune_intensity = 1.0 - (1.0 - target_prune_intensity) / sparsity_scale
             target_prune_intensity = min(target_prune_intensity, 0.95)
     
@@ -915,6 +920,8 @@ def evolve_model(model, optimizer, config, epoch, val_acc=None, best_acc=None,
     if sparsity_scale < 1.0:
         print(f"         力度衰减系数={sparsity_scale:.2f}")
     print(f"         连接剪枝率={conn_prune:.4f}, 连接生长率={conn_grow:.4f}")
+    if filter_prune > 0:
+        print(f"         Filter剪枝率={filter_prune:.4f}")
     print(f"         Filter生长率={filter_grow:.4f}")
     if target_filter_ratio > 0:
         print(f"         定向灭活: target_ratio={target_filter_ratio:.4f}, "
@@ -924,15 +931,28 @@ def evolve_model(model, optimizer, config, epoch, val_acc=None, best_acc=None,
     
     # 调用模型的进化方法
     if hasattr(model, 'evolve'):
-        stats = model.evolve(
-            optimizer=optimizer,
-            connection_prune_ratio=conn_prune,
-            connection_grow_ratio=conn_grow,
-            filter_grow_ratio=filter_grow,
-            target_filter_ratio=target_filter_ratio,
-            target_prune_intensity=target_prune_intensity,
-            max_deaths=max_deaths,
-        )
+        structured_prune = filter_prune if filter_prune > 0 else conn_prune
+        structured_grow = filter_grow if filter_grow > 0 else conn_grow
+
+        evolve_kwargs = {
+            'optimizer': optimizer,
+        }
+        candidate_kwargs = {
+            'connection_prune_ratio': conn_prune,
+            'connection_grow_ratio': conn_grow,
+            'filter_grow_ratio': filter_grow,
+            'target_filter_ratio': target_filter_ratio,
+            'target_prune_intensity': target_prune_intensity,
+            'max_deaths': max_deaths,
+            'prune_ratio': structured_prune,
+            'grow_ratio': structured_grow,
+        }
+        evolve_sig = inspect.signature(model.evolve)
+        for key, value in candidate_kwargs.items():
+            if key in evolve_sig.parameters:
+                evolve_kwargs[key] = value
+
+        stats = model.evolve(**evolve_kwargs)
         
         passive_deaths = stats.get('total_passive_deaths', 0)
         if passive_deaths > 0:

@@ -27,6 +27,7 @@ training:
 evolution:
   pruning:
     connection_ratio: 0.0   # Filter 策略不再动连接
+    filter_ratio: 0.03      # Filter剪枝率
   growth:
     filter_ratio: 0.03      # 进一步降低生长幅度，避免正反馈振荡
   budget_targeted:
