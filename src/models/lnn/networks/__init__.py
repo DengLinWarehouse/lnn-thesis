@@ -4,7 +4,7 @@ LNN Networks - 完整ResNet网络实现
 =================================
 
 三种进化策略对应的完整ResNet-50网络：
-1. LifeResNet50: 神经元级进化
+1. FilterResNet50（代码类 `LifeResNet50`）: 神经元级进化
 2. SparseLifeResNet50: 连接级进化
 3. UnifiedLifeResNet50: 统一融合进化
 

@@ -104,13 +104,13 @@ evolution:
     
   # 剪枝配置
   pruning:
-    connection_ratio: 0.07      # 连接剪枝率（依据最佳 hpo trial 中位值调整）
+    connection_ratio: 0.055     # 连接剪枝率（>0.07 会触发稀疏崩溃）
     filter_ratio: 0.0           # Filter主动剪枝率（默认0，依赖被动死亡）
-    
+  
   # 生长配置
   growth:
-    connection_ratio: 0.05      # 连接生长率
-    filter_ratio: 0.05          # Filter生长率
+    connection_ratio: 0.035     # 连接生长率
+    filter_ratio: 0.04          # Filter生长率（统一策略再覆盖）
     
   # 被动死亡配置
   passive_death:
@@ -127,16 +127,16 @@ evolution:
 
   # 保护机制（防止过度进化导致模型崩溃）
   protection:
-    max_connection_sparsity: 0.80   # 连接稀疏度上限（超过则停止所有剪枝）
-    max_filter_sparsity: 0.50       # Filter稀疏度上限（超过则停止Filter相关进化）
-    sparsity_cooldown_factor: true  # 接近稀疏度上限时自动降低进化力度
-    acc_drop_threshold: 0.10        # 准确率相比最佳值下降超过此比例时暂停进化
-    acc_drop_pause_epochs: 5        # 准确率骤降后暂停进化的epoch数
-    nan_early_stop: true            # 检测到NaN时立即终止训练
-    evolution_patience: 20          # val_acc连续N轮不提升则永久停止进化（0=禁用）
-    min_filters: 4                  # 每层最少保留的Filter数
-    evolve_stem: false              # 是否进化stem层
-    evolve_fc: false                # 是否进化FC层
+    max_connection_sparsity: 0.42   # 统一默认的保护阈值
+    max_filter_sparsity: 0.35
+    sparsity_cooldown_factor: true
+    acc_drop_threshold: 0.06
+    acc_drop_pause_epochs: 5
+    nan_early_stop: true
+    evolution_patience: 12
+    min_filters: 4
+    evolve_stem: false
+    evolve_fc: false
 
 # ---------- 输出配置 ----------
 output:

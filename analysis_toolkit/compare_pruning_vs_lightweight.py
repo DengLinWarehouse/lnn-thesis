@@ -18,13 +18,13 @@
 
 用法:
     # 运行完整对比实验（需要先训练好模型）
-    python compare_pruning_vs_lightweight.py --run-all
+    python analysis_toolkit/compare_pruning_vs_lightweight.py --run-all
     
     # 仅生成对比报告（使用已有实验结果）
-    python compare_pruning_vs_lightweight.py --report-only
+    python analysis_toolkit/compare_pruning_vs_lightweight.py --report-only
     
     # 指定已有实验目录
-    python compare_pruning_vs_lightweight.py --report-only \
+    python analysis_toolkit/compare_pruning_vs_lightweight.py --report-only \
         --sparse-exp experiments/sparse_xxx \
         --mobilenet-exp experiments/mobilenet/xxx
 
@@ -50,9 +50,10 @@ from torchvision import models
 from tqdm import tqdm
 
 # 添加路径
-SRC_DIR = os.path.dirname(os.path.abspath(__file__))
-if SRC_DIR not in sys.path:
-    sys.path.insert(0, SRC_DIR)
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+SRC_DIR = PROJECT_ROOT / 'src'
+if str(SRC_DIR) not in sys.path:
+    sys.path.insert(0, str(SRC_DIR))
 
 from models.lnn import SparseLifeResNet50, AdaptiveEvolutionScheduler
 from data import get_loaders

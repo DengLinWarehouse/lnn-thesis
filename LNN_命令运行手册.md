@@ -64,6 +64,8 @@ LNN 模块测试
 ✓ 所有测试通过!
 ```
 
+> 命名说明：命令行输出沿用类名 `LifeResNet50`，其对应的论文/文档名为 **FilterResNet-50**。
+
 ---
 
 ## 2. 数据集配置
@@ -452,7 +454,7 @@ python scripts/test_lnn.py
 
 测试内容包括：
 - ✅ 模块导入
-- ✅ LifeResNet50 前向传播与进化
+- ✅ FilterResNet50（类 `LifeResNet50`）前向传播与进化
 - ✅ SparseLifeResNet50 连接级稀疏化
 - ✅ UnifiedLifeResNet50 双粒度进化
 - ✅ AdaptiveEvolutionScheduler 调度器

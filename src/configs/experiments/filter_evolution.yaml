@@ -22,13 +22,13 @@ experiment:
 training:
   epochs: 100
   optimizer:
-    lr: 0.00094
+    lr: 0.0015  # 略升学习率，提高恢复能力
 
 evolution:
   pruning:
-    connection_ratio: 0.05
+    connection_ratio: 0.0   # Filter 策略不再动连接
   growth:
-    filter_ratio: 0.0481
+    filter_ratio: 0.03      # 进一步降低生长幅度，避免正反馈振荡
   budget_targeted:
-    target_filter_ratio: 0.0919
-    target_prune_intensity: 0.7144
+    target_filter_ratio: 0.03   # 控制目标死亡比例
+    target_prune_intensity: 0.72

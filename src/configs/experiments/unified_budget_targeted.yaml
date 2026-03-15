@@ -22,14 +22,14 @@ experiment:
 training:
   epochs: 100
   optimizer:
-    lr: 0.0032
+    lr: 0.0028  # 降低学习率，缓和定向灭活
 
 evolution:
   pruning:
-    connection_ratio: 0.035
+    connection_ratio: 0.045  # 统一策略剪枝保持<0.4稀疏度
   growth:
-    connection_ratio: 0.048
-    filter_ratio: 0.098
+    connection_ratio: 0.03   # 略小于剪枝率，避免震荡
+    filter_ratio: 0.06
   budget_targeted:
-    target_filter_ratio: 0.129
-    target_prune_intensity: 0.684
+    target_filter_ratio: 0.03
+    target_prune_intensity: 0.75

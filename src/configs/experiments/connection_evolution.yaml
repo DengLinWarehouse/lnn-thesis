@@ -21,12 +21,12 @@ experiment:
 training:
   epochs: 100
   optimizer:
-    lr: 0.0047
+    lr: 0.0042  # 略降学习率，降低晚期振荡
 
 evolution:
   pruning:
-    connection_ratio: 0.0858
+    connection_ratio: 0.06   # 进一步收窄剪枝率，维持<0.4稀疏度
   growth:
-    connection_ratio: 0.0526
+    connection_ratio: 0.038  # 与剪枝匹配，减小反复震荡
   budget_targeted:
     target_filter_ratio: 0

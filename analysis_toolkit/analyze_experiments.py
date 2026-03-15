@@ -13,13 +13,13 @@ LNN 实验数据分析工具 v3.0
   7. full       - 全量分析（自动扫描所有实验 + 生成全部图表）
 
 使用方式（默认已自动扫描 `服务器训练实验数据/` 及其子目录；如需关闭可加 --no-auto-server-roots，另可用 --extra-roots 指定更多目录）:
-    python src/tools/analyze_experiments.py list
-    python src/tools/analyze_experiments.py compare exp1 exp2 -o ./analysis_output
-    python src/tools/analyze_experiments.py report exp_name
-    python src/tools/analyze_experiments.py curves exp_name -o ./analysis_output
-    python src/tools/analyze_experiments.py confusion exp_name -o ./analysis_output
-    python src/tools/analyze_experiments.py hpo --hpo-dir experiments_archive/hpo_xxx
-    python src/tools/analyze_experiments.py full -o ./analysis_output
+    python analysis_toolkit/analyze_experiments.py list
+    python analysis_toolkit/analyze_experiments.py compare exp1 exp2 -o ./analysis_output
+    python analysis_toolkit/analyze_experiments.py report exp_name
+    python analysis_toolkit/analyze_experiments.py curves exp_name -o ./analysis_output
+    python analysis_toolkit/analyze_experiments.py confusion exp_name -o ./analysis_output
+    python analysis_toolkit/analyze_experiments.py hpo --hpo-dir experiments_archive/hpo_xxx
+    python analysis_toolkit/analyze_experiments.py full -o ./analysis_output
 
 创建日期: 2026-01-27
 更新日期: 2026-02-28 (v3.0 - 适配 training_history.json / final_detail.json)
@@ -36,7 +36,10 @@ from pathlib import Path
 from typing import List, Dict, Any, Optional, Tuple
 from datetime import datetime
 
-sys.path.insert(0, str(Path(__file__).parent.parent))
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+SRC_DIR = PROJECT_ROOT / 'src'
+if str(SRC_DIR) not in sys.path:
+    sys.path.insert(0, str(SRC_DIR))
 
 CACHE_DIR = Path('analysis_cache')
 CACHE_DB_PATH = CACHE_DIR / 'experiments_cache.db'

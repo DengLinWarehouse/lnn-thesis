@@ -27,23 +27,23 @@ search_space:
   # === 连接剪枝 ===
   evolution.pruning.connection_ratio:
     type: float
-    low: 0.03
-    high: 0.15                    # 降低上限：数据表明最优在0.09附近
+    low: 0.04
+    high: 0.11                    # 收窄搜索，避免>0.12 引发稀疏崩溃
     description: "连接剪枝率"
 
   # === 连接生长 ===
   evolution.growth.connection_ratio:
     type: float
-    low: 0.01
-    high: 0.08                    # 降低上限：保持适度
+    low: 0.02
+    high: 0.06                    # 与新的剪枝率匹配
     description: "连接生长率"
 
   # === 学习率 ===
   training.optimizer.lr:
     type: log_float
-    low: 0.001                    # 提高下限：数据显示较高学习率(0.005)更优
-    high: 0.01
-    description: "学习率（偏高区间）"
+    low: 0.002
+    high: 0.007                   # 过高学习率已观测到震荡
+    description: "学习率（稳定区间）"
 
 pruner:
   type: MedianPruner

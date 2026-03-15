@@ -17,7 +17,7 @@ base_config: configs/experiments/unified_budget_targeted.yaml
 # 固定覆盖：降低连接剪枝率以防止崩溃
 # 旧版默认0.1导致所有神经元级trial崩溃
 fixed_overrides:
-  evolution.pruning.connection_ratio: 0.05
+  evolution.pruning.connection_ratio: 0.035  # 与默认实验配置一致
 
 objective:
   metric: best_val_acc
@@ -27,29 +27,29 @@ search_space:
   # === 定向灭活（控制 Filter 死亡行为） ===
   evolution.budget_targeted.target_filter_ratio:
     type: float
-    low: 0.02
-    high: 0.12                    # 降低上限：过高导致过度死亡
-    description: "定向灭活目标Filter比例（保守区间）"
+    low: 0.03
+    high: 0.08                    # 大幅降低上限以避免>0.1 的崩溃
+    description: "定向灭活目标Filter比例（稳定区间）"
 
   evolution.budget_targeted.target_prune_intensity:
     type: float
-    low: 0.65                     # 降低下限：允许更温和的剪枝
-    high: 0.85                    # 降低上限：0.88+加速崩溃
-    description: "目标Filter连接剪枝强度（温和区间）"
+    low: 0.62
+    high: 0.74                    # 收窄范围以抑制极端强度
+    description: "目标Filter连接剪枝强度"
 
   # === Filter 生长 ===
   evolution.growth.filter_ratio:
     type: float
     low: 0.02
-    high: 0.10                    # 降低上限：过大生长率引发正反馈陷阱
+    high: 0.07                    # 进一步降低上限，避免正反馈陷阱
     description: "Filter生长率"
 
   # === 学习率 ===
   training.optimizer.lr:
     type: log_float
-    low: 0.0005                   # 提高下限
-    high: 0.005                   # 降低上限：过高学习率不稳定
-    description: "学习率（收窄至稳定区间）"
+    low: 0.0008
+    high: 0.0032                  # 结合实测最稳定区间
+    description: "学习率（温和区间）"
 
 pruner:
   type: MedianPruner

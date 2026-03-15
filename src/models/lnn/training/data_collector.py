@@ -73,7 +73,7 @@ class EvolutionDataCollector:
         model_type: str = 'unified'
     ):
         self.save_dir = Path(save_dir)
-        self.model_type = model_type
+        self.model_type = self._normalize_model_type(model_type)
         
         if experiment_name is None:
             timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
@@ -95,6 +95,20 @@ class EvolutionDataCollector:
         # 额外数据
         self.evolution_events: List[Dict] = []
         self.checkpoints: List[Dict] = []
+
+    @staticmethod
+    def _normalize_model_type(model_type: str) -> str:
+        """
+        统一策略命名，避免“Life”与“Filter”混用导致的记录歧义。
+        """
+        aliases = {
+            'life': 'filter',
+            'filter': 'filter',
+            'sparse': 'sparse',
+            'connection': 'sparse',
+            'unified': 'unified'
+        }
+        return aliases.get(model_type.lower(), model_type)
     
     def set_config(self, config: Dict):
         """设置实验配置"""

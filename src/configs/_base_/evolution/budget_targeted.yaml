@@ -14,27 +14,33 @@ evolution:
   enabled: true
 
   pruning:
-    connection_ratio: 0.1       # 非目标 Filter 的常规连接剪枝率
+    connection_ratio: 0.055      # 非目标 Filter 的常规连接剪枝率
     filter_ratio: 0.0           # 依赖被动死亡，不主动剪枝 Filter
 
   growth:
-    connection_ratio: 0.05
-    filter_ratio: 0.05
+    connection_ratio: 0.035
+    filter_ratio: 0.045
 
   passive_death:
     enabled: true               # 启用被动死亡
     threshold: 0.0              # 严格模式：0 连接才死亡
 
   budget_targeted:
-    target_filter_ratio: 0.05   # 定向灭活目标 Filter 比例
+    target_filter_ratio: 0.03   # 更保守的目标比例
                                 # 0    = 禁用（退化为纯连接剪枝）
                                 # 0.02 = 保守（每步约 1-2 个 Filter 被靶向）
                                 # 0.05 = 推荐（每步约 3-5 个 Filter 被靶向）
                                 # 0.10 = 激进
-    target_prune_intensity: 0.9 # 目标 Filter 连接的剪枝强度
+    target_prune_intensity: 0.78 # 目标 Filter 连接的剪枝强度
                                 # 0.8 = 温和（目标 Filter 保留 20% 连接）
                                 # 0.9 = 推荐（保留 10%，大概率下次死亡）
                                 # 1.0 = 极端（直接清零，当步即死）
-    max_deaths: -1              # 每步最大 Filter 死亡数
+    max_deaths: 3               # 每步最大 Filter 死亡数（硬上限）
+
+  protection:
+    max_connection_sparsity: 0.38
+    max_filter_sparsity: 0.45
+    acc_drop_threshold: 0.05
+    evolution_patience: 10
                                 # -1 = 默认上限（out_channels 的 5%）
                                 # 正整数 = 绝对上限
