@@ -80,7 +80,7 @@ training:
     
   cooldown:
     enabled: true
-    epochs: 5                   # 冷却轮数（禁止进化，只精调）
+    epochs: 12                  # 冷却轮数（禁止进化，只精调）
 
   batch_scaling:
     enabled: true
