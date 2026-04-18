@@ -266,10 +266,13 @@ def build_model(config: dict, device):
         from models.lnn.networks import LifeResNet50, LifeResNet101
         ModelClass = LifeResNet101 if depth == 101 else LifeResNet50
         model = ModelClass(num_classes=num_classes, in_channels=in_channels)
+    elif 'BaseResNet' in model_type or model_type.startswith('ResNet'):
+        from models.resnet import ResNet
+        model = ResNet(in_channels=in_channels, n_classes=num_classes, depth=depth)
     else:
         raise ValueError(
             f"未知的模型类型: {model_type}. "
-            f"请使用 UnifiedLifeResNet50/101、ConnectionLifeResNet50/101、FilterLifeResNet50/101 等配置名。"
+            f"请使用 BaseResNet50、UnifiedLifeResNet50/101、ConnectionLifeResNet50/101、FilterLifeResNet50/101 等配置名。"
         )
     
     model = model.to(device)
@@ -636,6 +639,34 @@ def _compute_class_metrics(confusion: list, class_names: list) -> list:
     return metrics
 
 
+def _compute_macro_metrics(class_metrics: list) -> Dict[str, float]:
+    """由逐类 precision/recall 计算宏平均指标。"""
+    if not class_metrics:
+        return {
+            'macro_precision': 0.0,
+            'macro_recall': 0.0,
+            'macro_f1': 0.0,
+        }
+
+    precisions = [float(item.get('precision', 0.0)) for item in class_metrics]
+    recalls = [float(item.get('recall', 0.0)) for item in class_metrics]
+    f1_scores = []
+    for precision, recall in zip(precisions, recalls):
+        denom = precision + recall
+        f1_scores.append((2.0 * precision * recall / denom) if denom > 0 else 0.0)
+
+    return {
+        'macro_precision': sum(precisions) / len(precisions),
+        'macro_recall': sum(recalls) / len(recalls),
+        'macro_f1': sum(f1_scores) / len(f1_scores),
+    }
+
+
+def _count_trainable_params(model) -> int:
+    """统计当前模型可训练参数量。"""
+    return sum(p.numel() for p in model.parameters() if p.requires_grad)
+
+
 def _append_class_metrics(csv_path: Path, epoch: int, stage: str, metrics: list):
     if not metrics:
         return
@@ -994,6 +1025,12 @@ def run_training(config: dict) -> dict:
     # 2. 构建组件
     print("\n构建组件:")
     model = build_model(config, device)
+    initial_params = _count_trainable_params(model)
+    if device.type == 'cuda':
+        try:
+            torch.cuda.reset_peak_memory_stats(device)
+        except RuntimeError:
+            pass
     
     # 挂载重要性评估梯度钩子（必须在训练开始前调用）
     # 钩子在反向传播时更新 connection_importance（Taylor一阶）和 fisher_accumulator（Filter级Fisher信息）
@@ -1072,6 +1109,9 @@ def run_training(config: dict) -> dict:
     best_acc = 0.0
     best_loss = float('inf')
     best_epoch = 0
+    best_confusion = None
+    best_per_class_acc = None
+    best_class_metrics = None
     total_passive_deaths = 0
     final_val_acc = 0.0
     final_val_loss = 0.0
@@ -1142,14 +1182,19 @@ def run_training(config: dict) -> dict:
         print(f"  验证 - Loss: {val_loss:.4f}, Acc: {val_acc:.2f}%")
         print(f"  学习率: {current_lr:.6f}")
 
-        try:
-            preview_batch = next(iter(val_loader))
-            preview_loss_before, preview_conf_before = _evaluate_preview_batch(
-                model, criterion, preview_batch, device, num_classes
-            )
-            preview_metrics_before = _compute_class_metrics(preview_conf_before, class_names)
-            _append_class_metrics(class_metrics_path, epoch, 'preview_pre_evolution', preview_metrics_before)
-        except StopIteration:
+        if config.get('evolution', {}).get('enabled', True):
+            try:
+                preview_batch = next(iter(val_loader))
+                preview_loss_before, preview_conf_before = _evaluate_preview_batch(
+                    model, criterion, preview_batch, device, num_classes
+                )
+                preview_metrics_before = _compute_class_metrics(preview_conf_before, class_names)
+                _append_class_metrics(class_metrics_path, epoch, 'preview_pre_evolution', preview_metrics_before)
+            except StopIteration:
+                preview_batch = None
+                preview_loss_before = None
+                preview_conf_before = None
+        else:
             preview_batch = None
             preview_loss_before = None
             preview_conf_before = None
@@ -1225,6 +1270,9 @@ def run_training(config: dict) -> dict:
             best_acc = val_acc
             best_loss = val_loss
             best_epoch = epoch
+            best_confusion = [row[:] for row in confusion]
+            best_per_class_acc = list(per_class_acc)
+            best_class_metrics = [dict(item) for item in class_metrics]
             epochs_since_best = 0
             if config.get('output', {}).get('save_best', True):
                 torch.save({
@@ -1268,6 +1316,22 @@ def run_training(config: dict) -> dict:
     
     final_conn_sparsity = _resolve_sparsity('connection_sparsity')
     final_filter_sparsity = _resolve_sparsity('filter_sparsity')
+    final_params = _count_trainable_params(model)
+    compression_ratio = (initial_params / final_params) if final_params > 0 else 1.0
+    parameter_reduction_pct = (1.0 - final_params / max(initial_params, 1)) * 100.0
+    final_class_metrics = _compute_class_metrics(confusion, class_names)
+    final_macro_metrics = _compute_macro_metrics(final_class_metrics)
+    if not best_class_metrics:
+        best_confusion = [row[:] for row in confusion]
+        best_per_class_acc = list(per_class_acc)
+        best_class_metrics = [dict(item) for item in final_class_metrics]
+    best_macro_metrics = _compute_macro_metrics(best_class_metrics)
+    peak_gpu_memory_mb = None
+    if device.type == 'cuda':
+        try:
+            peak_gpu_memory_mb = round(torch.cuda.max_memory_allocated(device) / (1024 ** 2), 2)
+        except RuntimeError:
+            peak_gpu_memory_mb = None
     
     # 7. 构建结果摘要
     actual_epochs = epoch + 1 if not nan_terminated else epoch
@@ -1292,6 +1356,10 @@ def run_training(config: dict) -> dict:
         'actual_epochs': actual_epochs,
         'nan_terminated': nan_terminated,
         'training_time_seconds': round(training_time, 1),
+        'initial_params': initial_params,
+        'final_params': final_params,
+        'compression_ratio': round(compression_ratio, 6),
+        'parameter_reduction_pct': round(parameter_reduction_pct, 4),
         'save_dir': str(save_dir),
         'target_filter_ratio': config.get('evolution', {}).get('budget_targeted', {}).get('target_filter_ratio', 0),
         'target_prune_intensity': config.get('evolution', {}).get('budget_targeted', {}).get('target_prune_intensity', 0),
@@ -1304,6 +1372,18 @@ def run_training(config: dict) -> dict:
         'steps_per_epoch': config.get('data', {}).get('steps_per_epoch', None),
         'batch_scale': config.get('data', {}).get('batch_scale', None),
         'salvage_test': salvage_info,
+        'peak_gpu_memory_mb': peak_gpu_memory_mb,
+        'best_macro_precision': round(best_macro_metrics['macro_precision'] * 100.0, 4),
+        'best_macro_recall': round(best_macro_metrics['macro_recall'] * 100.0, 4),
+        'best_macro_f1': round(best_macro_metrics['macro_f1'] * 100.0, 4),
+        'final_macro_precision': round(final_macro_metrics['macro_precision'] * 100.0, 4),
+        'final_macro_recall': round(final_macro_metrics['macro_recall'] * 100.0, 4),
+        'final_macro_f1': round(final_macro_metrics['macro_f1'] * 100.0, 4),
+        'best_per_class_acc': {
+            class_names[i] if i < len(class_names) else f'class_{i}':
+            round(best_per_class_acc[i], 4)
+            for i in range(num_classes)
+        },
         'final_per_class_acc': {
             class_names[i] if i < len(class_names) else f'class_{i}':
             round(per_class_acc[i], 4)
@@ -1338,6 +1418,9 @@ def run_training(config: dict) -> dict:
         final_detail = {
             'confusion_matrix': confusion,
             'class_names': class_names[:num_classes],
+            'best_confusion_matrix': best_confusion,
+            'best_class_metrics': best_class_metrics,
+            'final_class_metrics': final_class_metrics,
             'architecture_snapshot': get_architecture_snapshot(model),
             'salvage_test': salvage_info,
             'analytics': analysis_refs,
