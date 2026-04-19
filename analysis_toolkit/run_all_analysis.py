@@ -11,7 +11,9 @@ from experiment_tools import (
     export_comparison,
     export_collapsed,
     load_records,
+    plot_accuracy_distribution,
     plot_sparsity,
+    plot_time_accuracy_tradeoff,
 )
 from advanced_reports import (
     confusion_report,
@@ -69,6 +71,8 @@ def run_all(
     df = load_records(analysis_file)
     export_comparison(best_per_strategy(df), output_dir / "table5_2.csv")
     plot_sparsity(df, output_dir / "fig5_4_sparsity_vs_accuracy.png")
+    plot_accuracy_distribution(df, output_dir / "fig5_6_accuracy_distribution.png")
+    plot_time_accuracy_tradeoff(df, output_dir / "fig5_7_time_vs_accuracy.png")
     export_collapsed(df, output_dir / "collapsed_runs.csv")
 
     # Family-level analytics

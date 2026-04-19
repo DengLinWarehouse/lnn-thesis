@@ -241,7 +241,9 @@ def extract_record(group: str, exp_dir: Path, exp_name: str, summary: dict, fina
     if latency_ms is None:
         latency_ms = _to_float(profile.get('latency_ms'))
 
-    gpu_memory_mb = _to_float(summary.get('peak_gpu_memory_mb'))
+    gpu_memory_mb = _to_float(summary.get('inference_gpu_memory_mb'))
+    if gpu_memory_mb is None:
+        gpu_memory_mb = _to_float(summary.get('peak_gpu_memory_mb'))
     if gpu_memory_mb is None:
         gpu_memory_mb = _to_float(profile.get('gpu_memory_mb'))
 

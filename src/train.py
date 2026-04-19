@@ -233,6 +233,42 @@ def setup_seed(config: dict):
     print(f"[OK] Random seed: {seed}")
 
 
+@torch.no_grad()
+def measure_inference_profile(model, device, input_size=(1, 3, 224, 224), num_runs=100):
+    """测量推理延迟与推理峰值显存，供论文表格回填使用。"""
+    model.eval()
+    dummy_input = torch.randn(*input_size, device=device)
+
+    inference_gpu_memory_mb = None
+    if device.type == 'cuda':
+        torch.cuda.empty_cache()
+        torch.cuda.reset_peak_memory_stats(device)
+
+    for _ in range(10):
+        _ = model(dummy_input)
+
+    if device.type == 'cuda':
+        torch.cuda.synchronize()
+
+    start_time = time.time()
+    for _ in range(num_runs):
+        _ = model(dummy_input)
+        if device.type == 'cuda':
+            torch.cuda.synchronize()
+    elapsed = time.time() - start_time
+
+    if device.type == 'cuda':
+        inference_gpu_memory_mb = round(torch.cuda.max_memory_allocated(device) / (1024 ** 2), 2)
+
+    avg_latency_ms = elapsed / num_runs * 1000.0
+    return {
+        'avg_inference_time_ms': avg_latency_ms,
+        'fps': 1000.0 / avg_latency_ms if avg_latency_ms > 0 else None,
+        'num_runs': num_runs,
+        'inference_gpu_memory_mb': inference_gpu_memory_mb,
+    }
+
+
 def build_model(config: dict, device):
     """构建模型"""
     model_type = config.get('model', {}).get('type', 'UnifiedLifeResNet50')
@@ -869,6 +905,13 @@ def evolve_model(model, optimizer, config, epoch, val_acc=None, best_acc=None,
     acc_drop_threshold = protection.get('acc_drop_threshold', 0.10)
     acc_drop_pause_epochs = protection.get('acc_drop_pause_epochs', 5)
     use_sparsity_cooldown = protection.get('sparsity_cooldown_factor', True)
+    scheduler_config = evo_config.get('scheduler', {})
+    scheduler_type = str(scheduler_config.get('type', 'adaptive')).lower()
+    if scheduler_type == 'none':
+        print(f"  [进化] 调度器类型为 none，跳过进化")
+        return {}, evolution_paused_until, evolution_stopped
+    if scheduler_type == 'fixed':
+        use_sparsity_cooldown = False
     evolution_patience = protection.get('evolution_patience', 0)
     
     # 保护4: 进化停滞检测
@@ -984,6 +1027,13 @@ def evolve_model(model, optimizer, config, epoch, val_acc=None, best_acc=None,
                 evolve_kwargs[key] = value
 
         stats = model.evolve(**evolve_kwargs)
+
+        optimizer_reset_cfg = evo_config.get('optimizer', {})
+        if stats and optimizer_reset_cfg.get('reset_on_evolve', False):
+            optimizer.state.clear()
+            stats['optimizer_state_reset'] = True
+        else:
+            stats['optimizer_state_reset'] = False
         
         passive_deaths = stats.get('total_passive_deaths', 0)
         if passive_deaths > 0:
@@ -1113,6 +1163,7 @@ def run_training(config: dict) -> dict:
     best_per_class_acc = None
     best_class_metrics = None
     total_passive_deaths = 0
+    optimizer_reset_events = 0
     final_val_acc = 0.0
     final_val_loss = 0.0
     nan_terminated = False
@@ -1211,6 +1262,8 @@ def run_training(config: dict) -> dict:
         if evo_stats:
             epoch_passive_deaths = evo_stats.get('total_passive_deaths', 0)
             total_passive_deaths += epoch_passive_deaths
+            if evo_stats.get('optimizer_state_reset', False):
+                optimizer_reset_events += 1
 
             preview_loss_after = None
             preview_conf_after = None
@@ -1332,6 +1385,15 @@ def run_training(config: dict) -> dict:
             peak_gpu_memory_mb = round(torch.cuda.max_memory_allocated(device) / (1024 ** 2), 2)
         except RuntimeError:
             peak_gpu_memory_mb = None
+
+    input_size = int(config.get('data', {}).get('input_size', 224))
+    inference_runs = int(config.get('recording', {}).get('profiling', {}).get('inference_runs', 100))
+    inference_profile = measure_inference_profile(
+        model,
+        device,
+        input_size=(1, 3, input_size, input_size),
+        num_runs=inference_runs,
+    )
     
     # 7. 构建结果摘要
     actual_epochs = epoch + 1 if not nan_terminated else epoch
@@ -1373,6 +1435,10 @@ def run_training(config: dict) -> dict:
         'batch_scale': config.get('data', {}).get('batch_scale', None),
         'salvage_test': salvage_info,
         'peak_gpu_memory_mb': peak_gpu_memory_mb,
+        'inference_time_ms': round(inference_profile['avg_inference_time_ms'], 6),
+        'inference_gpu_memory_mb': inference_profile['inference_gpu_memory_mb'],
+        'profile_runs': inference_profile['num_runs'],
+        'fps': round(inference_profile['fps'], 4) if inference_profile['fps'] is not None else None,
         'best_macro_precision': round(best_macro_metrics['macro_precision'] * 100.0, 4),
         'best_macro_recall': round(best_macro_metrics['macro_recall'] * 100.0, 4),
         'best_macro_f1': round(best_macro_metrics['macro_f1'] * 100.0, 4),
@@ -1390,6 +1456,9 @@ def run_training(config: dict) -> dict:
             for i in range(num_classes)
         },
         'evolution_stopped_early': evolution_stopped,
+        'evolution_scheduler_type': config.get('evolution', {}).get('scheduler', {}).get('type', 'adaptive'),
+        'optimizer_reset_on_evolve': config.get('evolution', {}).get('optimizer', {}).get('reset_on_evolve', False),
+        'optimizer_reset_events': optimizer_reset_events,
     }
     
     # 8. 写入 summary.json

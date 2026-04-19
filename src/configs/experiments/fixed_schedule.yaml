@@ -1,0 +1,22 @@
+# ============================================================
+# 实验配置：固定进化率调度（表5-11 对照组）
+# ============================================================
+# 目的：保持 Unified 主实验的核心超参数不变，仅关闭稀疏度自适应力度衰减，
+# 作为“固定进化率”对照。
+
+_base_:
+  - ./unified_budget_targeted.yaml
+
+experiment:
+  name: fixed_schedule
+  description: "固定进化率调度（关闭稀疏度自适应力度衰减）"
+  tags:
+    - unified
+    - fixed_schedule
+    - ablation
+
+evolution:
+  scheduler:
+    type: fixed
+  protection:
+    sparsity_cooldown_factor: false

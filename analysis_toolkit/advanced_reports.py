@@ -4,6 +4,8 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import re
+from collections import defaultdict
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional
 
@@ -12,7 +14,8 @@ import numpy as np
 import pandas as pd
 import seaborn as sns
 
-plt.rcParams["font.sans-serif"] = ["Microsoft YaHei", "SimHei", "Arial Unicode MS"]
+plt.rcParams["font.family"] = ["Microsoft YaHei"]
+plt.rcParams["font.sans-serif"] = ["Microsoft YaHei", "SimHei", "Noto Sans CJK SC", "WenQuanYi Zen Hei", "DejaVu Sans"]
 plt.rcParams["axes.unicode_minus"] = False
 
 
@@ -20,6 +23,28 @@ FAMILY_KEYS = {
     "connection": "hpo_connection",
     "neuron": "hpo_neuron",
     "unified": "hpo_unified",
+}
+
+HISTORY_METRICS = {
+    "train_acc": {"lower": 0.0, "upper": 100.0},
+    "val_acc": {"lower": 0.0, "upper": 100.0},
+    "train_loss": {"lower": 0.0, "upper": None},
+    "val_loss": {"lower": 0.0, "upper": None},
+    "connection_sparsity": {"lower": 0.0, "upper": 1.0},
+    "filter_sparsity": {"lower": 0.0, "upper": 1.0},
+}
+
+FAMILY_LABELS = {
+    "connection": "连接级进化",
+    "neuron": "神经元级进化",
+    "unified": "统一级进化",
+}
+
+PARAM_LABELS = {
+    "connection_prune_ratio": "连接剪枝率",
+    "target_filter_ratio": "目标 Filter 比例",
+    "target_prune_intensity": "目标剪枝强度",
+    "learning_rate": "学习率",
 }
 
 
@@ -77,6 +102,133 @@ def to_path_list(paths: Iterable[str]) -> List[Path]:
     return [Path(p).expanduser().resolve() for p in paths]
 
 
+def _family_label(family: Optional[str]) -> str:
+    if not family:
+        return "未知策略"
+    return FAMILY_LABELS.get(family, family)
+
+
+# -------------------------------------------------
+# History cleaning / smoothing
+# -------------------------------------------------
+def _strip_seed_suffix(name: str) -> str:
+    if not name:
+        return "experiment"
+    label = re.sub(r"[_-]?seed\d+$", "", name, flags=re.IGNORECASE)
+    label = re.sub(r"[_-]?trial\d+$", "", label, flags=re.IGNORECASE)
+    label = re.sub(r"[_-]?\d{6,}$", "", label)
+    return label or name
+
+
+def _format_group_label(label: str) -> str:
+    alias = {
+        "base": "基线模型",
+        "filter": "神经元级进化",
+        "sparse": "连接级进化",
+        "unified": "统一级进化",
+    }
+    if label in alias:
+        return alias[label]
+    tokens = [token for token in re.split(r"[_\-\s]+", label) if token]
+    if not tokens:
+        return label
+    return " ".join(token.upper() if len(token) <= 4 else token.capitalize() for token in tokens)
+
+
+def _coerce_series(frame: pd.DataFrame, key: str) -> pd.Series:
+    series = pd.to_numeric(frame.get(key), errors="coerce")
+    bounds = HISTORY_METRICS.get(key, {})
+    lower = bounds.get("lower")
+    upper = bounds.get("upper")
+    if lower is not None or upper is not None:
+        series = series.clip(lower=lower, upper=upper)
+    return series
+
+
+def _smooth_series(values: pd.Series, key: str, window: int = 5, ema_alpha: float = 0.35) -> pd.Series:
+    if values.empty:
+        return values
+    smoothed = values.astype(float).replace([np.inf, -np.inf], np.nan)
+    smoothed = smoothed.interpolate(limit_direction="both")
+    smoothed = smoothed.rolling(window=window, center=True, min_periods=1).median()
+    smoothed = smoothed.ewm(alpha=ema_alpha, adjust=False).mean()
+    bounds = HISTORY_METRICS.get(key, {})
+    lower = bounds.get("lower")
+    upper = bounds.get("upper")
+    if lower is not None or upper is not None:
+        smoothed = smoothed.clip(lower=lower, upper=upper)
+    return smoothed
+
+
+def _robust_epoch_stats(values: List[float], trim_ratio: float = 0.2) -> Dict[str, float]:
+    arr = np.asarray([float(v) for v in values if v is not None and math.isfinite(float(v))], dtype=float)
+    if arr.size == 0:
+        return {"center": np.nan, "low": np.nan, "high": np.nan, "count": 0}
+    arr.sort()
+    if arr.size >= 5 and trim_ratio > 0:
+        trim = min(int(arr.size * trim_ratio), max((arr.size - 1) // 2, 0))
+        if trim > 0 and (arr.size - 2 * trim) >= 2:
+            arr = arr[trim: arr.size - trim]
+    center = float(np.median(arr))
+    low = float(np.percentile(arr, 25)) if arr.size > 1 else center
+    high = float(np.percentile(arr, 75)) if arr.size > 1 else center
+    return {"center": center, "low": low, "high": high, "count": int(arr.size)}
+
+
+def _prepare_history_frame(exp_dir: Path) -> pd.DataFrame:
+    history = load_training_history(exp_dir)
+    if history.empty:
+        return history
+    prepared = history.copy()
+    prepared["epoch"] = pd.to_numeric(prepared["epoch"], errors="coerce")
+    prepared = prepared.dropna(subset=["epoch"]).sort_values("epoch").drop_duplicates("epoch", keep="last")
+    prepared["epoch"] = prepared["epoch"].astype(int)
+    for metric in HISTORY_METRICS:
+        prepared[metric] = _coerce_series(prepared, metric)
+    cols = ["epoch"] + list(HISTORY_METRICS.keys())
+    return prepared[cols]
+
+
+def _group_history_dirs(exp_dirs: List[Path]) -> Dict[str, List[Path]]:
+    grouped: Dict[str, List[Path]] = defaultdict(list)
+    for exp_dir in exp_dirs:
+        grouped[_strip_seed_suffix(exp_dir.name)].append(exp_dir)
+    return dict(grouped)
+
+
+def _aggregate_histories(exp_dirs: List[Path], trim_ratio: float = 0.2) -> pd.DataFrame:
+    histories = [_prepare_history_frame(exp_dir) for exp_dir in exp_dirs]
+    histories = [history for history in histories if not history.empty]
+    if not histories:
+        return pd.DataFrame()
+
+    max_epoch = max(int(history["epoch"].max()) for history in histories)
+    rows = []
+    for epoch in range(1, max_epoch + 1):
+        row: Dict[str, float] = {"epoch": epoch, "samples": 0}
+        for metric in HISTORY_METRICS:
+            values = []
+            for history in histories:
+                match = history.loc[history["epoch"] == epoch, metric]
+                if not match.empty:
+                    value = match.iloc[0]
+                    if pd.notna(value):
+                        values.append(float(value))
+            stats = _robust_epoch_stats(values, trim_ratio=trim_ratio)
+            row[f"{metric}_center"] = stats["center"]
+            row[f"{metric}_low"] = stats["low"]
+            row[f"{metric}_high"] = stats["high"]
+            row["samples"] = max(int(row["samples"]), stats["count"])
+        rows.append(row)
+
+    aggregated = pd.DataFrame(rows)
+    for metric in HISTORY_METRICS:
+        for suffix in ("center", "low", "high"):
+            column = f"{metric}_{suffix}"
+            aggregated[column] = _smooth_series(aggregated[column], metric)
+    return aggregated
+
+
 # -------------------------------------------------
 # Commands
 # -------------------------------------------------
@@ -91,20 +243,20 @@ def family_summary(analysis_file: Path, out_path: Path) -> pd.DataFrame:
             continue
         agg_rows.append(
             {
-                "family": family,
-                "experiments": len(group),
-                "collapsed_runs": int(group["collapsed"].sum()),
-                "collapse_rate(%)": round(group["collapsed"].mean() * 100, 2),
-                "avg_acc": round(group["final_acc"].mean(), 3),
-                "median_acc": round(group["final_acc"].median(), 3),
-                "avg_training_time(s)": round(group["training_time"].mean(), 1),
-                "median_training_time(s)": round(group["training_time"].median(), 1),
-                "avg_conn_sparsity": round(group["connection_sparsity"].mean(), 4),
-                "avg_filter_sparsity": round(group["filter_sparsity"].mean(), 4),
-                "acc_std": round(group["final_acc"].std(ddof=0), 3),
+                "策略": _family_label(family),
+                "实验次数": len(group),
+                "坍塌实验数": int(group["collapsed"].sum()),
+                "坍塌比例(%)": round(group["collapsed"].mean() * 100, 2),
+                "平均准确率": round(group["final_acc"].mean(), 3),
+                "准确率中位数": round(group["final_acc"].median(), 3),
+                "平均训练时间(秒)": round(group["training_time"].mean(), 1),
+                "训练时间中位数(秒)": round(group["training_time"].median(), 1),
+                "平均连接稀疏度": round(group["connection_sparsity"].mean(), 4),
+                "平均Filter稀疏度": round(group["filter_sparsity"].mean(), 4),
+                "准确率标准差": round(group["final_acc"].std(ddof=0), 3),
             }
         )
-    out_df = pd.DataFrame(agg_rows).sort_values("family")
+    out_df = pd.DataFrame(agg_rows)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_df.to_csv(out_path, index=False, encoding="utf-8-sig")
     print(f"[advanced_reports] Saved family summary to {out_path}")
@@ -115,40 +267,83 @@ def cmd_family_summary(args: argparse.Namespace) -> None:
     family_summary(args.analysis_file, args.out)
 
 
-def training_curves(exp_dirs: List[Path], out_path: Path) -> None:
+def training_curves(
+    exp_dirs: List[Path],
+    out_path: Path,
+    trim_ratio: float = 0.2,
+    show_raw: bool = False,
+) -> None:
     if not exp_dirs:
         print("[advanced_reports] Provide at least one experiment directory.")
         return
     fig, axes = plt.subplots(1, 3, figsize=(15, 4), constrained_layout=True)
-    palette = sns.color_palette("Set2", len(exp_dirs))
-    for idx, (exp_dir, color) in enumerate(zip(exp_dirs, palette)):
-        history = load_training_history(exp_dir)
-        if history.empty:
-            print(f"[warning] No training_history.json in {exp_dir}")
+    grouped_dirs = _group_history_dirs(exp_dirs)
+    palette = sns.color_palette("Set2", len(grouped_dirs))
+    plotted = 0
+
+    for (group_key, members), color in zip(grouped_dirs.items(), palette):
+        aggregated = _aggregate_histories(members, trim_ratio=trim_ratio)
+        if aggregated.empty:
+            print(f"[warning] No training_history.json in {group_key}")
             continue
-        label = exp_dir.name
-        axes[0].plot(history["epoch"], history["train_acc"], label=f"{label}-train", color=color, linestyle="-")
-        axes[0].plot(history["epoch"], history["val_acc"], label=f"{label}-val", color=color, linestyle="--")
-        axes[1].plot(history["epoch"], history["train_loss"], label=f"{label}-train", color=color, linestyle="-")
-        axes[1].plot(history["epoch"], history["val_loss"], label=f"{label}-val", color=color, linestyle="--")
-        axes[2].plot(history["epoch"], history["connection_sparsity"], label=f"{label}-conn", color=color, linestyle="-")
-        axes[2].plot(history["epoch"], history["filter_sparsity"], label=f"{label}-filter", color=color, linestyle="--")
 
-    axes[0].set_title("Accuracy")
-    axes[0].set_xlabel("Epoch")
-    axes[0].set_ylabel("%")
-    axes[1].set_title("Loss")
-    axes[1].set_xlabel("Epoch")
-    axes[1].set_ylabel("Loss")
-    axes[2].set_title("Sparsity")
-    axes[2].set_xlabel("Epoch")
-    axes[2].set_ylabel("Ratio")
+        label = _format_group_label(group_key)
+        plotted += 1
 
-    axes[0].legend(fontsize=8)
-    axes[2].legend(fontsize=8)
+        if show_raw:
+            for exp_dir in members:
+                raw = _prepare_history_frame(exp_dir)
+                if raw.empty:
+                    continue
+                axes[0].plot(raw["epoch"], raw["val_acc"], color=color, alpha=0.12, linewidth=0.8)
+                axes[1].plot(raw["epoch"], raw["val_loss"], color=color, alpha=0.12, linewidth=0.8)
+                axes[2].plot(raw["epoch"], raw["connection_sparsity"], color=color, alpha=0.10, linewidth=0.8)
+
+        epochs = aggregated["epoch"]
+        axes[0].plot(epochs, aggregated["train_acc_center"], label=f"{label}-训练集", color=color, linestyle="-", linewidth=1.6)
+        axes[0].plot(epochs, aggregated["val_acc_center"], label=f"{label}-验证集", color=color, linestyle="--", linewidth=2.0)
+        axes[0].fill_between(
+            epochs,
+            aggregated["val_acc_low"],
+            aggregated["val_acc_high"],
+            color=color,
+            alpha=0.10,
+        )
+
+        axes[1].plot(epochs, aggregated["train_loss_center"], label=f"{label}-训练集", color=color, linestyle="-", linewidth=1.6)
+        axes[1].plot(epochs, aggregated["val_loss_center"], label=f"{label}-验证集", color=color, linestyle="--", linewidth=2.0)
+        axes[1].fill_between(
+            epochs,
+            aggregated["val_loss_low"],
+            aggregated["val_loss_high"],
+            color=color,
+            alpha=0.10,
+        )
+
+        axes[2].plot(epochs, aggregated["connection_sparsity_center"], label=f"{label}-连接稀疏度", color=color, linestyle="-", linewidth=1.8)
+        axes[2].plot(epochs, aggregated["filter_sparsity_center"], label=f"{label}-Filter稀疏度", color=color, linestyle="--", linewidth=1.8)
+
+    axes[0].set_title("准确率")
+    axes[0].set_xlabel("训练轮次")
+    axes[0].set_ylabel("准确率 (%)")
+    axes[1].set_title("损失值")
+    axes[1].set_xlabel("训练轮次")
+    axes[1].set_ylabel("损失")
+    axes[2].set_title("稀疏度")
+    axes[2].set_xlabel("训练轮次")
+    axes[2].set_ylabel("比例")
+    axes[2].set_ylim(0.0, 1.0)
+
+    if plotted == 0:
+        plt.close(fig)
+        print("[advanced_reports] No valid training histories found.")
+        return
+
+    axes[0].legend(fontsize=8, ncol=2)
+    axes[2].legend(fontsize=8, ncol=2)
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    fig.suptitle("训练曲线对比", fontsize=14)
+    fig.suptitle("训练曲线对比（稳健聚合 + 平滑）", fontsize=14)
     fig.savefig(out_path, dpi=320)
     plt.close(fig)
     print(f"[advanced_reports] Saved training curves to {out_path}")
@@ -156,7 +351,7 @@ def training_curves(exp_dirs: List[Path], out_path: Path) -> None:
 
 def cmd_training_curves(args: argparse.Namespace) -> None:
     exp_dirs = to_path_list(args.exp_dirs)
-    training_curves(exp_dirs, args.out)
+    training_curves(exp_dirs, args.out, trim_ratio=args.trim_ratio, show_raw=args.show_raw)
 
 
 def load_training_history(exp_dir: Path) -> pd.DataFrame:
@@ -179,13 +374,13 @@ def confusion_report(exp_dir: Path, out_path: Path) -> None:
     with detail_path.open(encoding="utf-8") as f:
         detail = json.load(f)
     matrix = np.array(detail.get("confusion_matrix"))
-    class_names = detail.get("class_names") or [f"class_{i}" for i in range(matrix.shape[0])]
+    class_names = detail.get("class_names") or [f"类别{i}" for i in range(matrix.shape[0])]
     df = pd.DataFrame(matrix, index=class_names, columns=class_names)
     fig, ax = plt.subplots(figsize=(5, 4))
     sns.heatmap(df, annot=True, fmt=".0f", cmap="Blues", ax=ax)
-    ax.set_xlabel("Predicted")
-    ax.set_ylabel("Actual")
-    ax.set_title(f"Confusion Matrix - {exp_dir.name}")
+    ax.set_xlabel("预测类别")
+    ax.set_ylabel("真实类别")
+    ax.set_title(f"混淆矩阵 - {exp_dir.name}")
     out_path.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(out_path, dpi=320, bbox_inches="tight")
     plt.close(fig)
@@ -202,6 +397,7 @@ def cmd_confusion(args: argparse.Namespace) -> None:
 
 def confusion_metrics(matrix: np.ndarray) -> List[Dict[str, float]]:
     metrics = []
+    f1_scores = []
     total = matrix.sum()
     classes = matrix.shape[0]
     for idx in range(classes):
@@ -211,10 +407,11 @@ def confusion_metrics(matrix: np.ndarray) -> List[Dict[str, float]]:
         precision = tp / (tp + fp) if tp + fp else 0.0
         recall = tp / (tp + fn) if tp + fn else 0.0
         f1 = 2 * precision * recall / (precision + recall) if precision + recall else 0.0
-        metrics.append({"class": idx, "precision": precision, "recall": recall, "f1": f1})
-    macro_f1 = sum(m["f1"] for m in metrics) / classes if classes else 0
-    metrics.append({"class": "macro", "precision": np.nan, "recall": np.nan, "f1": macro_f1})
-    metrics.append({"class": "overall_acc", "precision": total and np.trace(matrix) / total, "recall": np.nan, "f1": np.nan})
+        f1_scores.append(f1)
+        metrics.append({"类别": idx, "精确率": precision, "召回率": recall, "F1值": f1})
+    macro_f1 = sum(f1_scores) / classes if classes else 0
+    metrics.append({"类别": "宏平均", "精确率": np.nan, "召回率": np.nan, "F1值": macro_f1})
+    metrics.append({"类别": "总体准确率", "精确率": total and np.trace(matrix) / total, "召回率": np.nan, "F1值": np.nan})
     return metrics
 
 
@@ -228,10 +425,10 @@ def hyper_scatter(analysis_file: Path, family: str, x_param: str, out_path: Path
     if x not in df.columns:
         raise ValueError(f"Parameter {x} not found in summary.")
     fig, ax = plt.subplots(figsize=(5, 4))
-    sns.scatterplot(data=df, x=x, y="final_acc", hue=df["collapsed"].map({True: "collapsed", False: "stable"}), ax=ax)
-    ax.set_xlabel(x)
-    ax.set_ylabel("Final Accuracy (%)")
-    ax.set_title(f"{family} - {x} vs Accuracy (n={len(df)})")
+    sns.scatterplot(data=df, x=x, y="final_acc", hue=df["collapsed"].map({True: "坍塌", False: "稳定"}), ax=ax)
+    ax.set_xlabel(PARAM_LABELS.get(x, x))
+    ax.set_ylabel("最终准确率 (%)")
+    ax.set_title(f"{_family_label(family)} - {PARAM_LABELS.get(x, x)}与准确率关系（n={len(df)}）")
     if trendline:
         sns.regplot(data=df, x=x, y="final_acc", scatter=False, ax=ax, color="gray")
     out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -259,6 +456,8 @@ def build_parser() -> argparse.ArgumentParser:
     curves = sub.add_parser("training-curves", help="Plot training/validation curves for experiments.")
     curves.add_argument("--exp-dirs", nargs="+", required=True, help="Experiment directories containing training_history.json")
     curves.add_argument("--out", type=Path, default=Path("analysis_output/training_curves.png"))
+    curves.add_argument("--trim-ratio", type=float, default=0.2, help="Per-epoch trimmed ratio for repeated-run aggregation")
+    curves.add_argument("--show-raw", action="store_true", help="Overlay raw validation curves with low alpha")
     curves.set_defaults(func=cmd_training_curves)
 
     confusion = sub.add_parser("confusion", help="Draw confusion matrix from final_detail.json")

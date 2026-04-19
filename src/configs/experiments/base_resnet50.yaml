@@ -50,4 +50,4 @@ evolution:
     max_deaths: 0
 
 output:
-  save_dir: ../服务器训练实验数据/真实实验_202604
+  save_dir: ../experiments/真实实验_202604

@@ -219,7 +219,9 @@ def main():
     output_dir.mkdir(parents=True, exist_ok=True)
 
     importance_aggs: Dict[str, ImportanceAggregator] = {}
-    prune_aggs: Dict[str, PruneAggregator] = {}
+    prune_ratio_aggs: Dict[str, ImportanceAggregator] = {}
+    prune_conn_aggs: Dict[str, ImportanceAggregator] = {}
+    prune_event_counts: Dict[str, List[int]] = defaultdict(list)
 
     processed = []
     for exp_dir in exp_dirs:
@@ -228,8 +230,20 @@ def main():
             print(f'[WARN] Skip {exp_dir}: analytics/ missing')
             continue
         processed.append(str(exp_dir))
-        load_importance(analytics_dir / 'importance_snapshots', importance_aggs)
-        load_prune_events(analytics_dir / 'prune_events.jsonl', prune_aggs)
+        local_importance_aggs: Dict[str, ImportanceAggregator] = {}
+        local_prune_aggs: Dict[str, PruneAggregator] = {}
+        load_importance(analytics_dir / 'importance_snapshots', local_importance_aggs)
+        load_prune_events(analytics_dir / 'prune_events.jsonl', local_prune_aggs)
+
+        # Each experiment contributes one normalized vector, preventing long/noisy runs
+        # from dominating the final heatmap statistics.
+        for key, agg in local_importance_aggs.items():
+            importance_aggs.setdefault(key, ImportanceAggregator()).add(agg.to_dict()['mean'])
+        for key, agg in local_prune_aggs.items():
+            stats = agg.stats(args.consistency_threshold)
+            prune_ratio_aggs.setdefault(key, ImportanceAggregator()).add(stats['hit_ratios'])
+            prune_conn_aggs.setdefault(key, ImportanceAggregator()).add(stats['connection_pruned'])
+            prune_event_counts[key].append(int(stats['event_total']))
 
     report = {
         'experiments': processed,
@@ -248,47 +262,66 @@ def main():
         rows = []
         for idx, (mean_val, count) in enumerate(zip(info['mean'], info['count'])):
             rows.append({
-                'filter_index': idx,
-                'mean_importance': f'{mean_val:.6f}' if mean_val is not None else '',
-                'samples': count,
+                '滤波器索引': idx,
+                '平均重要性': f'{mean_val:.6f}' if mean_val is not None else '',
+                '样本数': count,
             })
         write_csv(
             imp_csv_dir / f'{sanitize_filename(key)}.csv',
             rows,
-            headers=['filter_index', 'mean_importance', 'samples'],
+            headers=['滤波器索引', '平均重要性', '样本数'],
         )
 
-    for key, agg in prune_aggs.items():
-        stats = agg.stats(args.consistency_threshold)
+    for key, agg in prune_ratio_aggs.items():
+        ratio_info = agg.to_dict()
+        conn_info = prune_conn_aggs.get(key, ImportanceAggregator()).to_dict()
+        mean_event_total = (
+            sum(prune_event_counts.get(key, [])) / len(prune_event_counts[key])
+            if prune_event_counts.get(key)
+            else 0.0
+        )
+        hit_ratios = [float(v) if v is not None else 0.0 for v in ratio_info['mean']]
+        connection_pruned = [float(v) if v is not None else 0.0 for v in conn_info['mean']]
+        estimated_hits = [int(round(ratio * mean_event_total)) for ratio in hit_ratios]
+        high_freq = [idx for idx, ratio in enumerate(hit_ratios) if ratio >= args.consistency_threshold]
+        stats = {
+            'hits': estimated_hits,
+            'hit_ratios': hit_ratios,
+            'connection_pruned': connection_pruned,
+            'event_total': mean_event_total,
+            'max_hit_ratio': max(hit_ratios) if hit_ratios else 0.0,
+            'high_frequency_indices': high_freq,
+            'experiments': len(prune_event_counts.get(key, [])),
+        }
         report['prune'][key] = stats
         rows = []
         for idx, (hit, ratio, conn) in enumerate(
             zip(stats['hits'], stats['hit_ratios'], stats['connection_pruned'])
         ):
             rows.append({
-                'filter_index': idx,
-                'hit_count': hit,
-                'hit_ratio': f'{ratio:.6f}',
-                'connection_pruned': f'{conn:.2f}',
+                '滤波器索引': idx,
+                '命中次数': hit,
+                '命中比例': f'{ratio:.6f}',
+                '剪除连接数': f'{conn:.2f}',
             })
         write_csv(
             prune_csv_dir / f'{sanitize_filename(key)}.csv',
             rows,
-            headers=['filter_index', 'hit_count', 'hit_ratio', 'connection_pruned'],
+            headers=['滤波器索引', '命中次数', '命中比例', '剪除连接数'],
         )
         summary_rows.append({
-            'layer': key,
-            'event_total': stats['event_total'],
-            'max_hit_ratio': f"{stats['max_hit_ratio']:.4f}",
-            'high_freq_count': len(stats['high_frequency_indices']),
-            'high_freq_indices': ' '.join(map(str, stats['high_frequency_indices'])),
+            '层名称': key,
+            '平均事件数': f"{stats['event_total']:.2f}",
+            '最大命中比例': f"{stats['max_hit_ratio']:.4f}",
+            '高频索引数量': len(stats['high_frequency_indices']),
+            '高频索引列表': ' '.join(map(str, stats['high_frequency_indices'])),
         })
 
     if summary_rows:
         write_csv(
             output_dir / 'prune_consistency_summary.csv',
             summary_rows,
-            headers=['layer', 'event_total', 'max_hit_ratio', 'high_freq_count', 'high_freq_indices'],
+            headers=['层名称', '平均事件数', '最大命中比例', '高频索引数量', '高频索引列表'],
         )
 
     report_path = output_dir / 'heatmap_report.json'

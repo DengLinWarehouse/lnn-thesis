@@ -200,6 +200,9 @@ recording:
       - sparsity_curve
       - passive_deaths
       - lr_schedule
+
+  profiling:
+    inference_runs: 100         # 训练结束后推理测速轮数（用于论文表 5-9）
   
   # 实验注册
   registry:

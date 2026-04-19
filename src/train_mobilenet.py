@@ -22,15 +22,17 @@ import sys
 import argparse
 import time
 import json
+import random
 from datetime import datetime
 from pathlib import Path
 
 import torch
 import torch.nn as nn
 from torch.optim import Adam, SGD
-from torch.optim.lr_scheduler import CosineAnnealingLR, StepLR
+from torch.optim.lr_scheduler import CosineAnnealingLR
 from torchvision import models
 from tqdm import tqdm
+import numpy as np
 
 # 添加路径
 SRC_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -41,6 +43,18 @@ from data import get_loaders
 
 
 DEFAULT_CLASS_NAMES = ['COVID', 'Normal', 'Viral_Pneumonia']
+
+
+def setup_seed(seed):
+    """设置随机种子，保证多次重复实验可追踪。"""
+    torch.manual_seed(seed)
+    if torch.cuda.is_available():
+        torch.cuda.manual_seed_all(seed)
+    np.random.seed(seed)
+    random.seed(seed)
+    if hasattr(torch.backends, 'cudnn'):
+        torch.backends.cudnn.deterministic = True
+        torch.backends.cudnn.benchmark = False
 
 
 def count_parameters(model):
@@ -197,7 +211,12 @@ def measure_inference_time(model, device, input_size=(1, 3, 224, 224), num_runs=
         dict: 包含平均推理时间、FPS等
     """
     model.eval()
-    dummy_input = torch.randn(*input_size).to(device)
+    dummy_input = torch.randn(*input_size, device=device)
+
+    inference_peak_memory_mb = None
+    if device.type == 'cuda':
+        torch.cuda.empty_cache()
+        torch.cuda.reset_peak_memory_stats(device)
     
     # 预热
     for _ in range(10):
@@ -218,10 +237,14 @@ def measure_inference_time(model, device, input_size=(1, 3, 224, 224), num_runs=
     avg_time = (end_time - start_time) / num_runs * 1000  # ms
     fps = 1000 / avg_time
     
+    if device.type == 'cuda':
+        inference_peak_memory_mb = torch.cuda.max_memory_allocated(device) / (1024 ** 2)
+
     return {
         'avg_inference_time_ms': avg_time,
         'fps': fps,
-        'num_runs': num_runs
+        'num_runs': num_runs,
+        'inference_gpu_memory_mb': inference_peak_memory_mb,
     }
 
 
@@ -235,10 +258,18 @@ def main():
     parser.add_argument('--optimizer', type=str, default='adam', choices=['adam', 'sgd'], help='优化器')
     parser.add_argument('--name', type=str, default=None, help='实验名称')
     parser.add_argument('--save-dir', type=str, default='experiments/mobilenet', help='保存目录')
+    parser.add_argument('--seed', type=int, default=42, help='随机种子')
+    parser.add_argument('--gpu-id', type=int, default=0, help='GPU编号')
+    parser.add_argument('--profile-runs', type=int, default=100, help='推理测速迭代次数')
     args = parser.parse_args()
-    
+
+    setup_seed(args.seed)
+
     # 设备
-    device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
+    if torch.cuda.is_available():
+        device = torch.device(f'cuda:{args.gpu_id}')
+    else:
+        device = torch.device('cpu')
     print(f"使用设备: {device}")
     
     # 实验目录
@@ -256,7 +287,10 @@ def main():
     
     # 数据加载
     print("\n加载数据...")
-    train_loader, test_loader = get_loaders(mode='lnn', batch_size=args.batch_size)
+    train_loader, test_loader = get_loaders(
+        mode='lnn',
+        batch_size=args.batch_size,
+    )
     if train_loader is None:
         print("数据加载失败！")
         return
@@ -313,6 +347,8 @@ def main():
         'batch_size': args.batch_size,
         'lr': args.lr,
         'optimizer': args.optimizer,
+        'seed': args.seed,
+        'gpu_id': args.gpu_id if device.type == 'cuda' else None,
         'initial_params': params['total'],
         'model_size_mb': model_size
     }
@@ -363,7 +399,7 @@ def main():
                 'optimizer_state_dict': optimizer.state_dict(),
                 'val_acc': val_acc,
                 'val_loss': val_loss,
-            }, save_dir / 'best.pth')
+            }, save_dir / 'best_model.pth')
             print(f"  ★ 新最佳模型已保存 (Acc: {val_acc:.4f})")
     
     print("=" * 70)
@@ -375,11 +411,16 @@ def main():
         'optimizer_state_dict': optimizer.state_dict(),
         'val_acc': val_acc,
         'val_loss': val_loss,
-    }, save_dir / 'final.pth')
+    }, save_dir / 'last_model.pth')
     
     # 测量推理时间
     print("\n测量推理性能...")
-    inference_stats = measure_inference_time(model, device)
+    inference_stats = measure_inference_time(
+        model,
+        device,
+        input_size=(1, 3, 224, 224),
+        num_runs=args.profile_runs,
+    )
     print(f"  平均推理时间: {inference_stats['avg_inference_time_ms']:.2f} ms")
     print(f"  FPS: {inference_stats['fps']:.1f}")
     training_time_seconds = round(time.time() - start_time, 1)
@@ -406,6 +447,7 @@ def main():
     
     # 保存训练历史和最终结果
     summary = {
+        'experiment_name': exp_name,
         'best_val_acc': best_acc,
         'best_epoch': best_epoch,
         'final_val_acc': val_acc,
@@ -414,6 +456,7 @@ def main():
         'model_size_mb': model_size,
         'training_time_seconds': training_time_seconds,
         'peak_gpu_memory_mb': peak_gpu_memory_mb,
+        'inference_gpu_memory_mb': inference_stats['inference_gpu_memory_mb'],
         'best_macro_precision': best_macro_precision * 100.0,
         'best_macro_recall': best_macro_recall * 100.0,
         'best_macro_f1': best_macro_f1 * 100.0,
@@ -427,10 +470,19 @@ def main():
         },
         'inference_time_ms': inference_stats['avg_inference_time_ms'],
         'fps': inference_stats['fps'],
+        'profile_runs': args.profile_runs,
         'history': history
     }
-    with open(save_dir / 'summary.json', 'w') as f:
+    with open(save_dir / 'summary.json', 'w', encoding='utf-8') as f:
         json.dump(summary, f, indent=2)
+
+    with open(save_dir / 'training_history.json', 'w', encoding='utf-8') as f:
+        json.dump({
+            'experiment_name': exp_name,
+            'total_epochs': args.epochs,
+            'actual_epochs': args.epochs,
+            'history': history,
+        }, f, indent=2)
 
     final_detail = {
         'class_names': class_names,
@@ -439,7 +491,7 @@ def main():
         'best_class_metrics': best_class_metrics,
         'final_class_metrics': final_class_metrics,
     }
-    with open(save_dir / 'final_detail.json', 'w') as f:
+    with open(save_dir / 'final_detail.json', 'w', encoding='utf-8') as f:
         json.dump(final_detail, f, indent=2)
     
     print("\n" + "=" * 70)
