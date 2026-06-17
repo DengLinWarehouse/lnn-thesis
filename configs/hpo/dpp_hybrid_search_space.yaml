@@ -1,0 +1,39 @@
+study:
+  name: unified_dynamic_physical_pruning
+  direction: maximize
+  metric: best_val_acc
+  storage: sqlite:///experiments/hpo_unified/study.db
+
+base_config: ../experiments/dpp_hybrid_budget_targeted.yaml
+output_dir: experiments/hpo_unified
+
+trial:
+  epochs_per_trial: 30
+  timeout_per_trial: null
+
+parameters:
+  evolution.budget_targeted.target_filter_ratio:
+    type: float
+    low: 0.02
+    high: 0.10
+    step: 0.01
+  evolution.budget_targeted.target_prune_intensity:
+    type: float
+    low: 0.70
+    high: 0.98
+  evolution.pruning.connection_ratio:
+    type: float
+    low: 0.025
+    high: 0.075
+  evolution.growth.connection_ratio:
+    type: float
+    low: 0.01
+    high: 0.05
+  evolution.growth.filter_ratio:
+    type: float
+    low: 0.01
+    high: 0.08
+  training.optimizer.lr:
+    type: log_float
+    low: 0.0001
+    high: 0.01

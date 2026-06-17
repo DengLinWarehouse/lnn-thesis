@@ -1,0 +1,25 @@
+study:
+  name: connection_dynamic_physical_pruning
+  direction: maximize
+  metric: best_val_acc
+  storage: sqlite:///experiments/hpo_connection/study.db
+
+base_config: ../experiments/connection_evolution.yaml
+output_dir: experiments/hpo_connection
+
+trial:
+  epochs_per_trial: 30
+
+parameters:
+  evolution.pruning.connection_ratio:
+    type: float
+    low: 0.02
+    high: 0.10
+  evolution.growth.connection_ratio:
+    type: float
+    low: 0.01
+    high: 0.06
+  training.optimizer.lr:
+    type: log_float
+    low: 0.0001
+    high: 0.01

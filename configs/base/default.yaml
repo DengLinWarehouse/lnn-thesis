@@ -1,0 +1,129 @@
+# Dynamic Physical Pruning 通用默认配置
+# 该配置只保留算法核心字段，不绑定具体数据集、论文任务或前端演示。
+
+experiment:
+  name: null
+  description: ""
+  tags: []
+  seed: 42
+
+device:
+  type: auto
+  gpu_id: 0
+  amp: false
+  num_workers: -1
+
+data:
+  dataset: generic_image_folder
+  data_root: ./data
+  num_classes: 10
+  batch_size: 32
+  reference_batch: 32
+  train_ratio: 0.9
+  input_size: 224
+  augmentation:
+    enabled: true
+    random_crop: true
+    random_flip: true
+
+model:
+  type: DPPHybridResNet50
+  in_channels: 3
+  pretrained: false
+
+training:
+  epochs: 100
+  grad_accum_steps: 1
+  optimizer:
+    type: Adam
+    lr: 0.001
+    weight_decay: 0.0001
+    betas: [0.9, 0.999]
+    momentum: 0.9
+    nesterov: true
+  scheduler:
+    type: cosine
+    T_max: null
+    eta_min: 0.00001
+    step_size: 30
+    gamma: 0.1
+  warmup:
+    enabled: true
+    epochs: 5
+  cooldown:
+    enabled: true
+    epochs: 10
+  batch_scaling:
+    enabled: true
+    lr_power: 0.5
+  early_stopping:
+    enabled: true
+    patience: 15
+    min_delta: 0.001
+    monitor: val_acc
+
+evolution:
+  enabled: true
+  scheduler:
+    type: adaptive
+    exploration_ratio: 0.3
+    convergence_ratio: 0.5
+  pruning:
+    connection_ratio: 0.05
+    filter_ratio: 0.0
+  growth:
+    connection_ratio: 0.03
+    filter_ratio: 0.04
+  passive_death:
+    enabled: true
+    threshold: 0.0
+  budget_targeted:
+    target_filter_ratio: 0.0
+    target_prune_intensity: 0.9
+    max_deaths: -1
+  protection:
+    max_connection_sparsity: 0.5
+    max_filter_sparsity: 0.35
+    sparsity_cooldown_factor: true
+    acc_drop_threshold: 0.06
+    acc_drop_pause_epochs: 5
+    nan_early_stop: true
+    evolution_patience: 12
+    min_filters: 4
+    evolve_stem: false
+    evolve_fc: false
+
+output:
+  save_dir: ./experiments
+  save_best: true
+  save_last: true
+  save_interval: 0
+  logging:
+    level: INFO
+    log_interval: 20
+  visualization:
+    plot_curves: true
+    plot_sparsity: true
+    save_format: png
+
+recording:
+  enabled: true
+  save_config: true
+  save_environment: true
+  metrics:
+    interval: 1
+    include:
+      - train_loss
+      - train_acc
+      - val_loss
+      - val_acc
+      - lr
+      - epoch_time
+  evolution:
+    enabled: true
+    include:
+      - pruned_connections
+      - grown_connections
+      - passive_deaths
+      - filter_sparsity
+      - connection_sparsity
