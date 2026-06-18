@@ -77,14 +77,14 @@ class EvolutionaryOptimizerWrapper:
     def _discover_layers(self, model: nn.Module):
         """发现所有进化层"""
         for module in model.modules():
-            # 神经元级进化层（排除统一级实现，避免重复计数）
+            # 神经元级进化层（排除DPPHybrid 实现，避免重复计数）
             if isinstance(module, (DPPUnitConv2d, DPPUnitLinear)) and not isinstance(
                 module, (DPPHybridConv2d, DPPHybridLinear)
             ):
                 self.unit_layers.append(module)
                 continue
 
-            # 连接级进化层（排除统一级实现，避免重复计数）
+            # 连接级进化层（排除DPPHybrid 实现，避免重复计数）
             if isinstance(module, (DPPConnectionConv2d, DPPConnectionLinear)) and not isinstance(
                 module, (DPPHybridConv2d, DPPHybridLinear)
             ):

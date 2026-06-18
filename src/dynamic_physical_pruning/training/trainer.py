@@ -114,7 +114,7 @@ class DynamicPruningTrainer:
         val_loader: 验证数据加载器
         evolution_scheduler: 进化调度器
         lr_scheduler: 学习率调度器（可选）
-        model_type: 模型类型 ('life', 'sparse', 'unified')
+        model_type: 模型类型，主口径为 'dpp_unit'、'dpp_connection'、'dpp_hybrid'
         device: 计算设备
         save_dir: 保存目录
         experiment_name: 实验名称
@@ -130,7 +130,7 @@ class DynamicPruningTrainer:
         val_loader: DataLoader,
         evolution_scheduler: AdaptiveEvolutionScheduler,
         lr_scheduler: Optional[_LRScheduler] = None,
-        model_type: str = 'unified',
+        model_type: str = 'dpp_hybrid',
         device: str = 'cuda',
         save_dir: str = './experiments',
         experiment_name: str = None,
@@ -145,7 +145,7 @@ class DynamicPruningTrainer:
         self.val_loader = val_loader
         self.lr_scheduler = lr_scheduler
         self.model_type = model_type
-        self.record_model_type = 'filter' if model_type == 'life' else model_type
+        self.record_model_type = EvolutionDataCollector._normalize_model_type(model_type)
         self.device = device
         self.save_dir = Path(save_dir)
         self.evolution_config = evolution_config or {}
@@ -309,7 +309,7 @@ class DynamicPruningTrainer:
         })
         
         print(f"\n{'='*60}")
-        print(f"开始训练 {self.record_model_type.upper()} ResNet-50")
+        print(f"开始训练 {self.record_model_type.upper()} {self.model.__class__.__name__}")
         print(f"总轮数: {num_epochs}")
         print(f"设备: {self.device}")
         print(f"{'='*60}\n")
@@ -502,7 +502,7 @@ def create_trainer(
     创建DPP训练器的便捷函数
     
     Args:
-        model_type: 模型类型 ('life', 'sparse', 'unified')
+        model_type: 模型类型，主口径为 'dpp_unit'、'dpp_connection'、'dpp_hybrid'
         num_classes: 分类数
         in_channels: 输入通道数
         train_loader: 训练数据加载器

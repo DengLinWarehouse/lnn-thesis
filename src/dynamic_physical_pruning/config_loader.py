@@ -25,7 +25,7 @@ def _default_config_dir() -> Path:
     """
     package_dir = Path(__file__).resolve().parent
     candidates = [
-        package_dir.parent.parent.parent / 'configs',
+        package_dir.parent.parent / 'configs',
         package_dir / 'configs',
     ]
     for candidate in candidates:

@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "dynamic-physical-pruning"
 version = "0.1.0"
-description = "Dynamic Physical Pruning core library: filter, connection, unified evolution, scheduling and AutoHPO utilities."
+description = "Dynamic Physical Pruning core library: DPPUnit, DPPConnection, DPPHybrid, scheduling and AutoHPO utilities."
 readme = "README.md"
 requires-python = ">=3.10"
 authors = [{ name = "Dynamic Physical Pruning Contributors" }]

@@ -5,9 +5,8 @@ import pytest
 import yaml
 
 optuna = pytest.importorskip("optuna")
-pytest.importorskip("torch")
 
-from dynamic_physical_pruning import load_search_space, run_hpo, validate_search_space
+from dynamic_physical_pruning import ConfigLoader, load_search_space, run_hpo, validate_search_space
 
 
 def write_yaml(path: Path, payload: dict):
@@ -78,6 +77,22 @@ def test_validate_search_space_rejects_invalid_specs():
     assert "parameters.training.optimizer.lr.low" in error_paths
     assert "parameters.bad.choice.choices" in error_paths
     assert "parameters.bad.int" in error_paths
+
+
+def test_builtin_hpo_search_spaces_resolve_base_configs():
+    config_root = Path(__file__).resolve().parents[1] / "configs"
+    loader = ConfigLoader(config_dir=str(config_root))
+
+    for search_path in sorted((config_root / "hpo").glob("*_search_space.yaml")):
+        search_space = load_search_space(search_path)
+        base_config = search_space.get("base_config")
+        assert base_config, f"{search_path.name} must declare base_config"
+        resolved_base = (search_path.parent / base_config).resolve()
+        assert resolved_base.exists(), f"{search_path.name} references missing base_config: {base_config}"
+
+        effective_config = loader.load(str(resolved_base))
+        issues = validate_search_space(search_space, base_config=effective_config)
+        assert not [issue for issue in issues if issue.level == "error"], search_path.name
 
 
 def test_run_hpo_keeps_overrides_objective_compatibility(tmp_path):

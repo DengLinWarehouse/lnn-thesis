@@ -9,7 +9,7 @@
 - 剪枝和生长之间存在动态平衡；
 - 不同模型和数据集的安全剪枝率差异很大；
 - DPPHybrid 的预算化定向灭活有多个互相影响的参数；
-- 失败 trial 也有研究价值，需要可追溯记录。
+- 失败 trial 也有诊断价值，需要可追溯记录。
 
 ## 搜索目标
 
@@ -21,7 +21,7 @@ study:
   metric: best_val_acc
 ```
 
-但正式研究中建议同时记录：
+但正式实验中建议同时记录：
 
 - best / final accuracy；
 - connection sparsity；

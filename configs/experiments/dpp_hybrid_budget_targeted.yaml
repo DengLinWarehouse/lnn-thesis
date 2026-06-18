@@ -1,0 +1,36 @@
+# DPPHybrid 预算化定向灭活通用实验模板
+# 该模板只定义算法策略，不绑定具体数据集；下游应用通过覆盖 data.* 字段接入任务。
+
+_base_: ../base/default.yaml
+
+experiment:
+  name: dpp_hybrid_budget_targeted
+  description: "DPPHybrid 双粒度进化 + 预算化定向灭活通用模板"
+  tags:
+    - dpp_hybrid
+    - budget_targeted
+
+model:
+  type: DPPHybridResNet50
+  in_channels: 3
+
+training:
+  epochs: 100
+  optimizer:
+    lr: 0.001
+
+evolution:
+  enabled: true
+  pruning:
+    connection_ratio: 0.05
+    filter_ratio: 0.0
+  growth:
+    connection_ratio: 0.03
+    filter_ratio: 0.04
+  passive_death:
+    enabled: true
+    threshold: 0.0
+  budget_targeted:
+    target_filter_ratio: 0.05
+    target_prune_intensity: 0.8
+    max_deaths: -1

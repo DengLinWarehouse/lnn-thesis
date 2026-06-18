@@ -3,7 +3,7 @@
 DPP Networks - 完整ResNet网络实现
 =================================
 
-三种进化策略对应的完整ResNet-50网络：
+三种进化策略对应的 ResNet 参考网络：
 1. DPPUnitResNet50: 神经元级进化
 2. DPPConnectionResNet50: 连接级进化
 3. DPPHybridResNet50: DPPHybrid 双粒度进化

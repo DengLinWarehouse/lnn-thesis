@@ -1,0 +1,41 @@
+# DPPConnection 连接级动态物理稀疏通用实验模板
+# 该模板只定义算法策略，不绑定具体数据集；下游应用通过覆盖 data.* 字段接入任务。
+
+_base_: ../base/default.yaml
+
+experiment:
+  name: dpp_connection_evolution
+  description: "DPPConnection 连接级动态物理稀疏通用模板"
+  tags:
+    - dpp_connection
+    - connection_evolution
+
+model:
+  type: DPPConnectionResNet50
+  in_channels: 3
+
+training:
+  epochs: 100
+  optimizer:
+    lr: 0.001
+
+evolution:
+  enabled: true
+  pruning:
+    connection_ratio: 0.05
+    filter_ratio: 0.0
+  growth:
+    connection_ratio: 0.03
+    filter_ratio: 0.0
+  # 连接级搜索默认保持输出维度，避免 HPO trial 因被动死亡改变接口形状而混淆搜索目标。
+  passive_death:
+    enabled: false
+    threshold: 0.0
+  budget_targeted:
+    target_filter_ratio: 0.0
+    target_prune_intensity: 0.0
+    max_deaths: -1
+  protection:
+    max_connection_sparsity: 0.5
+    max_filter_sparsity: 0.0
+    min_filters: 4

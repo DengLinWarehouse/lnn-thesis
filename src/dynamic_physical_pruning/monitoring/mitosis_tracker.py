@@ -6,7 +6,7 @@
 迁移来源：DynamicPhysicalSparsity/src/monitoring/mitosis_tracker.py
 
 说明：
-- 这是一个“研究型监控模块”，默认不强制接入训练流程。
+- 这是一个可选诊断监控模块，默认不强制接入训练流程。
 - 需要模型在执行 mitosis 生长时调用 `register_pair(...)` 才能追踪。
 """
 
