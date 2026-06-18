@@ -16,11 +16,14 @@ build/
 dist/
 
 # Experiment artifacts
-experiments/
-outputs/
-checkpoints/
-analysis_output/
-analysis_cache/
+/experiments/
+/outputs/
+/checkpoints/
+/analysis_output/
+/analysis_cache/
+
+# Agent runtime state
+.agent-state/
 *.pth
 *.pt
 *.ckpt

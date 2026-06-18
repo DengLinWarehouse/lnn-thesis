@@ -1,11 +1,11 @@
 study:
-  name: unified_dynamic_physical_pruning
+  name: dpp_hybrid_dynamic_physical_pruning
   direction: maximize
   metric: best_val_acc
-  storage: sqlite:///experiments/hpo_unified/study.db
+  storage: sqlite:///experiments/hpo_dpp_hybrid/study.db
 
 base_config: ../experiments/dpp_hybrid_budget_targeted.yaml
-output_dir: experiments/hpo_unified
+output_dir: experiments/hpo_dpp_hybrid
 
 trial:
   epochs_per_trial: 30

@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
 """
-DPPHybridLinear - 统一进化全连接层
-====================================
+DPPHybridLinear - 双粒度动态物理剪枝全连接层
+===============================================
 
-同时支持神经元级 + 连接级的双粒度进化。
+同时支持 Unit 级 + Connection 级的双粒度进化。
 
 创建日期: 2025-12-25
 """
@@ -19,7 +19,7 @@ import math
 
 class DPPHybridLinear(nn.Module):
     """
-    统一进化全连接层 - 神经元级 + 连接级融合
+    DPPHybrid 双粒度全连接层 - Unit级 + Connection级协同进化
     
     存储格式：COO稀疏张量
     - edge_indices: [2, num_connections] (neuron_idx, input_idx)
@@ -421,7 +421,7 @@ class DPPHybridLinear(nn.Module):
                neuron_grow_ratio: float = 0.05,
                connection_grow_ratio: float = 0.05,
                enable_passive_death: bool = True) -> Dict:
-        """统一进化接口"""
+        """DPPHybrid 双粒度进化接口"""
         stats = {
             'before_neurons': self.out_features,
             'before_connections': self.num_connections,

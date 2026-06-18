@@ -32,7 +32,7 @@ DynamicPhysicalPruningCore/
 ## 快速安装
 
 ```bash
-cd /workspace/DynamicPhysicalPruning/DynamicPhysicalPruningCore
+cd <CORE_ROOT>
 pip install -e .
 ```
 
@@ -81,10 +81,17 @@ print(stats)
 - `docs/guides/migration_from_research_repo.md`：从研究工程到核心库的整理说明
 - `docs/guides/apply_to_new_model.md`：如何迁移到新的神经网络
 
+## 下游 ImageFolder 训练示例
+
+```bash
+python examples/image_folder_dpp_hybrid_training.py --data-root /path/to/image_folder --epochs 1 --batch-size 4
+```
+
+该示例演示下游应用如何通过 `DPPHybridResNet50`、`ConfigLoader`、`AdaptiveEvolutionScheduler` 和 `DynamicPruningTrainer` 接入 Core；数据目录需符合 `torchvision.datasets.ImageFolder` 约定。
+
 ## AutoHPO 最小运行
 
 ```bash
-cd /workspace/DynamicPhysicalPruning/DynamicPhysicalPruningCore
 python examples/hpo_with_custom_objective.py
 ```
 

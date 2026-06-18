@@ -8,7 +8,7 @@ from dynamic_physical_pruning import AdaptiveEvolutionScheduler, DPPConnectionCo
 from dynamic_physical_pruning.schedulers.evolution_scheduler import EvolutionManager
 
 
-def test_unified_conv_forward_and_evolve_smoke():
+def test_hybrid_conv_forward_and_evolve_smoke():
     layer = DPPHybridConv2d(3, 4, kernel_size=3, padding=1)
     optimizer = torch.optim.Adam(layer.parameters(), lr=1e-3)
     layer.attach_importance_hooks()

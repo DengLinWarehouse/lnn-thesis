@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
 """
-DPPHybridConv2d - 统一进化卷积层
-==================================
+DPPHybridConv2d - 双粒度动态物理剪枝卷积层
+=============================================
 
-同时支持神经元级（Filter级）+ 连接级的双粒度进化。
+同时支持 Filter 级 + Connection 级的双粒度进化。
 
 核心创新：
 1. 使用稀疏存储，同时保留Filter的概念
@@ -27,9 +27,9 @@ import math
 
 class DPPHybridConv2d(nn.Module):
     """
-    统一进化卷积层 - Filter级 + 连接级融合
-    
-    在同一层上同时支持神经元级和连接级进化，是DPP技术的完整形态。
+    DPPHybrid 双粒度卷积层 - Filter级 + Connection级协同进化
+
+    在同一层上同时支持 Filter 级和 Connection 级进化，是DPP技术的完整形态。
     
     存储格式：COO稀疏张量
     - connection_indices: [4, num_connections] (out_c, in_c, kh, kw)
@@ -783,7 +783,7 @@ class DPPHybridConv2d(nn.Module):
         return n_actual
     
     # ============================================================
-    # 统一进化接口
+    # DPPHybrid 双粒度进化接口
     # ============================================================
     
     @torch.no_grad()
@@ -797,7 +797,7 @@ class DPPHybridConv2d(nn.Module):
                max_deaths: int = -1,
                min_filters: int = 1) -> Dict:
         """
-        统一进化接口
+        DPPHybrid 双粒度进化接口
         
         连接剪枝策略由 target_filter_ratio 控制：
         - target_filter_ratio > 0：预算化定向灭活（对弱Filter施加硬配额）

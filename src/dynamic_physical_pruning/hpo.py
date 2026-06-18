@@ -430,8 +430,9 @@ def _validate_parameter_specs(parameters: Dict[str, Any]) -> List[HPOSchemaIssue
             low, high = spec.get("low"), spec.get("high")
             if not _is_number(low) or not _is_number(high):
                 issues.append(HPOSchemaIssue("error", path, "float/log_float 必须提供数值 low/high"))
-            elif low >= high:
-                issues.append(HPOSchemaIssue("error", path, "low 必须小于 high"))
+            elif low > high:
+                # 固定值搜索空间常用于 smoke test 或锁定已知最优参数，Optuna 允许 low == high。
+                issues.append(HPOSchemaIssue("error", path, "low 必须小于或等于 high"))
             if param_type == "log_float" and _is_number(low) and low <= 0:
                 issues.append(HPOSchemaIssue("error", f"{path}.low", "log_float.low 必须大于 0"))
             if param_type == "log_float" and "step" in spec:
@@ -612,7 +613,7 @@ def _set_trial_attrs(
     effective_config: Optional[Dict[str, Any]],
     store_effective_config_in_attrs: bool,
 ) -> None:
-    # 失败 trial 也有研究价值，所以 objective 前先写 user_attrs，避免异常时丢失采样参数。
+    # 失败 trial 也有诊断价值，所以 objective 前先写 user_attrs，避免异常时丢失采样参数。
     trial.set_user_attr("overrides", overrides)
     trial.set_user_attr("trial_dir", audit_paths.get("trial_dir"))
     trial.set_user_attr("base_config", str(base_config_path) if base_config_path else None)

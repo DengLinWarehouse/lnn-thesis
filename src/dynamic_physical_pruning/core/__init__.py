@@ -52,7 +52,7 @@ __all__ = [
     'DPPConnectionBatchNorm2d',
     'DPPConnectionAdapter',
     
-    # 统一融合
+    # DPPHybrid 双粒度
     'DPPHybridConv2d',
     'DPPHybridLinear',
     'DPPHybridBatchNorm2d',

@@ -194,7 +194,7 @@ class DPPHybridBottleneck(nn.Module):
         self._fix_bn(self.bn3, self.conv3.out_channels)
     
     # ============================================================
-    # 统一进化接口
+    # DPPHybrid 双粒度进化接口
     # ============================================================
     
     def _get_alive_filter_indices(self, conv_layer) -> Optional[torch.Tensor]:
@@ -223,7 +223,7 @@ class DPPHybridBottleneck(nn.Module):
                max_deaths: int = -1,
                min_filters: int = 1) -> Dict:
         """
-        统一进化接口 (符合DPP协同进化原则)
+        DPPHybrid 双粒度进化接口（符合DPP协同进化原则）
         
         连接剪枝策略由 target_filter_ratio 控制：
         - target_filter_ratio > 0：对 conv2 使用预算化定向灭活，conv1/conv3 常规剪枝

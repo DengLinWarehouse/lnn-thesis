@@ -63,14 +63,14 @@ class EvolutionDataCollector:
     Args:
         save_dir: 保存目录
         experiment_name: 实验名称
-        model_type: 模型类型 ('life', 'sparse', 'unified')
+        model_type: 模型类型，主口径为 'dpp_unit'、'dpp_connection'、'dpp_hybrid'
     """
     
     def __init__(
         self,
         save_dir: str = './experiments',
         experiment_name: str = None,
-        model_type: str = 'unified'
+        model_type: str = 'dpp_hybrid'
     ):
         self.save_dir = Path(save_dir)
         self.model_type = self._normalize_model_type(model_type)
@@ -99,14 +99,19 @@ class EvolutionDataCollector:
     @staticmethod
     def _normalize_model_type(model_type: str) -> str:
         """
-        统一策略命名，避免“Life”与“Filter”混用导致的记录歧义。
+        归一化策略命名，避免旧 Life 口径与 DPPUnit 主口径混用导致记录歧义。
         """
         aliases = {
-            'life': 'filter',
-            'filter': 'filter',
-            'sparse': 'sparse',
-            'connection': 'sparse',
-            'unified': 'unified'
+            'life': 'dpp_unit',
+            'filter': 'dpp_unit',
+            'unit': 'dpp_unit',
+            'dpp_unit': 'dpp_unit',
+            'sparse': 'dpp_connection',
+            'connection': 'dpp_connection',
+            'dpp_connection': 'dpp_connection',
+            'unified': 'dpp_hybrid',
+            'hybrid': 'dpp_hybrid',
+            'dpp_hybrid': 'dpp_hybrid',
         }
         return aliases.get(model_type.lower(), model_type)
     
@@ -247,7 +252,7 @@ class EvolutionDataCollector:
         collector = cls(
             save_dir=experiment_dir.parent,
             experiment_name=experiment_dir.name,
-            model_type=config.get('model_type', 'unified')
+            model_type=config.get('model_type', 'dpp_hybrid')
         )
         collector.config = config
         

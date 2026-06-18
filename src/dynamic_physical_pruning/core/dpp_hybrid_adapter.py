@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """
-DPPHybridAdapter - 统一进化残差适配器
-=======================================
+DPPHybridAdapter - 双粒度残差适配器
+====================================
 
 用于ResNet残差连接的维度匹配。
 支持被动同步（跟随主分支输出变化）+ 主动进化（连接级稀疏化）。
@@ -21,7 +21,7 @@ from .dpp_hybrid_batchnorm import DPPHybridBatchNorm2d
 
 class DPPHybridAdapter(nn.Module):
     """
-    统一进化版残差适配器
+    DPPHybrid 双粒度残差适配器
     
     结构：1×1 DPPHybridConv + BN
     
