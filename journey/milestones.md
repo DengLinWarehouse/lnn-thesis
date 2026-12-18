@@ -5,3 +5,4 @@
 | 日期 | 来源 | 这个阶段留下了什么 |
 |---|---|---|
 | 2025-08-28 | life | [神经元能否真正消失？连接尺寸与优化器动量](https://github.com/DengLinWarehouse/lnn-thesis/commit/e118d2783e10baa4b27ce479952314d3c5525d9b) |
+| 2025-09-09 | life | [让层、分支和拓扑也能进化](https://github.com/DengLinWarehouse/lnn-thesis/commit/597602d85e57726366d20adb2f4daf2b83343494) |
