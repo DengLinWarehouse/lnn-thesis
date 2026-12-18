@@ -6,3 +6,4 @@
 |---|---|---|
 | 2025-08-28 | life | [神经元能否真正消失？连接尺寸与优化器动量](https://github.com/DengLinWarehouse/lnn-thesis/commit/e118d2783e10baa4b27ce479952314d3c5525d9b) |
 | 2025-09-09 | life | [让层、分支和拓扑也能进化](https://github.com/DengLinWarehouse/lnn-thesis/commit/597602d85e57726366d20adb2f4daf2b83343494) |
+| 2025-10-06 | life | [导师反馈、指标修复与 64 到 65 的通道失配](https://github.com/DengLinWarehouse/lnn-thesis/commit/6dbadfd84e47a171e4467e771735395f0fe90ced) |
