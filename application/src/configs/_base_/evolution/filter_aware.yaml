@@ -1,0 +1,33 @@
+# ============================================================
+# Filter感知剪枝配置（方案A）
+# ============================================================
+# 说明：使用Filter感知的连接剪枝策略
+# 原理：剪枝时综合考虑连接重要性和所属Filter重要性
+#       弱Filter的连接更容易被剪枝，促进被动死亡发生
+# 
+# 创建日期: 2026-01-27
+
+evolution:
+  enabled: true
+  
+  pruning:
+    connection_ratio: 0.1       # 连接剪枝率
+    filter_ratio: 0.0           # 依赖被动死亡，不主动剪枝Filter
+    
+  growth:
+    connection_ratio: 0.05
+    filter_ratio: 0.05
+    
+  passive_death:
+    enabled: true               # 启用被动死亡
+    threshold: 0.0
+    
+  # 🆕 方案A核心配置
+  filter_aware:
+    enabled: true               # 启用Filter感知剪枝
+    importance_weight: 0.5      # α参数：Filter重要性权重
+                                # 0.0 = 纯连接重要性
+                                # 0.5 = 均衡
+                                # 1.0 = 纯Filter重要性（极端情况）
+                                # 推荐范围: 0.3 ~ 0.7
+

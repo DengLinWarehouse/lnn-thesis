@@ -1,0 +1,22 @@
+# ============================================================
+# 实验配置：统一进化基线（不使用Filter感知）
+# ============================================================
+# 对照组：用于与方案A对比
+# 
+# 创建日期: 2026-01-27
+
+_base_:
+  - ../_base_/default.yaml
+  - ../_base_/model/unified_resnet50.yaml
+  - ../_base_/evolution/unified_baseline.yaml
+
+experiment:
+  name: unified_baseline
+  description: "统一进化基线（无Filter感知）"
+  tags:
+    - unified
+    - baseline
+
+training:
+  epochs: 100
+

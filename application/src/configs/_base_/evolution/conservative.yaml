@@ -1,0 +1,31 @@
+# ============================================================
+# 保守进化配置
+# ============================================================
+# 说明：低剪枝率、低生长率的保守进化策略
+# 用途：稳定训练，适合微调阶段
+# 
+# 创建日期: 2026-01-27
+
+evolution:
+  enabled: true
+  
+  pruning:
+    connection_ratio: 0.05      # 低连接剪枝率
+    filter_ratio: 0.0
+    
+  growth:
+    connection_ratio: 0.02
+    filter_ratio: 0.02
+    
+  passive_death:
+    enabled: true
+    threshold: 0.0
+    
+  filter_aware:
+    enabled: true
+    importance_weight: 0.4      # 稍低的Filter权重，更保守
+    
+  protection:
+    acc_drop_threshold: 0.05    # 更严格的保护阈值
+    min_filters: 8
+

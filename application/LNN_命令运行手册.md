@@ -572,6 +572,14 @@ python scripts/train_lnn.py --model_type sparse --batch_size 8 --num_workers 0
 python src/train_life_resnet.py --epochs 50
 python src/train_sparse_life_resnet.py --epochs 50
 python src/train_unified_life_resnet.py --epochs 50
+
+# 轻量化模型对比实验
+python src/train_mobilenet.py --epochs 50
+python src/compare_pruning_vs_lightweight.py --report-only
+
+# 预训练知识保留验证（ImageNet子集）
+python src/download_imagenet_subset.py --dataset imagenette
+python src/download_imagenet_subset.py --evaluate --model-path experiments/sparse_xxx/best.pth
 ```
 
 ---

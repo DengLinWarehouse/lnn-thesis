@@ -1,0 +1,22 @@
+# ============================================================
+# Filter级进化 ResNet50 模型配置
+# ============================================================
+# 说明：纯Filter级进化（Filter/Neuron Evolution）模型
+# 只进行整个Filter的剪枝和生长
+# 
+# 创建日期: 2026-01-27
+
+model:
+  type: FilterLifeResNet50
+  in_channels: 3
+  pretrained: false
+  
+  # 初始化配置
+  init:
+    weight_init: kaiming_normal
+    bias_init: zeros
+    
+  # 模型结构
+  structure:
+    initial_sparsity: 0.0
+

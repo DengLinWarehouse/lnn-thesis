@@ -1,0 +1,22 @@
+# ============================================================
+# 实验配置：纯连接级进化
+# ============================================================
+# 对照组：验证连接级进化的效果
+# 
+# 创建日期: 2026-01-27
+
+_base_:
+  - ../_base_/default.yaml
+  - ../_base_/model/connection_resnet50.yaml
+  - ../_base_/evolution/connection_only.yaml
+
+experiment:
+  name: connection_evolution
+  description: "纯连接级进化（无Filter变化）"
+  tags:
+    - connection
+    - baseline
+
+training:
+  epochs: 100
+

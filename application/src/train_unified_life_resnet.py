@@ -122,6 +122,9 @@ def main():
     parser.add_argument('--connection-prune-ratio', type=float, default=0.1, help='连接剪枝比例')
     parser.add_argument('--filter-grow-ratio', type=float, default=0.05, help='Filter生长比例（恢复被动死亡损失的容量）')
     parser.add_argument('--connection-grow-ratio', type=float, default=0.05, help='连接生长比例')
+    # 🆕 方案A：Filter感知连接剪枝
+    parser.add_argument('--use-filter-aware', action='store_true', help='启用Filter感知连接剪枝（方案A）')
+    parser.add_argument('--filter-importance-weight', type=float, default=0.5, help='Filter重要性权重α (0=纯连接, 1=纯Filter感知)')
     args = parser.parse_args()
     
     # 设备
@@ -144,10 +147,15 @@ def main():
     print(f"训练轮数: {args.epochs}")
     print(f"学习率: {args.lr}")
     print("--- LNN协同进化原则 ---")
-    print("  连接级: 主动剪枝+生长（细粒度，基于连接重要性）")
-    print("  神经元级: 保守主动剪枝+被动死亡+生长（粗粒度，基于Filter重要性）")
+    if args.use_filter_aware:
+        print("  🆕 方案A: Filter感知连接剪枝 (启用)")
+        print(f"     Filter重要性权重 α={args.filter_importance_weight}")
+        print("  连接级: Filter感知剪枝（优先剪枝弱Filter的连接，触发被动死亡）")
+    else:
+        print("  连接级: 主动剪枝+生长（细粒度，基于连接重要性）")
+    print("  神经元级: 被动死亡+生长（粗粒度，基于Filter生存状态）")
     print(f"连接剪枝/生长比例: {args.connection_prune_ratio}/{args.connection_grow_ratio}")
-    print(f"Filter剪枝/生长比例: {args.filter_prune_ratio * 0.1:.1%}/{args.filter_grow_ratio} (保守模式: 实际剪枝率为参数的1/10)")
+    print(f"Filter剪枝/生长比例: {args.filter_prune_ratio * 0.1:.1%}/{args.filter_grow_ratio} (保守模式)")
     print("=" * 60 + "\n")
     
     # 数据
@@ -234,6 +242,8 @@ def main():
                 connection_prune_ratio=rates.connection_prune_ratio,
                 filter_grow_ratio=rates.filter_grow_ratio,
                 connection_grow_ratio=rates.connection_grow_ratio,
+                use_filter_aware_pruning=args.use_filter_aware,  # 🆕 方案A
+                filter_importance_weight=args.filter_importance_weight,  # 🆕 α参数
             )
             evolved = True
             evolution_scheduler.step()

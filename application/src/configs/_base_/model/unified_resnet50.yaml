@@ -1,0 +1,26 @@
+# ============================================================
+# 统一进化 ResNet50 模型配置
+# ============================================================
+# 说明：统一级进化（Unified Evolution）模型
+# 支持连接级和Filter级的同时进化
+# 
+# 创建日期: 2026-01-27
+
+model:
+  type: UnifiedLifeResNet50
+  in_channels: 3
+  pretrained: false
+  
+  # 初始化配置
+  init:
+    weight_init: kaiming_normal  # kaiming_normal | xavier | normal
+    bias_init: zeros             # zeros | constant
+    
+  # 模型结构
+  structure:
+    # 卷积层初始稀疏度
+    initial_sparsity: 0.0        # 0.0 = 全连接初始化
+    
+    # 各层通道配置（可选，默认使用标准ResNet配置）
+    # channels: [64, 128, 256, 512]
+

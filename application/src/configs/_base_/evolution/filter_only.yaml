@@ -1,0 +1,25 @@
+# ============================================================
+# 纯Filter级进化配置
+# ============================================================
+# 说明：只进行Filter级（神经元级）的剪枝和生长
+# 特点：减少计算量，模型结构紧凑
+# 
+# 创建日期: 2026-01-27
+
+evolution:
+  enabled: true
+  
+  pruning:
+    connection_ratio: 0.0       # 不进行连接剪枝
+    filter_ratio: 0.05          # Filter剪枝率
+    
+  growth:
+    connection_ratio: 0.0       # 不进行连接生长
+    filter_ratio: 0.05          # Filter生长率
+    
+  passive_death:
+    enabled: false              # 不需要被动死亡（直接主动剪枝）
+    
+  filter_aware:
+    enabled: false
+

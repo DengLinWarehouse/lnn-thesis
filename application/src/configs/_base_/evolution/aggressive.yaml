@@ -1,0 +1,32 @@
+# ============================================================
+# 激进进化配置
+# ============================================================
+# 说明：高剪枝率、高生长率的激进进化策略
+# 用途：探索最大动态性能，快速收敛实验
+# 警告：可能导致训练不稳定
+# 
+# 创建日期: 2026-01-27
+
+evolution:
+  enabled: true
+  
+  pruning:
+    connection_ratio: 0.2       # 高连接剪枝率
+    filter_ratio: 0.0
+    
+  growth:
+    connection_ratio: 0.1       # 高连接生长率
+    filter_ratio: 0.1           # 高Filter生长率
+    
+  passive_death:
+    enabled: true
+    threshold: 0.0
+    
+  filter_aware:
+    enabled: true
+    importance_weight: 0.6      # 稍高的Filter权重，促进被动死亡
+    
+  protection:
+    acc_drop_threshold: 0.15    # 放宽保护阈值
+    min_filters: 4
+
