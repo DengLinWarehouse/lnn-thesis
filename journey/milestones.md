@@ -11,3 +11,4 @@
 | 2025-11-29 | sparsity | [把问题放进 ResNet 和肺炎影像任务](https://github.com/DengLinWarehouse/lnn-thesis/commit/378242e1d5578d9d0e2633726a2dae40d3cbd047) |
 | 2025-12-17 | lnn | [小模型实验与神经元级的并行验证](https://github.com/DengLinWarehouse/lnn-thesis/commit/7c6266d94916ebfb2f1fa7f449b47e730885b776) |
 | 2026-01-06 | sparsity | [从突触联想到连接级剪枝，记录两次相反的失败](https://github.com/DengLinWarehouse/lnn-thesis/commit/167db33e2e4a0e1d811d7ca99782e0ed32bf46c5) |
+| 2026-01-06 | app | [建立应用工程，保留三种策略的早期对照](https://github.com/DengLinWarehouse/lnn-thesis/commit/ceddaca9d91fb7feac8f0f6389b44f6032c5f60b) |
