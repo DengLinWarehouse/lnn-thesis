@@ -56,6 +56,7 @@ docs/
 - `tutorials/experiment_protocol.md`：实验复现协议
 - `tutorials/ablation_guide.md`：消融实验指南
 - `tutorials/report_generation.md`：论文图表/表格产出指南
+- `tutorials/pruning_heatmap.md`：物理剪枝热力图与一致性验证
 
 ### api_reference
 

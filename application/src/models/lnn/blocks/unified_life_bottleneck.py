@@ -271,6 +271,7 @@ class UnifiedLifeBottleneck(nn.Module):
         stats['conv1_stats'] = {
             'total_pruned': pruned_conn1 if isinstance(pruned_conn1, int) else 0,
             'passive_deaths': 0,
+            'prune_summary': self.conv1.consume_last_prune_summary(),
         }
         
         # 2. conv2: 根据 target_filter_ratio 选择剪枝策略
@@ -285,12 +286,14 @@ class UnifiedLifeBottleneck(nn.Module):
                 trigger_passive_death=False,
                 max_deaths=max_deaths,
             )
+            stats['conv2_stats']['prune_summary'] = self.conv2.consume_last_prune_summary()
         else:
             # 纯连接重要性剪枝（target_filter_ratio=0 的退化行为）
             pruned_conn2 = self.conv2.prune_connections(optimizer, connection_prune_ratio)
             stats['conv2_stats'] = {
                 'total_pruned': pruned_conn2 if isinstance(pruned_conn2, int) else 0,
                 'passive_deaths': 0,
+                'prune_summary': self.conv2.consume_last_prune_summary(),
             }
         
         # 3. conv3: 常规连接剪枝
@@ -298,6 +301,7 @@ class UnifiedLifeBottleneck(nn.Module):
         stats['conv3_stats'] = {
             'total_pruned': pruned_conn3 if isinstance(pruned_conn3, int) else 0,
             'passive_deaths': 0,
+            'prune_summary': self.conv3.consume_last_prune_summary(),
         }
         
         # downsample 层
@@ -317,6 +321,7 @@ class UnifiedLifeBottleneck(nn.Module):
                 max_deaths=effective_max,
             )
             stats['passive_deaths'] = death_stats.get('total_deaths', 0)
+            stats['death_stats'] = death_stats
         
         # 5. 连接生长
         block_conn_sparsity = self.connection_sparsity
@@ -380,7 +385,7 @@ class UnifiedLifeBottleneck(nn.Module):
         Returns:
             统计信息，包含死亡的Filter数量
         """
-        stats = {'total_deaths': 0}
+        stats = {'total_deaths': 0, 'dead_filter_indices': []}
         
         # conv2 死亡检测：会影响conv1输出和conv3输入
         dead_count, alive_indices = self.conv2.prune_dead_filters(
@@ -388,6 +393,7 @@ class UnifiedLifeBottleneck(nn.Module):
         )
         if dead_count > 0 and alive_indices is not None:
             stats['total_deaths'] += dead_count
+            stats['dead_filter_indices'] = self.conv2.consume_last_passive_deaths()
             
             # conv1输出同步
             self.conv1._prune_filters_by_indices(optimizer, alive_indices)
@@ -653,4 +659,3 @@ class UnifiedLifeBottleneck(nn.Module):
         return (f'in={self.in_channels}, mid={self.mid_channels}, out={self.out_channels}, '
                 f'stride={self.stride}, conn_sparsity={self.connection_sparsity:.1%}, '
                 f'filter_sparsity={self.filter_sparsity:.1%}')
-

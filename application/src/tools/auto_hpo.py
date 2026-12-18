@@ -32,13 +32,18 @@
 """
 
 import os
+import sys
+
+# Windows 控制台 GBK 编码兼容：强制 stdout/stderr 使用 UTF-8
+# 解决路径中含中文时 print() 抛出 UnicodeEncodeError
+if sys.platform == 'win32' and hasattr(sys.stdout, 'reconfigure'):
+    sys.stdout.reconfigure(encoding='utf-8', errors='replace')
+    sys.stderr.reconfigure(encoding='utf-8', errors='replace')
 
 # 修复 MKL 线程层兼容性问题（必须在 import numpy/torch 之前设置）
-# 解决: "MKL_THREADING_LAYER=INTEL is incompatible with libgomp.so.1"
 os.environ['MKL_THREADING_LAYER'] = 'GNU'
 
 import re
-import sys
 import json
 import time
 import argparse
@@ -59,6 +64,9 @@ except ImportError:
 # 项目根目录和 src 目录
 PROJECT_ROOT = Path(__file__).parent.parent.parent
 SRC_DIR = PROJECT_ROOT / 'src'
+sys.path.insert(0, str(SRC_DIR))
+
+from configs import ConfigLoader
 
 # 训练输出解析正则（用于 MedianPruner epoch 级别上报）
 _RE_EPOCH = re.compile(r'Epoch\s+(\d+)/(\d+)')
@@ -115,7 +123,49 @@ def load_search_space(path: str) -> dict:
     if 'base_config' not in config:
         raise ValueError(f"搜索空间文件缺少 'base_config' 字段: {resolved}")
     
+    batch_ctx = _infer_batch_context(config)
+    if batch_ctx:
+        config['_batch_context'] = batch_ctx
+        print(f"[INFO] Batch-aware HPO: batch_size={batch_ctx['batch_size']} "
+              f"grad_accum={batch_ctx['grad_accum_steps']} "
+              f"ref_batch={batch_ctx['reference_batch']} "
+              f"=> lr scale ×{batch_ctx['lr_scale']:.3f}")
+    
     return config
+
+
+def _infer_batch_context(search_space_config: dict) -> Dict[str, Any]:
+    """从基础配置推断批次缩放上下文"""
+    base_config_path = search_space_config.get('base_config')
+    if not base_config_path:
+        return {}
+    loader = ConfigLoader()
+    try:
+        base_cfg = loader.load(str(resolve_path(base_config_path)))
+    except Exception as exc:
+        print(f"[WARN] 无法加载 base_config 以推断 batch 上下文: {exc}")
+        return {}
+    
+    fixed_overrides = search_space_config.get('fixed_overrides', {})
+    if fixed_overrides:
+        base_cfg = loader._apply_overrides(base_cfg, fixed_overrides)
+    
+    data_cfg = base_cfg.get('data', {})
+    training_cfg = base_cfg.get('training', {})
+    batch_size = data_cfg.get('batch_size', 32)
+    reference_batch = data_cfg.get('reference_batch', 32) or 32
+    grad_accum = max(1, training_cfg.get('grad_accum_steps', 1))
+    batch_scale = (batch_size * grad_accum) / reference_batch
+    lr_power = training_cfg.get('batch_scaling', {}).get('lr_power', 0.5)
+    lr_scale = batch_scale ** lr_power
+    return {
+        'batch_size': batch_size,
+        'reference_batch': reference_batch,
+        'grad_accum_steps': grad_accum,
+        'batch_scale': batch_scale,
+        'lr_power': lr_power,
+        'lr_scale': lr_scale,
+    }
 
 
 def suggest_params(trial: 'optuna.Trial', search_space_config: dict) -> Dict[str, Any]:
@@ -132,19 +182,30 @@ def suggest_params(trial: 'optuna.Trial', search_space_config: dict) -> Dict[str
     conditions = search_space_config.get('conditions', {})
     
     params = {}
+    batch_ctx = search_space_config.get('_batch_context', {})
     
     for key, spec in search_space.items():
         param_type = spec['type']
+        low = spec.get('low')
+        high = spec.get('high')
+        step = spec.get('step', None)
+        if key == 'training.optimizer.lr' and batch_ctx:
+            scale = batch_ctx.get('lr_scale', 1.0)
+            if low is not None:
+                low *= scale
+            if high is not None:
+                high *= scale
+            if step is not None:
+                step *= scale
         
         if param_type == 'float':
-            step = spec.get('step', None)
             if step:
-                params[key] = trial.suggest_float(key, spec['low'], spec['high'], step=step)
+                params[key] = trial.suggest_float(key, low, high, step=step)
             else:
-                params[key] = trial.suggest_float(key, spec['low'], spec['high'])
+                params[key] = trial.suggest_float(key, low, high)
         
         elif param_type == 'log_float':
-            params[key] = trial.suggest_float(key, spec['low'], spec['high'], log=True)
+            params[key] = trial.suggest_float(key, low, high, log=True)
         
         elif param_type == 'int':
             params[key] = trial.suggest_int(key, spec['low'], spec['high'])

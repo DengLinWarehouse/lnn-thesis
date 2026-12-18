@@ -87,7 +87,7 @@ W_parent' = W_parent - ε × N_ortho
 │   │       │   └── unified_life_bottleneck.py
 │   │       │
 │   │       ├── networks/          # ★ 完整网络
-│   │       │   ├── life_resnet.py          # LifeResNet50
+│   │       │   ├── life_resnet.py          # FilterResNet50（实现类 `LifeResNet50`）
 │   │       │   ├── sparse_life_resnet.py   # SparseLifeResNet50
 │   │       │   └── unified_life_resnet.py  # UnifiedLifeResNet50
 │   │       │
@@ -233,8 +233,8 @@ EVOLUTION_CONFIG = {
 | 实验 | 描述 | 命令 |
 |------|------|------|
 | Baseline | 原始ResNet-50 | `python main.py train --mode base` |
-| LNN-18 | LifeResNet-18 | 修改depth=18后 `python main.py train --mode lnn` |
-| LNN-50 | LifeResNet-50 | `python main.py train --mode lnn` |
+| LNN-18 | FilterResNet-18 | 修改depth=18后 `python main.py train --mode lnn` |
+| LNN-50 | FilterResNet-50 | `python main.py train --mode lnn` |
 
 ### 评估指标
 
@@ -390,10 +390,14 @@ python main.py visualize \
 **推荐方式：使用内置分析工具（v3.0）**
 
 ```bash
+# 第一步：增量汇总（自动跳过已处理目录、清洗脏数据）
+python src/tools/analyze_experiments.py ingest
+
 # 全量分析（一键生成所有图表和 JSON）
+# 自动扫描 ./experiments、./experiments_archive，以及 服务器训练实验数据/** 下的实验
 python src/tools/analyze_experiments.py full -o ./analysis_output
 
-# 单独对比
+# 单独对比（若实验目录重名，建议直接粘贴完整路径）
 python src/tools/analyze_experiments.py compare LNN_xxx Base_xxx -o ./analysis_output
 
 # 单实验训练曲线（6 子图）
@@ -401,6 +405,8 @@ python src/tools/analyze_experiments.py curves LNN_xxx -o ./analysis_output
 
 # 混淆矩阵
 python src/tools/analyze_experiments.py confusion LNN_xxx -o ./analysis_output
+
+# 若需禁用服务器目录自动扫描，可加 --no-auto-server-roots
 ```
 
 **手动代码方式（使用 training_history.json）**：
@@ -555,9 +561,12 @@ from inference import Predictor
 # 导入工具
 from utils import plot_training_curves, compute_metrics
 
+# 术语说明: FilterResNet-50 在代码中对应的实现类名为 `LifeResNet50`，
+# 下文若提到 FilterResNet-50，均与 `LifeResNet50` 完全等价。
+
 # ========== 使用示例 ==========
 
-# 方式1: 神经元级进化 (推荐用于硬件部署)
+# 方式1: 神经元级进化 (FilterResNet-50, 推荐用于硬件部署)
 model = LifeResNet50(num_classes=3)
 stats = model.evolve(optimizer, prune_ratio=0.1, grow_ratio=0.05)
 
@@ -589,7 +598,7 @@ stats = model.evolve(
 
 | 策略 | 模型类 | 压缩方式 | 适用场景 |
 |------|--------|----------|----------|
-| 神经元级 | `LifeResNet50` | 整个通道删除/生长 | 边缘设备部署 |
+| 神经元级 | FilterResNet-50（实现类 `LifeResNet50`） | 整个通道删除/生长 | 边缘设备部署 |
 | 连接级 | `SparseLifeResNet50` | 单个权重稀疏化 | 学术研究 |
 | 统一融合 | `UnifiedLifeResNet50` | 双层协同进化 | **论文推荐** |
 

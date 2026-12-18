@@ -24,42 +24,42 @@ search_space:
   # === 定向灭活核心参数 ===
   evolution.budget_targeted.target_filter_ratio:
     type: float
-    low: 0.05                     # 提高下限：低值(<0.01)表现差(91%), 不再浪费试验次数
-    high: 0.18                    # 提高上限：最佳值0.147接近旧上限, 适度扩大探索
-    description: "定向灭活目标Filter比例（0.05-0.18）"
+    low: 0.04
+    high: 0.10                    # 降低上限，避免>0.12 的崩溃
+    description: "定向灭活目标Filter比例（保守区间）"
 
   evolution.budget_targeted.target_prune_intensity:
     type: float
-    low: 0.65                     # 降低下限：数据显示更低的强度效果更好
-    high: 0.85                    # 降低上限：0.96+过于激进, 加速模型崩溃
-    description: "目标Filter连接剪枝强度（温和区间）"
+    low: 0.60
+    high: 0.72                    # 更窄的区间，抑制激进剪枝
+    description: "目标Filter连接剪枝强度（稳定区间）"
 
   # === 连接级进化参数 ===
   evolution.pruning.connection_ratio:
     type: float
-    low: 0.03                     # 降低下限：允许更温和的剪枝
-    high: 0.10                    # 大幅降低上限：0.14+导致准确率骤降
-    description: "连接剪枝率（收窄至低值区）"
+    low: 0.025
+    high: 0.08                    # 进一步降低上限
+    description: "连接剪枝率（低稀疏度区）"
 
   evolution.growth.connection_ratio:
     type: float
-    low: 0.02
-    high: 0.05                    # 大幅降低上限：数据显示低值一致最优
-    description: "连接生长率（收窄至低值区）"
+    low: 0.015
+    high: 0.04
+    description: "连接生长率（匹配新剪枝率）"
 
   # === Filter 生长参数 ===
   evolution.growth.filter_ratio:
     type: float
-    low: 0.03                     # 提高下限：低值表现差
-    high: 0.10
+    low: 0.03
+    high: 0.09
     description: "Filter生长率"
 
   # === 学习率 ===
   training.optimizer.lr:
     type: log_float
-    low: 0.0005                   # 提高下限：0.0002过低
-    high: 0.005                   # 降低上限：0.009过高
-    description: "学习率（收窄至有效区间）"
+    low: 0.0015
+    high: 0.004
+    description: "学习率（以 0.002-0.003 区间为主）"
 
 conditions:
   evolution.budget_targeted.target_prune_intensity:

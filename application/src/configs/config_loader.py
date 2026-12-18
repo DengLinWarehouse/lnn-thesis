@@ -299,76 +299,16 @@ def _infer_type(value: str) -> Any:
 
 def get_default_config() -> Dict[str, Any]:
     """
-    获取默认配置
+    获取默认配置（从 _base_/default.yaml 加载，单一数据源）
     
     Returns:
         默认配置字典
     """
-    return {
-        'experiment': {
-            'name': None,
-            'description': '',
-            'tags': [],
-            'seed': 42,
-        },
-        'device': {
-            'type': 'auto',
-            'gpu_id': 0,
-            'amp': False,
-            'num_workers': -1,  # -1 = 自动推断
-        },
-        'data': {
-            'dataset': 'covid_ct',
-            'data_root': './data/input_data',
-            'num_classes': 3,
-            'batch_size': 32,
-            'train_ratio': 0.9,
-            'input_size': 224,
-        },
-        'model': {
-            'type': 'UnifiedLifeResNet50',
-            'in_channels': 3,
-            'pretrained': False,
-        },
-        'training': {
-            'epochs': 100,
-            'optimizer': {
-                'type': 'Adam',
-                'lr': 0.001,
-                'weight_decay': 0.0001,
-            },
-            'scheduler': {
-                'type': 'cosine',
-                'eta_min': 0.00001,
-            },
-        },
-        'evolution': {
-            'enabled': True,
-            'pruning': {
-                'connection_ratio': 0.1,
-                'filter_ratio': 0.0,
-            },
-            'growth': {
-                'connection_ratio': 0.05,
-                'filter_ratio': 0.05,
-            },
-            'budget_targeted': {
-                'target_filter_ratio': 0.05,
-                'target_prune_intensity': 0.9,
-                'max_deaths': -1,
-            },
-        },
-        'output': {
-            'save_dir': './experiments',
-            'save_best': True,
-            'save_last': True,
-        },
-        'recording': {
-            'enabled': True,
-            'save_config': True,
-            'save_environment': True,
-        },
-    }
+    default_yaml = Path(__file__).parent / '_base_' / 'default.yaml'
+    if default_yaml.exists():
+        loader = ConfigLoader()
+        return loader.load(str(default_yaml))
+    raise FileNotFoundError(f"默认配置文件不存在: {default_yaml}")
 
 
 if __name__ == '__main__':

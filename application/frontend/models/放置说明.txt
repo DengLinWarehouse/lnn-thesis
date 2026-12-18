@@ -1,0 +1,21 @@
+本目录用于存放训练好的模型权重文件，供演示系统推理后端调用。
+
+后端会按以下优先级搜索（找到第一个即加载）：
+  1. demo/models/<策略名>.pth
+  2. demo/models/<策略名>/best_model.pth
+  3. demo/models/<策略名>/best.pth
+
+五种模型对应的策略名和推荐文件名：
+
+  模型                 策略名        推荐放置方式
+  ─────────────────────────────────────────────
+  Base ResNet-50       base         models/base.pth
+  FilterResNet         life         models/life.pth
+  SparseLifeResNet     sparse       models/sparse.pth
+  UnifiedLifeResNet    unified      models/unified.pth
+  MobileNetV3-Small    mobilenet    models/mobilenet.pth
+
+权重文件格式：
+  torch.save({'model_state_dict': model.state_dict(), ...}, 'xxx.pth')
+  或直接 torch.save(model.state_dict(), 'xxx.pth')
+  后端会自动尝试从字典中取 model_state_dict 字段。

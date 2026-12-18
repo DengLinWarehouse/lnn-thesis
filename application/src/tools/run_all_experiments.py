@@ -38,11 +38,15 @@
 """
 
 import os
+import sys
+
+# Windows 控制台 GBK 编码兼容
+if sys.platform == 'win32' and hasattr(sys.stdout, 'reconfigure'):
+    sys.stdout.reconfigure(encoding='utf-8', errors='replace')
+    sys.stderr.reconfigure(encoding='utf-8', errors='replace')
 
 # 修复 MKL 兼容性
 os.environ['MKL_THREADING_LAYER'] = 'GNU'
-
-import sys
 import json
 import time
 import argparse

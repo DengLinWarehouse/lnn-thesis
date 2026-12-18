@@ -135,6 +135,7 @@ data:
   data_root: ./data/input_data  # 数据根目录
   num_classes: 3                # 分类数
   batch_size: 32                # 批次大小
+  reference_batch: 32           # 批次自适应基准（决定LR/剪枝缩放）
   train_ratio: 0.9              # 训练集比例
   input_size: 224               # 输入图像尺寸
   augmentation:
@@ -154,6 +155,7 @@ model:
 # ---------- 训练配置 ----------
 training:
   epochs: 100                   # 训练轮数
+  grad_accum_steps: 1           # 梯度累积步数（用于显存受限场景）
   
   optimizer:
     type: Adam                  # Adam | SGD | AdamW
@@ -180,6 +182,16 @@ training:
   warmup:
     enabled: true
     epochs: 5                   # 预热轮数
+  
+  cooldown:
+    enabled: true
+    epochs: 5                   # 冷却轮数（禁止进化，只精调）
+  
+  batch_scaling:
+    enabled: true
+    lr_power: 0.5               # 学习率随有效batch缩放的幂指数
+
+> **批次缩放约定**：`reference_batch` 定义统计意义上的基准 batch，实际训练的有效批次（batch_size × grad_accum_steps）会与其比较来缩放学习率、剪枝率；当显存不足时优先调大 `grad_accum_steps`，AutoHPO 也会读取这些字段自动扩展搜索空间。
     
   early_stopping:
     enabled: true

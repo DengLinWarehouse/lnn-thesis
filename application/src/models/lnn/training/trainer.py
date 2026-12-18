@@ -143,6 +143,7 @@ class LNNTrainer:
         self.val_loader = val_loader
         self.lr_scheduler = lr_scheduler
         self.model_type = model_type
+        self.record_model_type = 'filter' if model_type == 'life' else model_type
         self.device = device
         self.save_dir = Path(save_dir)
         
@@ -168,7 +169,7 @@ class LNNTrainer:
         self.data_collector = EvolutionDataCollector(
             save_dir=save_dir,
             experiment_name=experiment_name,
-            model_type=model_type
+            model_type=self.record_model_type
         )
         
         # 挂载重要性钩子
@@ -262,7 +263,7 @@ class LNNTrainer:
         """
         # 保存配置
         self.data_collector.set_config({
-            'model_type': self.model_type,
+            'model_type': self.record_model_type,
             'num_epochs': num_epochs,
             'optimizer': type(self.optimizer).__name__,
             'criterion': type(self.criterion).__name__,
@@ -271,7 +272,7 @@ class LNNTrainer:
         })
         
         print(f"\n{'='*60}")
-        print(f"开始训练 {self.model_type.upper()} ResNet-50")
+        print(f"开始训练 {self.record_model_type.upper()} ResNet-50")
         print(f"总轮数: {num_epochs}")
         print(f"设备: {self.device}")
         print(f"{'='*60}\n")
@@ -396,7 +397,7 @@ class LNNTrainer:
             'optimizer_state_dict': self.optimizer.state_dict(),
             'scheduler_state_dict': self.evolution_manager.scheduler.state_dict(),
             'best_val_acc': self.best_val_acc,
-            'model_type': self.model_type,
+            'model_type': self.record_model_type,
         }
         
         if self.lr_scheduler is not None:
@@ -428,7 +429,7 @@ class LNNTrainer:
     def _get_training_summary(self) -> Dict:
         """获取训练摘要"""
         return {
-            'model_type': self.model_type,
+            'model_type': self.record_model_type,
             'total_epochs': self.current_epoch + 1,
             'best_val_acc': self.best_val_acc,
             'best_model_path': self.best_model_path,

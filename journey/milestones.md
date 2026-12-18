@@ -15,3 +15,4 @@
 | 2026-02-07 | app | [要压缩到什么程度？为什么不直接训练小模型？](https://github.com/DengLinWarehouse/lnn-thesis/commit/7aeb39c036b8917252018c63cc7ac0048437db54) |
 | 2026-02-13 | app | [纠正概率口径，弃用方案 A，选择定向灭活](https://github.com/DengLinWarehouse/lnn-thesis/commit/5a5831275a0b83b27afcd96d1660f4f0eb2e5d59) |
 | 2026-02-28 | app | [长训练崩溃、保护措施与调参边界](https://github.com/DengLinWarehouse/lnn-thesis/commit/71129ab55379edef5a0860bf5025e3693cdafb70) |
+| 2026-03-21 | app | [从服务器排错到识别演示系统](https://github.com/DengLinWarehouse/lnn-thesis/commit/205997439f524c70820c7ad87eb905e1d1dd0586) |

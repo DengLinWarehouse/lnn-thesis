@@ -10,7 +10,7 @@ LNN (Life Neural Network) - 生命神经网络
 
 阶段 1: 分离验证阶段 - 可独立验证
 ---------------------------------
-1. 神经元级进化 (LifeResNet50): Filter级别的剪枝与生长
+1. 神经元级进化 (FilterResNet50，代码类 `LifeResNet50`): Filter级别的剪枝与生长
    - 基于 Fisher 信息评估神经元重要性
    - 物理删除/添加整个 Filter
    
@@ -28,7 +28,7 @@ LNN (Life Neural Network) - 生命神经网络
 ---------
 - core: 基础进化层 (LifeConv2d, SparseLifeConv2d, UnifiedLifeConv2d 等)
 - blocks: ResNet构建块 (LifeBottleneck, SparseLifeBottleneck, UnifiedLifeBottleneck)
-- networks: 完整网络 (LifeResNet50, SparseLifeResNet50, UnifiedLifeResNet50)
+- networks: 完整网络 (FilterResNet50/`LifeResNet50`, SparseLifeResNet50, UnifiedLifeResNet50)
 - schedulers: 进化调度器 (AdaptiveEvolutionScheduler)
 - training: 训练工具 (LNNTrainer, EvolutionDataCollector)
 - visualization: 可视化 (LNNVisualizer)
@@ -220,7 +220,7 @@ def get_evolution_strategy_summary():
 ║                    LNN 三种进化策略对比                                    ║
 ╠═══════════════════════════════════════════════════════════════════════════╣
 ║                                                                           ║
-║  策略 1: 神经元级进化 (LifeResNet50)                                       ║
+║  策略 1: 神经元级进化 (FilterResNet50 / 类 `LifeResNet50`)                   ║
 ║  ─────────────────────────────────────────────────                        ║
 ║  • 粒度: Filter / Neuron 级别                                             ║
 ║  • 方法: 基于 Fisher 信息评估重要性                                        ║

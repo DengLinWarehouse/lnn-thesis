@@ -143,6 +143,17 @@ conditions:
     condition: "> 0"
 ```
 
+#### 批次自适应搜索空间
+
+`tools/auto_hpo.py` 会在加载搜索空间时读取 `base_config`（加上 `fixed_overrides`），计算
+
+```
+batch_scale = (batch_size × grad_accum_steps) / reference_batch
+lr_scale = batch_scale ** batch_scaling.lr_power
+```
+
+随后把 `training.optimizer.lr` 的 `low/high/step` 乘以 `lr_scale`，从而保证在大 batch 或梯度累积场景下仍可沿用针对 `reference_batch` 拟合出的学习率区间。若要使用手动区间，只需在基配置中将 `training.batch_scaling.enabled` 设为 `false`。
+
 ### 4.2 连接级进化策略
 
 ```yaml

@@ -11,6 +11,9 @@
 /runs/
 /logs/
 服务器训练实验数据/
+analysis_output/
+analytics/
+analysis_cache/
 # 模型权重文件
 *.pth
 *.pt
@@ -169,13 +172,30 @@ secrets.py
 # 文档构建
 docs/_build/
 
+# ==================== Next.js 前端 (frontend/) ====================
+frontend/node_modules/
+frontend/.next/
+frontend/out/
+
+# frontend/models/ 下的模型权重由通用 *.pth 规则覆盖，无需重复
+
 # ==================== 保留规则 ====================
 # 确保代码文件不会被误忽略
 !src/**/*.py
 !scripts/**/*.py
 !examples/**/*.py
 
+# 保留前端源码
+!frontend/**/*.ts
+!frontend/**/*.tsx
+!frontend/**/*.css
+!frontend/**/*.mjs
+!frontend/**/*.json
+!frontend/**/*.txt
+
 # 保留 .gitkeep 文件（用于保留空目录结构）
 !.gitkeep
 !**/*.md
 !**/README.md
+
+docs/temp.txt

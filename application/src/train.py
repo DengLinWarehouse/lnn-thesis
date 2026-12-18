@@ -26,8 +26,17 @@ import json
 import math
 import time
 import argparse
+import csv
+import inspect
 from pathlib import Path
 from datetime import datetime
+from statistics import mean
+from typing import List, Dict, Any
+
+# Windows 控制台 GBK 编码兼容
+if sys.platform == 'win32' and hasattr(sys.stdout, 'reconfigure'):
+    sys.stdout.reconfigure(encoding='utf-8', errors='replace')
+    sys.stderr.reconfigure(encoding='utf-8', errors='replace')
 
 # 添加src到路径
 sys.path.insert(0, str(Path(__file__).parent))
@@ -37,6 +46,8 @@ import torch.nn as nn
 import torch.optim as optim
 from torch.utils.data import DataLoader, random_split
 from torchvision import transforms
+
+import numpy as np
 
 # 导入配置系统
 from configs import (
@@ -188,24 +199,24 @@ def validate_config(config: dict, strict: bool = False):
 
 
 def setup_device(config: dict):
-    """配置设备"""
+    """配置设备（自动降级：请求 cuda 但不可用时回退到 cpu）"""
     device_type = config.get('device', {}).get('type', 'auto')
     gpu_id = config.get('device', {}).get('gpu_id', 0)
-    
-    if device_type == 'auto':
+    use_cuda = False
+
+    if device_type in ('auto', 'cuda'):
         if torch.cuda.is_available():
-            device = torch.device(f'cuda:{gpu_id}')
-            print(f"[OK] Using GPU: {torch.cuda.get_device_name(gpu_id)}")
-        else:
-            device = torch.device('cpu')
-            print("[INFO] CUDA not available, using CPU")
-    elif device_type == 'cuda':
+            use_cuda = True
+        elif device_type == 'cuda':
+            print("[WARN] Config requests CUDA but it is NOT available (torch+cpu?). Falling back to CPU.")
+
+    if use_cuda:
         device = torch.device(f'cuda:{gpu_id}')
         print(f"[OK] Using GPU: {torch.cuda.get_device_name(gpu_id)}")
     else:
         device = torch.device('cpu')
-        print("[INFO] Using CPU")
-    
+        print(f"[INFO] Using CPU")
+
     return device
 
 
@@ -328,13 +339,133 @@ def build_scheduler(optimizer, config: dict):
     return scheduler
 
 
+def _download_file(url: str, dest: Path):
+    """下载文件（带进度条）"""
+    import urllib.request
+    import shutil
+
+    print(f"[DOWNLOAD] {url}")
+    print(f"       ->  {dest}")
+    dest.parent.mkdir(parents=True, exist_ok=True)
+
+    try:
+        req = urllib.request.Request(url, headers={'User-Agent': 'Mozilla/5.0'})
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            total = int(resp.headers.get('Content-Length', 0))
+            downloaded = 0
+            chunk_size = 1024 * 1024
+            with open(dest, 'wb') as f:
+                while True:
+                    chunk = resp.read(chunk_size)
+                    if not chunk:
+                        break
+                    f.write(chunk)
+                    downloaded += len(chunk)
+                    if total > 0:
+                        pct = downloaded * 100 / total
+                        mb = downloaded / 1024 / 1024
+                        total_mb = total / 1024 / 1024
+                        print(f"\r  [{pct:5.1f}%] {mb:.1f}/{total_mb:.1f} MB", end='', flush=True)
+                    else:
+                        mb = downloaded / 1024 / 1024
+                        print(f"\r  {mb:.1f} MB downloaded", end='', flush=True)
+            print()
+        print(f"[OK] Download complete: {dest}")
+        return True
+    except Exception as e:
+        print(f"[ERROR] Download failed: {e}")
+        if dest.exists():
+            dest.unlink()
+        return False
+
+
+def _extract_zip(zip_path: Path, extract_to: Path) -> bool:
+    """解压 zip 文件"""
+    import zipfile
+    print(f"[EXTRACT] {zip_path} -> {extract_to}")
+    try:
+        with zipfile.ZipFile(str(zip_path), 'r') as zf:
+            zf.extractall(str(extract_to))
+        print(f"[OK] Extraction complete")
+        return True
+    except Exception as e:
+        print(f"[ERROR] Extraction failed: {e}")
+        return False
+
+
+def prepare_data(data_config: dict) -> str:
+    """
+    数据准备：按优先级查找 → 解压 → 下载。
+    
+    查找顺序:
+      1. data_root 目录已存在（cwd 相对 或 绝对路径）
+      2. 项目根目录下的 data_root（如 project_root/data/input_data）
+      3. 本地 zip 文件（data_root.zip 或 data/data84451/input_data.zip）→ 自动解压
+      4. 从 download_url 下载 zip → 解压
+    
+    Returns:
+        解析后的 data_root 绝对路径
+    """
+    data_root_raw = data_config.get('data_root', './data/input_data')
+    auto_download = data_config.get('auto_download', True)
+    download_url = data_config.get('download_url', '')
+    project_root = Path(__file__).resolve().parent.parent
+
+    # --- 1. 直接存在 ---
+    for candidate in [Path(data_root_raw), project_root / data_root_raw]:
+        resolved = candidate.resolve()
+        if resolved.is_dir() and any(resolved.iterdir()):
+            print(f"[OK] Data found: {resolved}")
+            return str(resolved)
+
+    # --- 2. 本地 zip 解压 ---
+    target_dir = (project_root / data_root_raw).resolve()
+    zip_candidates = [
+        target_dir.with_suffix('.zip'),
+        project_root / 'data' / 'data84451' / 'input_data.zip',  # 原始 AI Studio 路径
+        Path(data_root_raw).resolve().with_suffix('.zip'),
+    ]
+    for zp in zip_candidates:
+        if zp.is_file():
+            if _extract_zip(zp, target_dir.parent):
+                if target_dir.is_dir():
+                    return str(target_dir)
+
+    # --- 3. 自动下载 ---
+    if auto_download and download_url:
+        zip_dest = target_dir.with_suffix('.zip')
+        print(f"\n{'='*50}")
+        print(f"  数据集不存在，开始自动下载...")
+        print(f"{'='*50}")
+        if _download_file(download_url, zip_dest):
+            if _extract_zip(zip_dest, target_dir.parent):
+                if target_dir.is_dir():
+                    return str(target_dir)
+
+    # --- 4. 全部失败 ---
+    print(f"\n{'='*50}")
+    print(f"  [ERROR] 数据集未找到")
+    print(f"{'='*50}")
+    print(f"  期望路径: {target_dir}")
+    print(f"  需要包含子目录: COVID/ NORMAL/ Viral_Pneumonia/")
+    print(f"")
+    print(f"  解决方法（任选一）:")
+    print(f"    1. 手动放置: 将数据解压到 {target_dir}")
+    print(f"    2. 放置 zip: 将 input_data.zip 放到 {target_dir.parent}")
+    print(f"    3. 运行脚本: python scripts/download_data.py")
+    if download_url:
+        print(f"    4. 手动下载: {download_url}")
+    print(f"{'='*50}\n")
+    return str(target_dir)
+
+
 def build_dataloader(config: dict):
     """构建数据加载器"""
     import platform
     
     data_config = config.get('data', {})
     batch_size = data_config.get('batch_size', 32)
-    data_root = data_config.get('data_root', './data/input_data')
+    data_root = prepare_data(data_config)
     train_ratio = data_config.get('train_ratio', 0.9)
     input_size = data_config.get('input_size', 224)
     num_workers = config.get('device', {}).get('num_workers', -1)
@@ -416,15 +547,19 @@ def train_epoch(model, train_loader, criterion, optimizer, device, config):
     total = 0
     
     log_interval = config.get('output', {}).get('logging', {}).get('log_interval', 20)
+    grad_accum_steps = max(1, config.get('training', {}).get('grad_accum_steps', 1))
+    optimizer.zero_grad()
     
     for batch_idx, (inputs, targets) in enumerate(train_loader):
         inputs, targets = inputs.to(device), targets.to(device)
         
-        optimizer.zero_grad()
         outputs = model(inputs)
         loss = criterion(outputs, targets)
-        loss.backward()
-        optimizer.step()
+        scaled_loss = loss / grad_accum_steps
+        scaled_loss.backward()
+        if ((batch_idx + 1) % grad_accum_steps == 0) or (batch_idx + 1 == len(train_loader)):
+            optimizer.step()
+            optimizer.zero_grad()
         
         running_loss += loss.item()
         _, predicted = outputs.max(1)
@@ -477,6 +612,157 @@ def validate(model, val_loader, criterion, device, num_classes=3):
     return running_loss / len(val_loader), 100. * correct / total, per_class_acc, confusion
 
 
+def _compute_class_metrics(confusion: list, class_names: list) -> list:
+    """根据混淆矩阵计算 precision/recall/support 等指标"""
+    num_classes = len(confusion)
+    metrics = []
+    for idx in range(num_classes):
+        tp = confusion[idx][idx]
+        fp = sum(confusion[row][idx] for row in range(num_classes)) - tp
+        fn = sum(confusion[idx][col] for col in range(num_classes)) - tp
+        support = sum(confusion[idx])
+        precision = tp / (tp + fp) if (tp + fp) > 0 else 0.0
+        recall = tp / (tp + fn) if (tp + fn) > 0 else 0.0
+        metrics.append({
+            'class': class_names[idx] if idx < len(class_names) else f'class_{idx}',
+            'index': idx,
+            'precision': precision,
+            'recall': recall,
+            'support': support,
+            'tp': tp,
+            'fp': fp,
+            'fn': fn,
+        })
+    return metrics
+
+
+def _append_class_metrics(csv_path: Path, epoch: int, stage: str, metrics: list):
+    if not metrics:
+        return
+    csv_path.parent.mkdir(parents=True, exist_ok=True)
+    write_header = not csv_path.exists()
+    with open(csv_path, 'a', newline='', encoding='utf-8') as f:
+        writer = csv.writer(f)
+        if write_header:
+            writer.writerow(['epoch', 'stage', 'class', 'index', 'precision', 'recall', 'support', 'tp', 'fp', 'fn'])
+        for item in metrics:
+            writer.writerow([
+                epoch, stage, item['class'], item['index'],
+                f"{item['precision']:.6f}", f"{item['recall']:.6f}",
+                item['support'], item['tp'], item['fp'], item['fn']
+            ])
+
+
+def _collect_importance_snapshot(model) -> list:
+    """收集每层的过滤器/连接重要性用于热力图"""
+    snapshot = []
+    for name, module in model.named_modules():
+        entry = {'layer': name, 'type': module.__class__.__name__}
+        has_data = False
+        if hasattr(module, 'get_filter_importance'):
+            try:
+                filt_imp = module.get_filter_importance().detach().cpu().tolist()
+                entry['filter_importance'] = filt_imp
+                has_data = True
+            except Exception:
+                pass
+        if hasattr(module, 'get_connection_importance'):
+            try:
+                conn_imp = module.get_connection_importance().detach().cpu()
+                # 为避免过大，只记录每个输出通道的均值
+                if (
+                    conn_imp.numel() > 0
+                    and hasattr(module, 'connection_indices')
+                    and hasattr(module, 'out_channels')
+                ):
+                    out_idx = module.connection_indices[0]
+                    device = conn_imp.device
+                    counts = torch.zeros(int(module.out_channels), device=device)
+                    counts.scatter_add_(0, out_idx, torch.ones_like(out_idx, dtype=conn_imp.dtype))
+                    sums = torch.zeros(int(module.out_channels), device=device)
+                    sums.scatter_add_(0, out_idx, conn_imp.to(device))
+                    channel_mean = torch.where(
+                        counts > 0,
+                        sums / counts.clamp(min=1),
+                        torch.zeros_like(sums),
+                    )
+                    entry['connection_importance_mean'] = channel_mean.detach().cpu().tolist()
+                else:
+                    entry['connection_importance'] = conn_imp.cpu().tolist()
+                has_data = True
+            except Exception:
+                pass
+        if has_data:
+            snapshot.append(entry)
+    return snapshot
+
+
+def _save_importance_snapshot(directory: Path, epoch: int, snapshot: list):
+    if not snapshot:
+        return
+    directory.mkdir(parents=True, exist_ok=True)
+    path = directory / f'epoch_{epoch:03d}.json'
+    with open(path, 'w', encoding='utf-8') as f:
+        json.dump({'epoch': epoch, 'layers': snapshot}, f, ensure_ascii=False, indent=2)
+
+
+def _log_prune_event(path: Path, record: dict):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, 'a', encoding='utf-8') as f:
+        f.write(json.dumps(record, ensure_ascii=False) + '\n')
+
+
+def _evaluate_preview_batch(model, criterion, batch, device, num_classes):
+    inputs, targets = batch
+    inputs = inputs.to(device)
+    targets = targets.to(device)
+    model.eval()
+    with torch.no_grad():
+        outputs = model(inputs)
+        loss = criterion(outputs, targets).item()
+        _, preds = outputs.max(1)
+        confusion = [[0] * num_classes for _ in range(num_classes)]
+        for t, p in zip(targets, preds):
+            ti, pi = int(t.item()), int(p.item())
+            if ti < num_classes and pi < num_classes:
+                confusion[ti][pi] += 1
+    model.train()
+    return loss, confusion
+
+
+def _summarize_evolution_stats(evo_stats: dict) -> dict:
+    if not evo_stats:
+        return {}
+    summary = {
+        'before_connection_sparsity': evo_stats.get('before_connection_sparsity'),
+        'after_connection_sparsity': evo_stats.get('after_connection_sparsity'),
+        'before_filter_sparsity': evo_stats.get('before_filter_sparsity'),
+        'after_filter_sparsity': evo_stats.get('after_filter_sparsity'),
+        'total_passive_deaths': evo_stats.get('total_passive_deaths'),
+        'blocks': [],
+    }
+    for layer_name in ['layer1', 'layer2', 'layer3', 'layer4']:
+        layer_stats = evo_stats.get(layer_name, [])
+        for idx, block_stats in enumerate(layer_stats):
+            entry = {
+                'layer': layer_name,
+                'block': idx,
+                'passive_deaths': block_stats.get('passive_deaths', 0),
+                'death_indices': block_stats.get('death_stats', {}).get('dead_filter_indices') if block_stats.get('death_stats') else [],
+            }
+            for conv_key in ['conv1_stats', 'conv2_stats', 'conv3_stats']:
+                conv_stats = block_stats.get(conv_key, {}) or {}
+                prune_summary = conv_stats.get('prune_summary') or {}
+                entry[conv_key] = {
+                    'total_pruned': conv_stats.get('total_pruned'),
+                    'target_filters': conv_stats.get('target_filters'),
+                    'target_indices': conv_stats.get('target_indices'),
+                    'filter_pruned_counts': prune_summary.get('pruned_filter_counts'),
+                }
+            summary['blocks'].append(entry)
+    return summary
+
+
 def get_architecture_snapshot(model):
     """获取模型架构快照：每层的 filter 数、连接数、稀疏度"""
     snapshot = []
@@ -517,6 +803,13 @@ def evolve_model(model, optimizer, config, epoch, val_acc=None, best_acc=None,
         (stats, new_evolution_paused_until, new_evolution_stopped)
     """
     evo_config = config.get('evolution', {})
+    data_cfg = config.get('data', {})
+    steps_per_epoch = max(1, data_cfg.get('steps_per_epoch', 1))
+    reference_steps = max(1, data_cfg.get('reference_steps', steps_per_epoch))
+    step_scale = reference_steps / steps_per_epoch
+    # 避免极端数据导致倍率爆炸
+    step_scale = max(0.25, min(step_scale, 4.0))
+    batch_scale = data_cfg.get('batch_scale', 1.0)
     
     if not evo_config.get('enabled', True):
         return {}, evolution_paused_until, evolution_stopped
@@ -548,9 +841,12 @@ def evolve_model(model, optimizer, config, epoch, val_acc=None, best_acc=None,
     evolution_patience = protection.get('evolution_patience', 0)
     
     # 保护4: 进化停滞检测
-    if evolution_patience > 0 and epochs_since_best >= evolution_patience:
+    scaled_patience = evolution_patience
+    if evolution_patience > 0:
+        scaled_patience = max(1, math.ceil(evolution_patience * step_scale))
+    if evolution_patience > 0 and epochs_since_best >= scaled_patience:
         print(f"  [进化] ⛔ 最佳 val_acc 已 {epochs_since_best} 轮未提升 "
-              f"(patience={evolution_patience})，永久停止进化")
+              f"(scaled patience={scaled_patience})，永久停止进化")
         return {}, evolution_paused_until, True
     
     # 获取当前稀疏度
@@ -586,11 +882,23 @@ def evolve_model(model, optimizer, config, epoch, val_acc=None, best_acc=None,
     
     conn_prune = prune_config.get('connection_ratio', 0.1)
     conn_grow = grow_config.get('connection_ratio', 0.05)
+    filter_prune = prune_config.get('filter_ratio', 0.0)
     filter_grow = grow_config.get('filter_ratio', 0.05)
     
     target_filter_ratio = budget_targeted_config.get('target_filter_ratio', 0.05)
     target_prune_intensity = budget_targeted_config.get('target_prune_intensity', 0.9)
     max_deaths = budget_targeted_config.get('max_deaths', -1)
+
+    def _scale_ratio(value, cap=0.95):
+        return max(0.0, min(value * step_scale, cap))
+
+    conn_prune = _scale_ratio(conn_prune, cap=0.95)
+    conn_grow = _scale_ratio(conn_grow, cap=0.95)
+    filter_prune = _scale_ratio(filter_prune, cap=0.5)
+    filter_grow = _scale_ratio(filter_grow, cap=0.5)
+    target_filter_ratio = _scale_ratio(target_filter_ratio, cap=0.5)
+    complement = max(1e-4, 1.0 - target_prune_intensity)
+    target_prune_intensity = 1.0 - min(0.999, complement ** step_scale)
     
     # 保护3: 稀疏度感知力度衰减
     sparsity_scale = 1.0
@@ -600,14 +908,20 @@ def evolve_model(model, optimizer, config, epoch, val_acc=None, best_acc=None,
         if sparsity_scale < 1.0:
             conn_prune *= sparsity_scale
             target_filter_ratio *= sparsity_scale
+            filter_prune *= sparsity_scale
+            filter_grow *= sparsity_scale
             target_prune_intensity = 1.0 - (1.0 - target_prune_intensity) / sparsity_scale
             target_prune_intensity = min(target_prune_intensity, 0.95)
     
     # 日志打印
     print(f"  [进化] 连接稀疏度={current_conn_sparsity:.1%}, Filter稀疏度={current_filter_sparsity:.1%}")
+    if abs(step_scale - 1.0) > 1e-3 or abs(batch_scale - 1.0) > 1e-3:
+        print(f"         步长归一化: step_scale={step_scale:.2f}, batch_scale={batch_scale:.2f}")
     if sparsity_scale < 1.0:
         print(f"         力度衰减系数={sparsity_scale:.2f}")
     print(f"         连接剪枝率={conn_prune:.4f}, 连接生长率={conn_grow:.4f}")
+    if filter_prune > 0:
+        print(f"         Filter剪枝率={filter_prune:.4f}")
     print(f"         Filter生长率={filter_grow:.4f}")
     if target_filter_ratio > 0:
         print(f"         定向灭活: target_ratio={target_filter_ratio:.4f}, "
@@ -617,15 +931,28 @@ def evolve_model(model, optimizer, config, epoch, val_acc=None, best_acc=None,
     
     # 调用模型的进化方法
     if hasattr(model, 'evolve'):
-        stats = model.evolve(
-            optimizer=optimizer,
-            connection_prune_ratio=conn_prune,
-            connection_grow_ratio=conn_grow,
-            filter_grow_ratio=filter_grow,
-            target_filter_ratio=target_filter_ratio,
-            target_prune_intensity=target_prune_intensity,
-            max_deaths=max_deaths,
-        )
+        structured_prune = filter_prune if filter_prune > 0 else conn_prune
+        structured_grow = filter_grow if filter_grow > 0 else conn_grow
+
+        evolve_kwargs = {
+            'optimizer': optimizer,
+        }
+        candidate_kwargs = {
+            'connection_prune_ratio': conn_prune,
+            'connection_grow_ratio': conn_grow,
+            'filter_grow_ratio': filter_grow,
+            'target_filter_ratio': target_filter_ratio,
+            'target_prune_intensity': target_prune_intensity,
+            'max_deaths': max_deaths,
+            'prune_ratio': structured_prune,
+            'grow_ratio': structured_grow,
+        }
+        evolve_sig = inspect.signature(model.evolve)
+        for key, value in candidate_kwargs.items():
+            if key in evolve_sig.parameters:
+                evolve_kwargs[key] = value
+
+        stats = model.evolve(**evolve_kwargs)
         
         passive_deaths = stats.get('total_passive_deaths', 0)
         if passive_deaths > 0:
@@ -676,11 +1003,45 @@ def run_training(config: dict) -> dict:
         print("[OK] Importance hooks attached")
     
     optimizer = build_optimizer(model, config)
-    scheduler = build_scheduler(optimizer, config)
     train_loader, val_loader = build_dataloader(config)
     
     if train_loader is None:
         raise RuntimeError("Data loading failed, check data path")
+
+    # 记录批次与数据统计，供进化/AutoHPO自适应使用
+    data_cfg = config.setdefault('data', {})
+    batch_size = data_cfg.get('batch_size', 32)
+    grad_accum = max(1, config.get('training', {}).get('grad_accum_steps', 1))
+    effective_batch = batch_size * grad_accum
+    reference_batch = data_cfg.get('reference_batch', 32) or 32
+    train_size = len(train_loader.dataset)
+    val_size = len(val_loader.dataset)
+    batches_per_epoch = len(train_loader)
+    steps_per_epoch = math.ceil(batches_per_epoch / grad_accum) if grad_accum > 0 else batches_per_epoch
+    reference_steps = math.ceil(train_size / reference_batch) if reference_batch > 0 else steps_per_epoch
+    batch_scale = effective_batch / reference_batch if reference_batch > 0 else 1.0
+    data_cfg.update({
+        'train_size': train_size,
+        'val_size': val_size,
+        'batches_per_epoch': batches_per_epoch,
+        'steps_per_epoch': steps_per_epoch,
+        'reference_steps': reference_steps,
+        'effective_batch': effective_batch,
+        'batch_scale': batch_scale,
+    })
+    # 按批次缩放学习率（线性/平方根等）保持梯度噪声一致
+    batch_scaling_cfg = config.get('training', {}).get('batch_scaling', {})
+    if batch_scaling_cfg.get('enabled', True):
+        lr_power = batch_scaling_cfg.get('lr_power', 0.5)
+        base_lr = config.get('training', {}).get('optimizer', {}).get('lr', optimizer.param_groups[0]['lr'])
+        scaled_lr = base_lr * (batch_scale ** lr_power)
+        for group in optimizer.param_groups:
+            group['lr'] = scaled_lr
+        config.setdefault('training', {}).setdefault('optimizer', {})['lr'] = scaled_lr
+        if abs(scaled_lr - base_lr) > 1e-9:
+            print(f"[INFO] Batch-aware LR scaling: base_lr={base_lr:.6f} -> scaled_lr={scaled_lr:.6f} (batch_scale={batch_scale:.2f}, power={lr_power})")
+
+    scheduler = build_scheduler(optimizer, config)
     
     criterion = nn.CrossEntropyLoss()
     
@@ -690,6 +1051,21 @@ def run_training(config: dict) -> dict:
     save_dir.mkdir(parents=True, exist_ok=True)
     save_config_snapshot(config, save_dir)
     print(f"\n[OK] Experiment dir: {save_dir}")
+
+    analysis_dir = save_dir / 'analytics'
+    importance_dir = analysis_dir / 'importance_snapshots'
+    class_metrics_path = analysis_dir / 'class_metrics.csv'
+    prune_log_path = analysis_dir / 'prune_events.jsonl'
+    metadata_path = analysis_dir / 'metadata.json'
+    analysis_dir.mkdir(parents=True, exist_ok=True)
+    seeds_meta = {
+        'config_seed': config.get('experiment', {}).get('seed', 42),
+        'torch_initial_seed': torch.initial_seed(),
+        'numpy_seed_head': int(np.random.get_state()[1][0]) if hasattr(np.random, 'get_state') else None,
+        'time': datetime.now().isoformat(),
+    }
+    with open(metadata_path, 'w', encoding='utf-8') as f:
+        json.dump(seeds_meta, f, ensure_ascii=False, indent=2)
     
     # 4. 训练循环
     epochs = config.get('training', {}).get('epochs', 100)
@@ -708,6 +1084,7 @@ def run_training(config: dict) -> dict:
     class_names = config.get('data', {}).get('class_names', ['COVID', 'Normal', 'Viral_Pneumonia'])
     per_class_acc = [0.0] * num_classes
     confusion = [[0] * num_classes for _ in range(num_classes)]
+    preview_loss_deltas: List[float] = []
     
     # 保护机制配置
     nan_early_stop = config.get('evolution', {}).get('protection', {}).get('nan_early_stop', True)
@@ -737,6 +1114,12 @@ def run_training(config: dict) -> dict:
             model, val_loader, criterion, device, num_classes)
         final_val_acc = val_acc
         final_val_loss = val_loss
+
+        class_metrics = _compute_class_metrics(confusion, class_names)
+        _append_class_metrics(class_metrics_path, epoch, 'pre_evolution_full', class_metrics)
+
+        importance_snapshot = _collect_importance_snapshot(model)
+        _save_importance_snapshot(importance_dir, epoch, importance_snapshot)
         
         # NaN 检测（验证阶段）
         if math.isnan(val_loss) or math.isinf(val_loss):
@@ -758,7 +1141,19 @@ def run_training(config: dict) -> dict:
         print(f"  训练 - Loss: {train_loss:.4f}, Acc: {train_acc:.2f}%")
         print(f"  验证 - Loss: {val_loss:.4f}, Acc: {val_acc:.2f}%")
         print(f"  学习率: {current_lr:.6f}")
-        
+
+        try:
+            preview_batch = next(iter(val_loader))
+            preview_loss_before, preview_conf_before = _evaluate_preview_batch(
+                model, criterion, preview_batch, device, num_classes
+            )
+            preview_metrics_before = _compute_class_metrics(preview_conf_before, class_names)
+            _append_class_metrics(class_metrics_path, epoch, 'preview_pre_evolution', preview_metrics_before)
+        except StopIteration:
+            preview_batch = None
+            preview_loss_before = None
+            preview_conf_before = None
+    
         # 进化（含安全保护）
         evo_stats, evolution_paused_until, evolution_stopped = evolve_model(
             model, optimizer, config, epoch,
@@ -771,6 +1166,37 @@ def run_training(config: dict) -> dict:
         if evo_stats:
             epoch_passive_deaths = evo_stats.get('total_passive_deaths', 0)
             total_passive_deaths += epoch_passive_deaths
+
+            preview_loss_after = None
+            preview_conf_after = None
+            if preview_batch is not None:
+                preview_loss_after, preview_conf_after = _evaluate_preview_batch(
+                    model, criterion, preview_batch, device, num_classes
+                )
+                delta_loss = preview_loss_after - preview_loss_before if preview_loss_before is not None else None
+                if delta_loss is not None:
+                    preview_loss_deltas.append(delta_loss)
+                preview_metrics_after = _compute_class_metrics(preview_conf_after, class_names)
+                _append_class_metrics(class_metrics_path, epoch, 'preview_post_evolution', preview_metrics_after)
+                event_record = {
+                    'epoch': epoch,
+                    'val_acc': val_acc,
+                    'val_loss': val_loss,
+                    'preview_loss_before': preview_loss_before,
+                    'preview_loss_after': preview_loss_after,
+                    'delta_preview_loss': delta_loss,
+                    'class_metrics_before': preview_metrics_before,
+                    'class_metrics_after': preview_metrics_after,
+                    'evolution_summary': _summarize_evolution_stats(evo_stats),
+                }
+            else:
+                event_record = {
+                    'epoch': epoch,
+                    'val_acc': val_acc,
+                    'val_loss': val_loss,
+                    'evolution_summary': _summarize_evolution_stats(evo_stats),
+                }
+            _log_prune_event(prune_log_path, event_record)
         
         # 记录 epoch 级训练历史
         conn_sp = getattr(model, 'connection_sparsity', 0.0)
@@ -825,15 +1251,33 @@ def run_training(config: dict) -> dict:
     training_time = time.time() - start_time
     
     # 6. 获取最终稀疏度
-    final_conn_sparsity = 0.0
-    final_filter_sparsity = 0.0
-    if hasattr(model, 'connection_sparsity'):
-        final_conn_sparsity = model.connection_sparsity
-    if hasattr(model, 'filter_sparsity'):
-        final_filter_sparsity = model.filter_sparsity
+    def _clamp_sparsity(value: Any, default: float = 0.0) -> float:
+        try:
+            return max(0.0, min(1.0, float(value)))
+        except (TypeError, ValueError):
+            return default
+    
+    def _resolve_sparsity(attr_name: str) -> float:
+        if hasattr(model, attr_name):
+            return _clamp_sparsity(getattr(model, attr_name))
+        if hasattr(model, 'get_sparsity_stats'):
+            stats = model.get_sparsity_stats()
+            value = stats.get(attr_name, stats.get('sparsity', 0.0))
+            return _clamp_sparsity(value)
+        return 0.0
+    
+    final_conn_sparsity = _resolve_sparsity('connection_sparsity')
+    final_filter_sparsity = _resolve_sparsity('filter_sparsity')
     
     # 7. 构建结果摘要
     actual_epochs = epoch + 1 if not nan_terminated else epoch
+    salvage_info = {
+        'samples': len(preview_loss_deltas),
+        'mean_delta_loss': mean(preview_loss_deltas) if preview_loss_deltas else 0.0,
+        'max_delta_loss': max(preview_loss_deltas) if preview_loss_deltas else 0.0,
+        'min_delta_loss': min(preview_loss_deltas) if preview_loss_deltas else 0.0,
+    }
+
     summary = {
         'experiment_name': exp_name,
         'best_val_acc': best_acc,
@@ -853,6 +1297,13 @@ def run_training(config: dict) -> dict:
         'target_prune_intensity': config.get('evolution', {}).get('budget_targeted', {}).get('target_prune_intensity', 0),
         'connection_prune_ratio': config.get('evolution', {}).get('pruning', {}).get('connection_ratio', 0),
         'learning_rate': config.get('training', {}).get('optimizer', {}).get('lr', 0),
+        'train_size': config.get('data', {}).get('train_size', None),
+        'val_size': config.get('data', {}).get('val_size', None),
+        'batch_size': config.get('data', {}).get('batch_size', None),
+        'effective_batch': config.get('data', {}).get('effective_batch', None),
+        'steps_per_epoch': config.get('data', {}).get('steps_per_epoch', None),
+        'batch_scale': config.get('data', {}).get('batch_scale', None),
+        'salvage_test': salvage_info,
         'final_per_class_acc': {
             class_names[i] if i < len(class_names) else f'class_{i}':
             round(per_class_acc[i], 4)
@@ -879,10 +1330,17 @@ def run_training(config: dict) -> dict:
     
     # 10. 写入最终混淆矩阵和架构快照
     try:
+        analysis_refs = {
+            'class_metrics_csv': str(class_metrics_path.relative_to(save_dir)) if class_metrics_path.exists() else None,
+            'prune_events': str(prune_log_path.relative_to(save_dir)) if prune_log_path.exists() else None,
+            'importance_dir': str(importance_dir.relative_to(save_dir)) if importance_dir.exists() else None,
+        }
         final_detail = {
             'confusion_matrix': confusion,
             'class_names': class_names[:num_classes],
             'architecture_snapshot': get_architecture_snapshot(model),
+            'salvage_test': salvage_info,
+            'analytics': analysis_refs,
         }
         detail_path = save_dir / 'final_detail.json'
         with open(detail_path, 'w', encoding='utf-8') as f:
@@ -937,4 +1395,3 @@ def main():
 
 if __name__ == '__main__':
     main()
-

@@ -64,6 +64,8 @@ LNN 模块测试
 ✓ 所有测试通过!
 ```
 
+> 命名说明：命令行输出沿用类名 `LifeResNet50`，其对应的论文/文档名为 **FilterResNet-50**。
+
 ---
 
 ## 2. 数据集配置
@@ -222,6 +224,9 @@ python src/train.py --config src/configs/experiments/unified_baseline.yaml --dry
 | `budget_targeted_ablation_r10.yaml` | 消融实验 (r=0.10) |
 | `budget_targeted_ablation_i10.yaml` | 消融实验 (intensity=1.0) |
 
+> **路径提示**：`ConfigLoader` 默认根目录为 `src/configs/`，因此推荐写成  
+> `--config experiments/unified_budget_targeted.yaml`（不含前缀 `src/`），即可解析为 `src/configs/experiments/...`。若填写 `src/configs/...` 也能解析成功，但 **不要写成 `configs/...`**，否则会被拼成不存在的路径。
+
 ### 4.3 自动超参数优化 (AutoHPO)
 
 使用 Optuna 贝叶斯优化自动搜索最优超参数。
@@ -337,16 +342,13 @@ python -m tools.run_all_experiments --phase hpo --gpus 0,1 --hpo-trials 30
 
 ```bash
 # 终端 1 (GPU 0) - 先 cd src
-python -m tools.auto_hpo --search-space configs/hpo/unified_search_space.yaml \
-    --n-trials 30 --gpu-id 0
+python -m tools.auto_hpo --search-space configs/hpo/unified_search_space.yaml --n-trials 30 --gpu-id 0
 
 # 终端 2 (GPU 1) - 先 cd src
-python -m tools.auto_hpo --search-space configs/hpo/connection_search_space.yaml \
-    --n-trials 30 --gpu-id 1
+python -m tools.auto_hpo --search-space configs/hpo/connection_search_space.yaml --n-trials 30 --gpu-id 1
 
 # 终端 3 (GPU 2) - 先 cd src
-python -m tools.auto_hpo --search-space configs/hpo/neuron_search_space.yaml \
-    --n-trials 30 --gpu-id 2
+python -m tools.auto_hpo --search-space configs/hpo/neuron_search_space.yaml --n-trials 30 --gpu-id 2
 ```
 
 #### 一键全量实验（推荐）
@@ -452,7 +454,7 @@ python scripts/test_lnn.py
 
 测试内容包括：
 - ✅ 模块导入
-- ✅ LifeResNet50 前向传播与进化
+- ✅ FilterResNet50（类 `LifeResNet50`）前向传播与进化
 - ✅ SparseLifeResNet50 连接级稀疏化
 - ✅ UnifiedLifeResNet50 双粒度进化
 - ✅ AdaptiveEvolutionScheduler 调度器
@@ -602,14 +604,19 @@ python src/tools/analyze_experiments.py compare unified_baseline_xxx connection_
 
 ```
 experiments/
-├── unified_20251225_172904/     # 实验目录
-│   ├── config.json              # 训练配置
-│   ├── epochs.json              # 每轮训练记录
-│   ├── evolution_events.json    # 进化事件记录
-│   ├── checkpoints.json         # 检查点信息
-│   ├── summary.json             # 训练摘要
-│   ├── best.pth                 # 最佳模型
-│   └── final.pth                # 最终模型
+└── unified_budget_targeted_20260308_183420/
+    ├── config.yaml             # 最终合并配置
+    ├── environment.json        # 软件/硬件信息
+    ├── summary.json            # 指标摘要（含 batch_scale / salvage_test）
+    ├── training_history.json   # 逐 epoch 记录（loss/acc/sparsity/per-class）
+    ├── final_detail.json       # 混淆矩阵 + 架构快照 + analytics 索引
+    ├── analytics/
+    │   ├── metadata.json
+    │   ├── class_metrics.csv   # precision/recall (epoch,stage)
+    │   ├── prune_events.jsonl  # 每次进化的 Δloss/被动死亡（有进化才生成）
+    │   └── importance_snapshots/epoch_xxx.json
+    ├── best_model.pth          # 验证最优模型
+    └── last_model.pth          # 最后一个 epoch
 ```
 
 ### 8.2 查看训练摘要
@@ -617,12 +624,15 @@ experiments/
 ```python
 import json
 
-with open('experiments/unified_20251225_172904/summary.json', 'r') as f:
+with open('experiments/unified_budget_targeted_20260308_183420/summary.json', 'r', encoding='utf-8') as f:
     summary = json.load(f)
 
-print(f"最佳验证准确率: {summary['best_val_acc']:.4f}")
-print(f"最终连接稀疏度: {summary['final_sparsity']['connection_sparsity']:.1%}")
-print(f"最终Filter稀疏度: {summary['final_sparsity']['filter_sparsity']:.1%}")
+print(f"最佳验证准确率: {summary['best_val_acc']:.2f}% @ epoch {summary['best_epoch']}")
+print(f"最终验证准确率: {summary['final_val_acc']:.2f}%")
+print(f"连接稀疏度: {summary['final_connection_sparsity']:.3f}")
+print(f"Filter 稀疏度: {summary['final_filter_sparsity']:.3f}")
+salvage = summary.get('salvage_test', {})
+print(f"剪枝预览 Δloss 均值: {salvage.get('mean_delta_loss', 0.0):.4f}")
 ```
 
 ### 8.3 生成可视化
@@ -707,6 +717,32 @@ experiments_archive/
 ├── hpo_connection_20260214_093344/
 └── ...
 ```
+
+---
+
+### 9.3 实验数据分析（两阶段）
+
+1. **增量汇总（自动跳过已处理目录、清洗脏数据）**
+
+   ```bash
+   python tools/analyze_experiments.py ingest
+   ```
+
+   - 扫描 `./experiments`、`./experiments_archive` 以及所有 `服务器训练实验数据/**`。
+   - 汇总时将 `summary.json` 中的关键指标裁剪到合法范围，并写入 `analysis_cache/experiments_cache.db`；异常记录会被标记为脏数据，默认不参与统计。
+   - 若需重建缓存，删除 `analysis_cache/` 后重新执行 `ingest` 即可。
+
+2. **全量分析（默认使用缓存）**
+
+   ```bash
+   python tools/analyze_experiments.py full -o ./analysis_output
+   ```
+
+   - 控制台会提示自动包含的服务器目录；如需禁用可附加 `--no-auto-server-roots`，或用 `--extra-roots <path>` 精确指定。
+   - 对比表仅展示 `best_val_acc` 前 12 名；详细曲线/混淆矩阵只生成前 8 名，避免一次输出数百张图。
+   - `list`、`compare`、`report`、`curves`、`confusion`、`hpo` 等命令同样读缓存，必要时会按需回读原始目录。
+
+> 详见 `docs/实验数据分析方案.md`。
 
 ---
 
@@ -941,9 +977,38 @@ python src/compare_pruning_vs_lightweight.py --report-only
 # 预训练知识保留验证（ImageNet子集，项目根目录执行）
 python src/download_imagenet_subset.py --dataset imagenette
 python src/download_imagenet_subset.py --evaluate --model-path experiments/sparse_xxx/best.pth
+
+### 9.4 剪枝热力图聚合（新）
+
+`scripts/aggregate_prune_heatmap.py` 可以把 `analytics/importance_snapshots` 与 `prune_events.jsonl` 聚合成 CSV/JSON，直接用于绘制“多 trial 剪枝集中度”热力图：
+
+```bash
+# 单个实验
+python scripts/aggregate_prune_heatmap.py ^
+    --exp-dirs experiments/debug_analytics ^
+    --output analytics/heatmap_debug ^
+    --consistency-threshold 0.7
+
+# 多个 trial
+python scripts/aggregate_prune_heatmap.py ^
+    --exp-dirs experiments/hpo_unified_20260304_093439/hpo_trial_0024 `
+               experiments/hpo_connection_20260305_092526/hpo_trial_0010 ^
+    --output analytics/heatmap_multi ^
+    --consistency-threshold 0.7
+```
+
+输出内容：
+
+| 文件 | 说明 |
+|------|------|
+| `heatmap_report.json` | 汇总所有层的均值重要性、命中率、事件数 |
+| `importance_matrices/*.csv` | `(filter_index, mean_importance, samples)` |
+| `prune_matrices/*.csv` | `(filter_index, hit_count, hit_ratio, connection_pruned)`（有进化时生成） |
+| `prune_consistency_summary.csv` | 每层的 `event_total / max_hit_ratio / 高频索引` |
+
+> **提示**：若实验处于 warmup/cooldown 未触发进化，则只会有 `importance_matrices/`；需要延长到进化启用的 epoch 才能得到 `prune_matrices/`。
 ```
 
 ---
 
 **文档结束** | 如有问题，请检查 `docs/问题记录与解决方案.md`
-

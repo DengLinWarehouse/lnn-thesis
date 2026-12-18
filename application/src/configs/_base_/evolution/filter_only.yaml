@@ -11,12 +11,17 @@ evolution:
   
   pruning:
     connection_ratio: 0.0       # 不进行连接剪枝
-    filter_ratio: 0.05          # Filter剪枝率
+    filter_ratio: 0.035         # Filter剪枝率（实测>0.04即容易坍塌）
     
   growth:
     connection_ratio: 0.0       # 不进行连接生长
-    filter_ratio: 0.05          # Filter生长率
+    filter_ratio: 0.035         # Filter生长率
     
   passive_death:
     enabled: false              # 不需要被动死亡（直接主动剪枝）
+
+  protection:
+    max_filter_sparsity: 0.35        # 神经元策略实际稳定上限
+    acc_drop_threshold: 0.05         # 精度掉5%立刻暂停
+    evolution_patience: 10           # 早停进化，避免后期反复手术
 

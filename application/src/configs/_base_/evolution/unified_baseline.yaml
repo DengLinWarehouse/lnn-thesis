@@ -10,14 +10,19 @@ evolution:
   enabled: true
   
   pruning:
-    connection_ratio: 0.1       # 连接剪枝率
-    filter_ratio: 0.0           # 不主动剪枝Filter，依赖被动死亡
+    connection_ratio: 0.065      # 统一进化基线使用温和剪枝
+    filter_ratio: 0.0            # 不主动剪枝Filter，依赖被动死亡
     
   growth:
-    connection_ratio: 0.05
-    filter_ratio: 0.05          # 允许Filter生长
+    connection_ratio: 0.04
+    filter_ratio: 0.05           # 允许Filter生长
     
   passive_death:
-    enabled: true               # 启用被动死亡
+    enabled: true                # 启用被动死亡
     threshold: 0.0
+
+  protection:
+    max_connection_sparsity: 0.4   # 统一策略高于0.4几乎必崩
+    acc_drop_threshold: 0.06
+    evolution_patience: 12
 

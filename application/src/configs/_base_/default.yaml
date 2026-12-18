@@ -26,8 +26,13 @@ data:
   data_root: ./data/input_data  # 数据根目录
   num_classes: 3                # 分类数（COVID/NORMAL/Viral_Pneumonia）
   batch_size: 32                # 批次大小
+  reference_batch: 32           # 批次自适应的基准值
   train_ratio: 0.9              # 训练集比例
   input_size: 224               # 输入图像尺寸
+  auto_download: false           # 数据不存在时自动下载并解压
+  download_url: ""  # 公开版请使用自己有权使用的数据
+  # 如需自动下载，请设置为 input_data.zip 的直链地址，例如:
+  # download_url: https://your-oss.com/input_data.zip
   augmentation:
     enabled: true
     random_crop: true
@@ -45,10 +50,11 @@ model:
 # ---------- 训练配置 ----------
 training:
   epochs: 100                   # 训练轮数
+  grad_accum_steps: 1           # 梯度累积步数（>=1）
   
   optimizer:
     type: Adam                  # Adam | SGD | AdamW
-    lr: 0.001                   # 学习率
+    lr: 0.0045                  # 学习率（根据批量实验结果抬升，默认更快收敛）
     weight_decay: 0.0001        # 权重衰减
     # Adam专用
     betas: [0.9, 0.999]
@@ -74,7 +80,11 @@ training:
     
   cooldown:
     enabled: true
-    epochs: 5                   # 冷却轮数（禁止进化，只精调）
+    epochs: 12                  # 冷却轮数（禁止进化，只精调）
+
+  batch_scaling:
+    enabled: true
+    lr_power: 0.5               # 学习率缩放幂（0.5=平方根，1=线性）
     
   early_stopping:
     enabled: true
@@ -94,13 +104,13 @@ evolution:
     
   # 剪枝配置
   pruning:
-    connection_ratio: 0.1       # 连接剪枝率
+    connection_ratio: 0.055     # 连接剪枝率（>0.07 会触发稀疏崩溃）
     filter_ratio: 0.0           # Filter主动剪枝率（默认0，依赖被动死亡）
-    
+  
   # 生长配置
   growth:
-    connection_ratio: 0.05      # 连接生长率
-    filter_ratio: 0.05          # Filter生长率
+    connection_ratio: 0.035     # 连接生长率
+    filter_ratio: 0.04          # Filter生长率（统一策略再覆盖）
     
   # 被动死亡配置
   passive_death:
@@ -111,22 +121,22 @@ evolution:
   # target_filter_ratio=0 退化为纯连接重要性剪枝（用于消融对照组）
   # target_filter_ratio>0 启用预算化定向灭活（推荐值: 0.05）
   budget_targeted:
-    target_filter_ratio: 0.05   # 每次选为灭活目标的Filter比例（0=禁用，0.05=5%）
+    target_filter_ratio: 0.0    # 每次选为灭活目标的Filter比例（0=禁用，0.05=5%）
     target_prune_intensity: 0.9 # 目标Filter连接的剪枝强度（90%）
     max_deaths: -1              # 每步最大Filter死亡数（-1=默认上限5%）
 
   # 保护机制（防止过度进化导致模型崩溃）
   protection:
-    max_connection_sparsity: 0.80   # 连接稀疏度上限（超过则停止所有剪枝）
-    max_filter_sparsity: 0.50       # Filter稀疏度上限（超过则停止Filter相关进化）
-    sparsity_cooldown_factor: true  # 接近稀疏度上限时自动降低进化力度
-    acc_drop_threshold: 0.10        # 准确率相比最佳值下降超过此比例时暂停进化
-    acc_drop_pause_epochs: 5        # 准确率骤降后暂停进化的epoch数
-    nan_early_stop: true            # 检测到NaN时立即终止训练
-    evolution_patience: 20          # val_acc连续N轮不提升则永久停止进化（0=禁用）
-    min_filters: 4                  # 每层最少保留的Filter数
-    evolve_stem: false              # 是否进化stem层
-    evolve_fc: false                # 是否进化FC层
+    max_connection_sparsity: 0.42   # 统一默认的保护阈值
+    max_filter_sparsity: 0.35
+    sparsity_cooldown_factor: true
+    acc_drop_threshold: 0.06
+    acc_drop_pause_epochs: 5
+    nan_early_stop: true
+    evolution_patience: 12
+    min_filters: 4
+    evolve_stem: false
+    evolve_fc: false
 
 # ---------- 输出配置 ----------
 output:

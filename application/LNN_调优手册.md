@@ -43,9 +43,11 @@
 
 | 策略 | 模型类 | 导入方式 | 特点 |
 |------|--------|----------|------|
-| 神经元级 | `LifeResNet50` | `from models.lnn import LifeResNet50` | 整个Filter物理删除/生长 |
+| 神经元级 | FilterResNet50（实现类 `LifeResNet50`） | `from models.lnn import LifeResNet50` | 整个Filter物理删除/生长 |
 | 连接级 | `SparseLifeResNet50` | `from models.lnn import SparseLifeResNet50` | 单个权重稀疏化 |
 | 统一融合 | `UnifiedLifeResNet50` | `from models.lnn import UnifiedLifeResNet50` | 双层协同进化 (推荐) |
+
+> 术语提示：文档中的“FilterResNet-50”对应代码实现类 `LifeResNet50`；当需要编写脚本或导入模块时，请按代码类名使用。
 
 ### 1.2 参数影响关系图
 
@@ -244,7 +246,7 @@ EVOLUTION_CONFIG = {
 │  └── unified_life_bottleneck.py← UnifiedLifeBottleneck      │
 │                                                             │
 │  networks/                      # 完整网络                  │
-│  ├── life_resnet.py            ← LifeResNet50               │
+│  ├── life_resnet.py            ← FilterResNet50（类 `LifeResNet50`） │
 │  ├── sparse_life_resnet.py     ← SparseLifeResNet50         │
 │  └── unified_life_resnet.py    ← UnifiedLifeResNet50        │
 │                                                             │
@@ -285,7 +287,7 @@ EVOLUTION_CONFIG = {
 ```python
 from models.lnn import LifeResNet50, SparseLifeResNet50, UnifiedLifeResNet50
 
-# 方式1: 神经元级进化 (LifeResNet50)
+# 方式1: 神经元级进化 (FilterResNet-50 / 类 `LifeResNet50`)
 model = LifeResNet50(num_classes=3)
 stats = model.evolve(
     optimizer, 

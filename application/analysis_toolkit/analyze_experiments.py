@@ -12,14 +12,14 @@ LNN 实验数据分析工具 v3.0
   6. hpo        - HPO 调优结果汇总分析
   7. full       - 全量分析（自动扫描所有实验 + 生成全部图表）
 
-使用方式:
-    python src/tools/analyze_experiments.py list
-    python src/tools/analyze_experiments.py compare exp1 exp2 -o ./analysis_output
-    python src/tools/analyze_experiments.py report exp_name
-    python src/tools/analyze_experiments.py curves exp_name -o ./analysis_output
-    python src/tools/analyze_experiments.py confusion exp_name -o ./analysis_output
-    python src/tools/analyze_experiments.py hpo --hpo-dir experiments_archive/hpo_xxx
-    python src/tools/analyze_experiments.py full -o ./analysis_output
+使用方式（默认已自动扫描 `服务器训练实验数据/` 及其子目录；如需关闭可加 --no-auto-server-roots，另可用 --extra-roots 指定更多目录）:
+    python analysis_toolkit/analyze_experiments.py list
+    python analysis_toolkit/analyze_experiments.py compare exp1 exp2 -o ./analysis_output
+    python analysis_toolkit/analyze_experiments.py report exp_name
+    python analysis_toolkit/analyze_experiments.py curves exp_name -o ./analysis_output
+    python analysis_toolkit/analyze_experiments.py confusion exp_name -o ./analysis_output
+    python analysis_toolkit/analyze_experiments.py hpo --hpo-dir experiments_archive/hpo_xxx
+    python analysis_toolkit/analyze_experiments.py full -o ./analysis_output
 
 创建日期: 2026-01-27
 更新日期: 2026-02-28 (v3.0 - 适配 training_history.json / final_detail.json)
@@ -28,16 +28,192 @@ LNN 实验数据分析工具 v3.0
 import os
 import sys
 import json
+import math
 import argparse
+import hashlib
+import sqlite3
 from pathlib import Path
 from typing import List, Dict, Any, Optional, Tuple
 from datetime import datetime
 
-sys.path.insert(0, str(Path(__file__).parent.parent))
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+SRC_DIR = PROJECT_ROOT / 'src'
+if str(SRC_DIR) not in sys.path:
+    sys.path.insert(0, str(SRC_DIR))
+
+CACHE_DIR = Path('analysis_cache')
+CACHE_DB_PATH = CACHE_DIR / 'experiments_cache.db'
+COMPARE_DISPLAY_LIMIT = 12
+PLOT_LIMIT = 8
 
 # ──────────────────────────────────────────────
 #  数据加载层
 # ──────────────────────────────────────────────
+
+def _normalize_roots(paths: List[str]) -> List[str]:
+    """去重并解析所有搜索根目录"""
+    normalized: List[str] = []
+    seen = set()
+    for raw in paths:
+        if not raw:
+            continue
+        path = Path(raw).expanduser()
+        try:
+            resolved = str(path.resolve())
+        except Exception:
+            resolved = str(path)
+        if resolved not in seen:
+            seen.add(resolved)
+            normalized.append(resolved)
+    return normalized
+
+
+def _detect_server_roots() -> List[str]:
+    """
+    自动发现 `服务器训练实验数据/` 目录及其直接子目录，用于无感接入远程实验快照。
+    """
+    roots: List[str] = []
+    base = Path('服务器训练实验数据')
+    if not base.exists():
+        return roots
+    candidates = [base]
+    try:
+        candidates.extend([p for p in base.iterdir() if p.is_dir()])
+    except Exception:
+        pass
+    for cand in candidates:
+        try:
+            resolved = str(cand.resolve())
+        except Exception:
+            resolved = str(cand)
+        roots.append(resolved)
+    return roots
+
+
+def _ensure_cache_dir():
+    CACHE_DIR.mkdir(parents=True, exist_ok=True)
+
+
+def _ensure_db() -> sqlite3.Connection:
+    _ensure_cache_dir()
+    conn = sqlite3.connect(CACHE_DB_PATH)
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS experiments (
+            path TEXT PRIMARY KEY,
+            dir_name TEXT,
+            summary_json TEXT,
+            has_history INTEGER,
+            has_detail INTEGER,
+            last_ingested TEXT,
+            checksum TEXT,
+            is_dirty INTEGER,
+            dirty_reason TEXT
+        )
+        """
+    )
+    return conn
+
+
+def _compute_checksum(exp_dir: Path) -> str:
+    h = hashlib.md5()
+    for fname in ('summary.json', 'training_history.json', 'final_detail.json'):
+        fp = exp_dir / fname
+        if fp.exists():
+            try:
+                stat = fp.stat()
+            except OSError:
+                continue
+            h.update(fp.name.encode('utf-8'))
+            h.update(str(stat.st_size).encode('utf-8'))
+            h.update(str(int(stat.st_mtime_ns)).encode('utf-8'))
+    return h.hexdigest()
+
+
+def _clean_summary(summary: Dict[str, Any]) -> Tuple[Dict[str, Any], bool, str]:
+    cleaned = json.loads(json.dumps(summary))
+    issues: List[str] = []
+
+    def sanitize(key: str, low: Optional[float] = None, high: Optional[float] = None):
+        val = cleaned.get(key)
+        if val is None:
+            issues.append(f"{key} 缺失")
+            return
+        try:
+            num = float(val)
+        except (TypeError, ValueError):
+            issues.append(f"{key} 非数值: {val}")
+            cleaned[key] = None
+            return
+        if not math.isfinite(num):
+            issues.append(f"{key} 非有限值: {val}")
+            cleaned[key] = None
+            return
+        clamped = num
+        if low is not None and clamped < low:
+            clamped = low
+        if high is not None and clamped > high:
+            clamped = high
+        if clamped != num:
+            issues.append(f"{key} 超范围已裁剪 ({num}->{clamped})")
+        cleaned[key] = clamped
+
+    sanitize('best_val_acc', 0.0, 100.0)
+    sanitize('final_val_acc', 0.0, 100.0)
+    for sparsity_key in ('final_connection_sparsity', 'final_filter_sparsity'):
+        if sparsity_key in cleaned:
+            sanitize(sparsity_key, 0.0, 1.0)
+
+    is_dirty = any(issues)
+    notes = '; '.join(issues)
+    if is_dirty:
+        cleaned['_cleaning_notes'] = issues
+    return cleaned, is_dirty, notes
+
+
+def _load_cached_experiments(include_dirty: bool = False) -> List[Dict[str, Any]]:
+    if not CACHE_DB_PATH.exists():
+        return []
+    conn = sqlite3.connect(CACHE_DB_PATH)
+    cursor = conn.cursor()
+    if include_dirty:
+        cursor.execute("SELECT path, dir_name, summary_json, has_history, has_detail, is_dirty, dirty_reason FROM experiments")
+    else:
+        cursor.execute("SELECT path, dir_name, summary_json, has_history, has_detail, is_dirty, dirty_reason FROM experiments WHERE is_dirty IS NULL OR is_dirty = 0")
+    rows = cursor.fetchall()
+    conn.close()
+    results = []
+    for path, dir_name, summary_json, has_history, has_detail, is_dirty, dirty_reason in rows:
+        summary = {}
+        if summary_json:
+            try:
+                summary = json.loads(summary_json)
+            except json.JSONDecodeError:
+                summary = {}
+        results.append({
+            'path': path,
+            'dir_name': dir_name,
+            'summary': summary,
+            'history': {},
+            'detail': {},
+            'has_history': bool(has_history),
+            'has_detail': bool(has_detail),
+            'is_dirty': bool(is_dirty),
+            'dirty_reason': dirty_reason,
+        })
+    return results
+
+
+def _select_top_experiments(exps: List[Dict[str, Any]], limit: int) -> List[Dict[str, Any]]:
+    if limit <= 0:
+        return exps
+    sorted_list = sorted(
+        exps,
+        key=lambda e: e.get('summary', {}).get('best_val_acc') or 0.0,
+        reverse=True
+    )
+    return sorted_list[:limit]
+
 
 def _find_experiment_dirs(*search_roots: str) -> List[Path]:
     """在多个根目录下递归查找含 summary.json 的实验目录（去重）"""
@@ -109,36 +285,112 @@ def resolve_experiment(name: str, search_roots: List[str]) -> Optional[Path]:
 
 
 # ──────────────────────────────────────────────
+#  命令: ingest
+# ──────────────────────────────────────────────
+
+def cmd_ingest(search_roots: List[str]):
+    """增量汇总实验数据到缓存数据库"""
+    dirs = _find_experiment_dirs(*search_roots)
+    if not dirs:
+        print("未找到任何可汇总的实验目录")
+        return
+
+    conn = _ensure_db()
+    cur = conn.cursor()
+    ingested = skipped = dirty = 0
+
+    print(f"\n{'='*90}")
+    print(f"  实验数据汇总（共 {len(dirs)} 个目录）")
+    print(f"{'='*90}")
+
+    for d in dirs:
+        checksum = _compute_checksum(d)
+        cur.execute("SELECT checksum FROM experiments WHERE path=?", (str(d),))
+        row = cur.fetchone()
+        if row and row[0] == checksum:
+            skipped += 1
+            continue
+
+        exp = load_experiment(d)
+        summary = exp.get('summary')
+        if not summary:
+            print(f"  [WARN] 跳过 {d}: 缺少 summary.json")
+            continue
+
+        cleaned, is_dirty, notes = _clean_summary(summary)
+        cur.execute(
+            """
+            REPLACE INTO experiments
+            (path, dir_name, summary_json, has_history, has_detail,
+             last_ingested, checksum, is_dirty, dirty_reason)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                str(d),
+                d.name,
+                json.dumps(cleaned, ensure_ascii=False),
+                1 if exp.get('history') else 0,
+                1 if exp.get('detail') else 0,
+                datetime.now().isoformat(),
+                checksum,
+                1 if is_dirty else 0,
+                notes,
+            )
+        )
+        ingested += 1
+        if is_dirty:
+            dirty += 1
+            print(f"  [DIRTY] {d}: {notes or '数据异常'}")
+        else:
+            print(f"  [OK] {d}")
+
+    conn.commit()
+    conn.close()
+
+    print(f"\n  汇总完成：新增/更新 {ingested} 个目录，跳过 {skipped} 个未变化目录，标记脏数据 {dirty} 个。\n")
+
+
+# ──────────────────────────────────────────────
 #  命令: list
 # ──────────────────────────────────────────────
 
 def cmd_list(search_roots: List[str]):
     """列出所有实验"""
-    dirs = _find_experiment_dirs(*search_roots)
-    if not dirs:
-        print("未找到任何实验（已搜索: " + ", ".join(search_roots) + "）")
-        return
+    cached_all = _load_cached_experiments(include_dirty=True)
+    use_cache = bool(cached_all)
+
+    if use_cache:
+        clean = [e for e in cached_all if not e.get('is_dirty')]
+        dirty_count = len([e for e in cached_all if e.get('is_dirty')])
+        experiments = clean or cached_all
+        print(f"[INFO] 从缓存加载 {len(experiments)} 个实验，脏数据 {dirty_count} 个已默认过滤")
+    else:
+        dirs = _find_experiment_dirs(*search_roots)
+        if not dirs:
+            print("未找到任何实验（已搜索: " + ", ".join(search_roots) + "）")
+            return
+        experiments = []
+        for d in dirs:
+            exp = load_experiment(d)
+            exp['path'] = str(d)
+            exp['dir_name'] = d.name
+            experiments.append(exp)
 
     rows = []
-    for d in dirs:
-        s = {}
-        sp = d / 'summary.json'
-        if sp.exists():
-            with open(sp, 'r', encoding='utf-8') as f:
-                s = json.load(f)
-        has_hist = (d / 'training_history.json').exists()
-        has_detail = (d / 'final_detail.json').exists()
+    for exp in experiments:
+        summary = exp.get('summary', {})
+        name = summary.get('experiment_name', exp.get('dir_name', Path(exp.get('path', '')).name))
         rows.append({
-            'name': s.get('experiment_name', d.name),
-            'best_acc': s.get('best_val_acc', 0),
-            'final_acc': s.get('final_val_acc', 0),
-            'epochs': s.get('actual_epochs', s.get('total_epochs', '?')),
-            'conn_sp': s.get('final_connection_sparsity', 0),
-            'filt_sp': s.get('final_filter_sparsity', 0),
-            'nan': s.get('nan_terminated', False),
-            'hist': has_hist,
-            'detail': has_detail,
-            'path': str(d),
+            'name': name,
+            'best_acc': summary.get('best_val_acc', 0),
+            'final_acc': summary.get('final_val_acc', 0),
+            'epochs': summary.get('actual_epochs', summary.get('total_epochs', '?')),
+            'conn_sp': summary.get('final_connection_sparsity', 0),
+            'filt_sp': summary.get('final_filter_sparsity', 0),
+            'nan': summary.get('nan_terminated', False),
+            'hist': exp.get('has_history', bool(exp.get('history'))),
+            'detail': exp.get('has_detail', bool(exp.get('detail'))),
+            'path': exp.get('path'),
         })
 
     rows.sort(key=lambda x: x['best_acc'], reverse=True)
@@ -218,13 +470,17 @@ def _print_compare_table(exps: List[Dict]):
         for e in exps:
             v = e.get('summary', {}).get(key)
             if v is None:
-                row += f"{'-':>{cw}}"
+                formatted = '-'
             elif isinstance(v, bool):
-                row += f"{'是' if v else '否':>{cw}}"
+                formatted = '是' if v else '否'
             elif fmt:
-                row += f"{v:{fmt}:>{cw}}"
+                try:
+                    formatted = f"{v:{fmt}}"
+                except Exception:
+                    formatted = str(v)
             else:
-                row += f"{str(v):>{cw}}"
+                formatted = str(v)
+            row += f"{formatted:>{cw}}"
         print(row)
 
     # 逐类精度（如果存在）
@@ -802,26 +1058,63 @@ def cmd_full(search_roots: List[str], output_dir: str):
     # 1. 列表
     cmd_list(search_roots)
 
-    # 2. 收集所有实验
-    dirs = _find_experiment_dirs(*search_roots)
-    if not dirs:
-        print("  无实验数据")
-        return
-
-    all_exps = [load_experiment(d) for d in dirs]
+    # 2. 收集所有实验（优先缓存）
+    cached = _load_cached_experiments(include_dirty=False)
+    if cached:
+        print(f"[INFO] 使用缓存中的 {len(cached)} 条实验摘要")
+        all_exps = cached
+    else:
+        dirs = _find_experiment_dirs(*search_roots)
+        if not dirs:
+            print("  无实验数据")
+            return
+        all_exps = []
+        for d in dirs:
+            exp = load_experiment(d)
+            exp['path'] = str(d)
+            exp['dir_name'] = d.name
+            all_exps.append(exp)
 
     # 3. 全局对比（如果 > 1）
     if len(all_exps) >= 2:
         print("\n--- 全局对比 ---")
-        _print_compare_table(all_exps)
-        _plot_compare_curves(all_exps, out)
-        _plot_compare_bar(all_exps, out)
-        _save_compare_json(all_exps, out)
+        compare_subset = _select_top_experiments(all_exps, COMPARE_DISPLAY_LIMIT)
+        if len(all_exps) > COMPARE_DISPLAY_LIMIT:
+            print(f"[INFO] 仅展示前 {COMPARE_DISPLAY_LIMIT} 个实验的对比（按 best_val_acc 排名）")
+        _print_compare_table(compare_subset)
+
+        # 曲线/柱状图使用已经加载的子集，如果没有历史则尝试按需加载
+        curve_ready = []
+        for exp in compare_subset:
+            if exp.get('history', {}).get('history'):
+                curve_ready.append(exp)
+            elif exp.get('path'):
+                loaded = load_experiment(Path(exp['path']))
+                loaded['path'] = exp.get('path')
+                loaded['dir_name'] = exp.get('dir_name', Path(exp['path']).name)
+                curve_ready.append(loaded)
+
+        if len(curve_ready) >= 2:
+            _plot_compare_curves(curve_ready, out)
+        else:
+            print("  [WARN] 对比曲线需要至少 2 个包含训练历史的实验")
+
+        _plot_compare_bar(compare_subset, out)
+        _save_compare_json(compare_subset, out)
 
     # 4. 每个实验的 curves + confusion
-    for exp in all_exps:
+    plot_targets = _select_top_experiments(all_exps, PLOT_LIMIT)
+    if len(all_exps) > PLOT_LIMIT:
+        print(f"\n[INFO] 仅为 top {PLOT_LIMIT} 个实验生成详细曲线/混淆矩阵")
+    for stub in plot_targets:
+        exp = stub
+        if not exp.get('history', {}).get('history') or not exp.get('detail'):
+            if exp.get('path'):
+                exp = load_experiment(Path(exp['path']))
+                exp['path'] = stub.get('path')
+                exp['dir_name'] = stub.get('dir_name', Path(stub.get('path', '')).name)
         hist = exp.get('history', {}).get('history', [])
-        name = exp.get('summary', {}).get('experiment_name', exp['dir_name'])
+        name = exp.get('summary', {}).get('experiment_name', exp.get('dir_name', 'unknown'))
         cn = exp.get('history', {}).get('class_names', [])
         if hist:
             print(f"\n--- 训练曲线: {name} ---")
@@ -831,6 +1124,7 @@ def cmd_full(search_roots: List[str], output_dir: str):
         cm = det.get('confusion_matrix')
         if cm and det.get('class_names'):
             print(f"\n--- 混淆矩阵: {name} ---")
+            # 直接绘制而非递归调用 cmd_confusion
             cmd_confusion([exp['path']], search_roots, str(out))
 
     # 5. 保存完整的机器可读数据
@@ -868,6 +1162,7 @@ def main():
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 示例:
+  python src/tools/analyze_experiments.py ingest
   python src/tools/analyze_experiments.py list
   python src/tools/analyze_experiments.py compare exp1 exp2 -o ./analysis
   python src/tools/analyze_experiments.py report exp_name
@@ -878,20 +1173,35 @@ def main():
         """)
 
     parser.add_argument('command',
-                        choices=['list', 'compare', 'report', 'curves', 'confusion', 'hpo', 'full'],
+                        choices=['ingest', 'list', 'compare', 'report', 'curves', 'confusion', 'hpo', 'full'],
                         help='分析命令')
     parser.add_argument('experiments', nargs='*', default=[], help='实验名称或路径')
     parser.add_argument('-d', '--experiments-dir', type=str, default='./experiments',
                         help='实验目录（默认 ./experiments）')
     parser.add_argument('-a', '--archive-dir', type=str, default='./experiments_archive',
                         help='归档目录（默认 ./experiments_archive）')
+    parser.add_argument('-x', '--extra-roots', nargs='*', default=[],
+                        help='额外扫描的目录（可传服务器同步目录，支持多个路径）')
+    parser.add_argument('--no-auto-server-roots', action='store_true',
+                        help='禁用对 `服务器训练实验数据/` 的自动扫描')
     parser.add_argument('-o', '--output', type=str, default=None, help='输出目录')
     parser.add_argument('--hpo-dir', type=str, default=None, help='HPO 结果目录（hpo 命令使用）')
 
     args = parser.parse_args()
-    roots = [args.experiments_dir, args.archive_dir]
+    auto_roots = [] if args.no_auto_server_roots else _detect_server_roots()
+    roots = _normalize_roots([args.experiments_dir, args.archive_dir, *auto_roots, *args.extra_roots])
 
-    if args.command == 'list':
+    if auto_roots and not args.no_auto_server_roots:
+        print(f"[INFO] 自动包含服务器目录: {', '.join(auto_roots)}")
+
+    if not roots:
+        print("未提供任何实验目录，请使用 --experiments-dir/--archive-dir/--extra-roots 指定路径")
+        return
+
+    if args.command == 'ingest':
+        cmd_ingest(roots)
+
+    elif args.command == 'list':
         cmd_list(roots)
 
     elif args.command == 'compare':

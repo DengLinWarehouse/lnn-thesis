@@ -10,13 +10,18 @@ evolution:
   enabled: true
   
   pruning:
-    connection_ratio: 0.1       # 连接剪枝率
+    connection_ratio: 0.07      # 连接剪枝率（过高会导致>0.4稀疏度直接崩溃）
     filter_ratio: 0.0           # 不进行Filter剪枝
-    
+  
   growth:
-    connection_ratio: 0.05      # 连接生长率
+    connection_ratio: 0.04      # 连接生长率（与剪枝匹配以减少振荡）
     filter_ratio: 0.0           # 不进行Filter生长
-    
+  
   passive_death:
     enabled: false              # 禁用被动死亡
+
+  protection:
+    max_connection_sparsity: 0.45   # 实测高于0.45精度骤降
+    evolution_patience: 15          # val_acc停滞更早终止进化
+    acc_drop_threshold: 0.07        # 7%精度掉点就强制冷静
 
