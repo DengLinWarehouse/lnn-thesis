@@ -77,13 +77,22 @@ class EvolutionaryOptimizerWrapper:
     def _discover_layers(self, model: nn.Module):
         """发现所有进化层"""
         for module in model.modules():
-            if isinstance(module, (LifeConv2d, LifeLinear)):
-                if not isinstance(module, (UnifiedLifeConv2d, UnifiedLifeLinear)):
+            # 神经元级进化层（排除统一级实现，避免重复计数）
+            if isinstance(module, (LifeConv2d, LifeLinear)) and not isinstance(
+                module, (UnifiedLifeConv2d, UnifiedLifeLinear)
+            ):
                 self.life_layers.append(module)
-            elif isinstance(module, (SparseLifeConv2d, SparseLifeLinear)):
-                if not isinstance(module, (UnifiedLifeConv2d, UnifiedLifeLinear)):
+                continue
+
+            # 连接级进化层（排除统一级实现，避免重复计数）
+            if isinstance(module, (SparseLifeConv2d, SparseLifeLinear)) and not isinstance(
+                module, (UnifiedLifeConv2d, UnifiedLifeLinear)
+            ):
                 self.sparse_layers.append(module)
-            elif isinstance(module, (UnifiedLifeConv2d, UnifiedLifeLinear)):
+                continue
+
+            # 统一级进化层
+            if isinstance(module, (UnifiedLifeConv2d, UnifiedLifeLinear)):
                 self.unified_layers.append(module)
     
     def chain(self, prev_layer: nn.Module, next_layer: nn.Module):
@@ -137,7 +146,6 @@ class EvolutionaryOptimizerWrapper:
             if hasattr(layer, 'evolve'):
                 layer_stats = layer.evolve(
                     self.optimizer,
-                    filter_prune_ratio=prune_ratio,
                     connection_prune_ratio=prune_ratio,
                     filter_grow_ratio=grow_ratio,
                     connection_grow_ratio=grow_ratio,
@@ -187,18 +195,20 @@ class UnifiedEvolutionWrapper:
             self.model.detach_importance_hooks()
     
     @torch.no_grad()
-    def evolve(self, filter_prune_ratio: float = 0.1, 
-               connection_prune_ratio: float = 0.1,
+    def evolve(self, connection_prune_ratio: float = 0.1,
                filter_grow_ratio: float = 0.05,
-               connection_grow_ratio: float = 0.05) -> Dict:
+               connection_grow_ratio: float = 0.05,
+               target_filter_ratio: float = 0.05,
+               target_prune_intensity: float = 0.9) -> Dict:
         """执行统一进化"""
         if hasattr(self.model, 'evolve'):
             stats = self.model.evolve(
                 self.optimizer,
-                filter_prune_ratio=filter_prune_ratio,
                 connection_prune_ratio=connection_prune_ratio,
                 filter_grow_ratio=filter_grow_ratio,
                 connection_grow_ratio=connection_grow_ratio,
+                target_filter_ratio=target_filter_ratio,
+                target_prune_intensity=target_prune_intensity,
             )
         else:
             stats = {'error': 'Model does not support evolve method'}

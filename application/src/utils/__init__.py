@@ -15,14 +15,6 @@ from .experiment_logger import (
 )
 from .early_stopping import EarlyStopping
 
-# 新的实验记录系统
-from .experiment_recorder import (
-    ExperimentRecorder,
-    EpochMetrics,
-    ExperimentSummary,
-    compare_experiments,
-)
-
 __all__ = [
     # 可视化
     'plot_training_curves', 
@@ -31,15 +23,10 @@ __all__ = [
     'generate_comparison_report_visualizations',
     # 指标
     'compute_metrics',
-    # 日志（旧版）
+    # 实验日志
     'ExperimentLogger',
     'ComparisonReportGenerator',
     'create_logger',
     # 早停
     'EarlyStopping',
-    # 新的实验记录系统
-    'ExperimentRecorder',
-    'EpochMetrics',
-    'ExperimentSummary',
-    'compare_experiments',
 ]

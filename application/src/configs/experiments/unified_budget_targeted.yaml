@@ -1,0 +1,30 @@
+# ============================================================
+# 实验配置：统一进化 + 预算化定向灭活（方案A'）
+# ============================================================
+# 核心实验：验证"硬配额"是否能稳定触发被动死亡
+#
+# 关键观测指标：
+#   - passive_deaths > 0（每步是否有 Filter 真正死亡）
+#   - filter_sparsity 是否稳步上升
+#   - val_acc 单步最大跌幅（avalanche 检测）
+#
+# 创建日期: 2026-02-11
+
+_base_:
+  - ../_base_/default.yaml
+  - ../_base_/model/unified_resnet50.yaml
+  - ../_base_/evolution/budget_targeted.yaml
+
+# ---------- 实验特定配置 ----------
+experiment:
+  name: unified_budget_targeted_r05_i09
+  description: "统一进化 + 定向灭活（target_ratio=0.05, intensity=0.9）"
+  tags:
+    - unified
+    - budget_targeted
+
+# 训练配置
+training:
+  epochs: 100
+  optimizer:
+    lr: 0.001

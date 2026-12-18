@@ -1,7 +1,7 @@
 # LNN 肺炎CT影像识别 - 命令运行手册
 
-> **版本**: v1.0  
-> **更新日期**: 2025-12-30  
+> **版本**: v2.1  
+> **更新日期**: 2026-02-13  
 > **项目路径**: `基于ResNet的肺炎CT影像识别/`
 
 ---
@@ -29,7 +29,7 @@
 cd 基于ResNet的肺炎CT影像识别
 
 # 安装依赖（推荐使用 conda 环境）
-pip install torch torchvision tqdm pillow matplotlib numpy
+pip install torch torchvision tqdm pillow matplotlib numpy pyyaml optuna
 ```
 
 ### 1.2 环境验证
@@ -69,7 +69,7 @@ LNN 模块测试
 
 ### 2.1 数据集结构
 
-项目使用 **COVID-19 胸部X射线图像数据集**，支持以下目录结构：
+项目使用 **肺炎影像三分类数据集**（本课题标题为 CT 影像识别；工程侧仅要求按 `ImageFolder` 组织），支持以下目录结构：
 
 ```
 data/
@@ -190,81 +190,89 @@ python scripts/train_lnn.py \
     --visualize
 ```
 
-### 4.2 独立训练脚本
+### 4.2 YAML 配置文件训练（推荐）
 
-#### 神经元级进化 (src/train_life_resnet.py)
+使用 YAML 配置文件进行训练，支持配置继承和命令行覆盖：
 
 ```bash
-cd src
-python train_life_resnet.py [OPTIONS]
+# 使用配置文件训练
+python src/train.py --config src/configs/experiments/unified_baseline.yaml
+
+# 配置文件 + 命令行覆盖
+python src/train.py --config src/configs/experiments/unified_budget_targeted.yaml \
+    training.epochs=50 \
+    evolution.budget_targeted.target_filter_ratio=0.05
+
+# 验证配置（不实际训练）
+python src/train.py --config src/configs/experiments/unified_baseline.yaml --validate-only
+
+# Dry run（显示配置）
+python src/train.py --config src/configs/experiments/unified_baseline.yaml --dry-run
 ```
 
+#### 可用配置文件
+
+| 配置文件 | 说明 |
+|---------|------|
+| `unified_baseline.yaml` | 统一进化基线（纯连接重要性剪枝） |
+| `unified_budget_targeted.yaml` | 预算化定向灭活 |
+| `connection_evolution.yaml` | 纯连接级进化 |
+| `budget_targeted_ablation_r02.yaml` | 消融实验 (r=0.02) |
+| `budget_targeted_ablation_r10.yaml` | 消融实验 (r=0.10) |
+| `budget_targeted_ablation_i10.yaml` | 消融实验 (intensity=1.0) |
+
+### 4.3 自动超参数优化 (AutoHPO)
+
+使用 Optuna 贝叶斯优化自动搜索最优超参数：
+
 ```bash
---epochs INT          # 训练轮数 (默认: 100)
---lr FLOAT            # 学习率 (默认: 0.001)
---batch-size INT      # 批次大小 (默认: 32)
---name NAME           # 实验名称
---save-dir PATH       # 保存目录 (默认: ./experiments/life)
---num-classes INT     # 分类数 (默认: 2)
---prune-ratio FLOAT   # 剪枝比例 (默认: 0.1)
---grow-ratio FLOAT    # 生长比例 (默认: 0.05)
+# 快速测试（3 次 trial，每次 5 epoch）
+python -m tools.auto_hpo \
+    --search-space configs/hpo/unified_search_space.yaml \
+    --n-trials 3 --epochs-per-trial 5
+
+# 统一进化策略优化（30 次 trial）
+python -m tools.auto_hpo \
+    --search-space configs/hpo/unified_search_space.yaml \
+    --n-trials 30
+
+# 指定 GPU 和输出目录
+python -m tools.auto_hpo \
+    --search-space configs/hpo/unified_search_space.yaml \
+    --n-trials 30 --gpu-id 0 \
+    --output-dir experiments/hpo_unified
+
+# 三种策略串行排队（单卡无人值守）
+python -m tools.auto_hpo --search-space configs/hpo/neuron_search_space.yaml --n-trials 20 && \
+python -m tools.auto_hpo --search-space configs/hpo/connection_search_space.yaml --n-trials 20 && \
+python -m tools.auto_hpo --search-space configs/hpo/unified_search_space.yaml --n-trials 30
+
+# 断点续跑（自动恢复之前的进度）
+python -m tools.auto_hpo \
+    --search-space configs/hpo/unified_search_space.yaml \
+    --n-trials 20 --output-dir experiments/hpo_unified
 ```
 
-**示例**：
-```bash
-python train_life_resnet.py --epochs 100 --prune-ratio 0.15 --name my_life_exp
+#### 搜索空间配置文件
+
+| 配置文件 | 说明 |
+|---------|------|
+| `configs/hpo/unified_search_space.yaml` | 统一进化策略（推荐） |
+| `configs/hpo/connection_search_space.yaml` | 连接级进化策略 |
+| `configs/hpo/neuron_search_space.yaml` | 神经元级进化策略 |
+
+#### AutoHPO 输出
+
 ```
-
-#### 连接级进化 (src/train_sparse_life_resnet.py)
-
-```bash
-cd src
-python train_sparse_life_resnet.py [OPTIONS]
-```
-
-```bash
---epochs INT          # 训练轮数 (默认: 100)
---lr FLOAT            # 学习率 (默认: 0.001)
---batch-size INT      # 批次大小 (默认: 32)
---name NAME           # 实验名称
---save-dir PATH       # 保存目录 (默认: ./experiments/sparse)
---num-classes INT     # 分类数 (默认: 2)
---prune-ratio FLOAT   # 连接剪枝比例 (默认: 0.1)
---grow-ratio FLOAT    # 连接生长比例 (默认: 0.05)
-```
-
-**示例**：
-```bash
-python train_sparse_life_resnet.py --epochs 100 --prune-ratio 0.2 --name my_sparse_exp
-```
-
-#### 统一融合进化 (src/train_unified_life_resnet.py)
-
-```bash
-cd src
-python train_unified_life_resnet.py [OPTIONS]
-```
-
-```bash
---epochs INT                   # 训练轮数 (默认: 100)
---lr FLOAT                     # 学习率 (默认: 0.001)
---batch-size INT               # 批次大小 (默认: 32)
---name NAME                    # 实验名称
---save-dir PATH                # 保存目录 (默认: ./experiments/unified)
---num-classes INT              # 分类数 (默认: 2)
---filter-prune-ratio FLOAT     # Filter剪枝比例 (默认: 0.1)
---connection-prune-ratio FLOAT # 连接剪枝比例 (默认: 0.1)
---filter-grow-ratio FLOAT      # Filter生长比例 (默认: 0.05)
---connection-grow-ratio FLOAT  # 连接生长比例 (默认: 0.05)
-```
-
-**示例**：
-```bash
-python train_unified_life_resnet.py \
-    --epochs 150 \
-    --filter-prune-ratio 0.15 \
-    --connection-prune-ratio 0.15 \
-    --name my_unified_exp
+experiments/hpo_unified_20260213_150000/
+├── hpo_report.md        # 全部 trial 排名报告
+├── best_params.yaml     # 最优参数（可直接用于训练）
+├── study.db             # Optuna 数据库（支持断点续跑）
+├── search_space.yaml    # 搜索空间备份
+└── hpo_trial_0000/      # 每个 trial 的独立实验目录
+    ├── summary.json
+    ├── best_model.pth
+    └── ...
 ```
 
 ---
@@ -307,7 +315,7 @@ optimizer = torch.optim.Adam(model.parameters(), lr=0.001)
 model.attach_importance_hooks()
 y = model(x)
 y.sum().backward()
-stats = model.evolve(optimizer, filter_prune_ratio=0.1, connection_prune_ratio=0.1)
+stats = model.evolve(optimizer, connection_prune_ratio=0.1)
 model.detach_importance_hooks()
 print(f"连接稀疏度: {model.connection_sparsity:.1%}")
 print(f"Filter稀疏度: {model.filter_sparsity:.1%}")
@@ -317,57 +325,47 @@ print(f"Filter稀疏度: {model.filter_sparsity:.1%}")
 
 ## 6. 实验对比
 
-### 6.1 三策略自动对比
+### 6.1 实验分析工具
+
+使用 `tools/analyze_experiments.py` 进行实验对比和分析：
 
 ```bash
-python scripts/compare_strategies.py [OPTIONS]
+# 列出所有实验
+python src/tools/analyze_experiments.py list
+
+# 对比多个实验
+python src/tools/analyze_experiments.py compare exp1 exp2 exp3
+
+# 生成单个实验报告
+python src/tools/analyze_experiments.py report my_experiment
+
+# 超参数敏感性分析
+python src/tools/analyze_experiments.py sensitivity
 ```
+
+### 6.2 手动多策略对比
+
+分别运行不同配置文件进行训练，然后使用分析工具对比：
 
 ```bash
---epochs INT                       # 每种策略的训练轮数 (默认: 50)
---batch_size INT                   # 批大小 (默认: 32)
---lr FLOAT                         # 学习率 (默认: 0.001)
---data_dir PATH                    # 数据目录 (默认: ./data)
---save_dir PATH                    # 保存目录 (默认: ./experiments/comparison)
---device {cuda,cpu}                # 计算设备 (默认: cuda)
---strategies LIST                  # 策略列表 (默认: life sparse unified)
+# 步骤1：分别训练
+python src/train.py --config src/configs/experiments/unified_baseline.yaml
+python src/train.py --config src/configs/experiments/connection_evolution.yaml
+
+# 步骤2：对比结果
+python src/tools/analyze_experiments.py compare unified_baseline_xxx connection_evolution_xxx
 ```
 
-**示例**：
-```bash
-# 完整对比
-python scripts/compare_strategies.py --epochs 100
-
-# 仅对比两种策略
-python scripts/compare_strategies.py \
-    --strategies sparse unified \
-    --epochs 50 \
-    --save_dir ./experiments/sparse_vs_unified
-
-# 快速对比测试
-python scripts/compare_strategies.py --epochs 20
-```
-
-**输出**：
+**输出示例**：
 ```
 ============================================================
-策略对比结果
+实验对比结果
 ============================================================
 
-LIFE:
-  最佳验证准确率: 0.9234
-  最终Filter稀疏度: 35.2%
-
-SPARSE:
-  最佳验证准确率: 0.9178
-  最终连接稀疏度: 42.8%
-
-UNIFIED:
-  最佳验证准确率: 0.9312
-  最终连接稀疏度: 38.5%
-  最终Filter稀疏度: 28.7%
-
-对比图已保存至: ./experiments/comparison/strategy_comparison.png
+| 实验名称 | 最佳准确率 | 压缩比 | Filter稀疏度 | 连接稀疏度 |
+|---------|-----------|-------|-------------|-----------|
+| unified_baseline | 0.9234 | 7.33x | 0.0% | 84.6% |
+| connection_evolution | 0.9178 | 6.89x | 0.0% | 82.1% |
 ```
 
 ---
@@ -555,6 +553,20 @@ python src/configs/lnn_config.py
 # 快速测试
 python scripts/test_lnn.py
 
+# ========== 推荐方式：YAML 配置文件 ==========
+
+# 基础训练（统一进化）
+python src/train.py --config src/configs/experiments/unified_baseline.yaml
+
+# 预算化定向灭活
+python src/train.py --config src/configs/experiments/unified_budget_targeted.yaml
+
+# 临时覆盖参数
+python src/train.py --config src/configs/experiments/unified_baseline.yaml \
+    training.epochs=50 training.optimizer.lr=0.0005
+
+# ========== 兼容方式：CLI 脚本 ==========
+
 # 基础训练
 python scripts/train_lnn.py --model_type unified --epochs 100
 
@@ -562,16 +574,31 @@ python scripts/train_lnn.py --model_type unified --epochs 100
 python scripts/train_lnn.py --model_type unified --epochs 150 \
     --exploration_prune 0.20 --exploration_grow 0.10
 
-# 策略对比
-python scripts/compare_strategies.py --epochs 100
-
 # 低显存训练
 python scripts/train_lnn.py --model_type sparse --batch_size 8 --num_workers 0
 
-# 独立脚本（在 src/ 目录）
-python src/train_life_resnet.py --epochs 50
-python src/train_sparse_life_resnet.py --epochs 50
-python src/train_unified_life_resnet.py --epochs 50
+# ========== 自动超参数优化 ==========
+
+# 快速测试
+python -m tools.auto_hpo --search-space configs/hpo/unified_search_space.yaml --n-trials 3 --epochs-per-trial 5
+
+# 统一进化 HPO（推荐）
+python -m tools.auto_hpo --search-space configs/hpo/unified_search_space.yaml --n-trials 30
+
+# 三策略串行（无人值守）
+python -m tools.auto_hpo --search-space configs/hpo/neuron_search_space.yaml --n-trials 20 && \
+python -m tools.auto_hpo --search-space configs/hpo/connection_search_space.yaml --n-trials 20 && \
+python -m tools.auto_hpo --search-space configs/hpo/unified_search_space.yaml --n-trials 30
+
+# ========== 实验分析 ==========
+
+# 列出所有实验
+python src/tools/analyze_experiments.py list
+
+# 对比实验
+python src/tools/analyze_experiments.py compare exp1 exp2
+
+# ========== 辅助工具 ==========
 
 # 轻量化模型对比实验
 python src/train_mobilenet.py --epochs 50

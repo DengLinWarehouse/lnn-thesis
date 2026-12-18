@@ -13,3 +13,4 @@
 | 2026-01-06 | sparsity | [从突触联想到连接级剪枝，记录两次相反的失败](https://github.com/DengLinWarehouse/lnn-thesis/commit/167db33e2e4a0e1d811d7ca99782e0ed32bf46c5) |
 | 2026-01-06 | app | [建立应用工程，保留三种策略的早期对照](https://github.com/DengLinWarehouse/lnn-thesis/commit/ceddaca9d91fb7feac8f0f6389b44f6032c5f60b) |
 | 2026-02-07 | app | [要压缩到什么程度？为什么不直接训练小模型？](https://github.com/DengLinWarehouse/lnn-thesis/commit/7aeb39c036b8917252018c63cc7ac0048437db54) |
+| 2026-02-13 | app | [纠正概率口径，弃用方案 A，选择定向灭活](https://github.com/DengLinWarehouse/lnn-thesis/commit/5a5831275a0b83b27afcd96d1660f4f0eb2e5d59) |

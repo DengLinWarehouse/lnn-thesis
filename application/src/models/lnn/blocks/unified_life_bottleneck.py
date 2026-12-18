@@ -147,144 +147,6 @@ class UnifiedLifeBottleneck(nn.Module):
     # 统一进化接口
     # ============================================================
     
-    @torch.no_grad()
-    def evolve_with_filter_aware_pruning(
-        self, 
-        optimizer: Optimizer,
-        connection_prune_ratio: float = 0.1,
-        filter_importance_weight: float = 0.5,
-        filter_grow_ratio: float = 0.05,
-        connection_grow_ratio: float = 0.05
-    ) -> Dict:
-        """
-        【方案A】使用Filter感知连接剪枝的统一进化
-        
-        核心创新：连接剪枝时考虑Filter重要性，使弱Filter的连接更容易被剪除，
-        从而更频繁地触发被动死亡机制。
-        
-        组合重要性 = (1-α) × 连接重要性 + α × Filter重要性
-        
-        Args:
-            optimizer: 优化器
-            connection_prune_ratio: 连接剪枝比例
-            filter_importance_weight: Filter重要性权重 α∈[0,1]
-            filter_grow_ratio: Filter生长比例
-            connection_grow_ratio: 连接生长比例
-        
-        Returns:
-            进化统计信息
-        """
-        stats = {
-            'before_mid_channels': self.conv1.out_channels,
-            'before_connections': self.total_connections,
-            'conv1_stats': {},
-            'conv2_stats': {},
-            'conv3_stats': {},
-            'downsample_stats': {},
-            'passive_deaths': 0,
-            'mid_channel_grown': 0,
-            'filter_importance_weight': filter_importance_weight,
-        }
-        
-        # ============================================================
-        # 策略：只对 conv2 使用 Filter 感知剪枝
-        # ============================================================
-        # 
-        # 在 Bottleneck 块中，各层的通道数是链式依赖的：
-        #   conv1输出 = conv2输入 = mid_channels
-        #   conv2输出 = conv3输入 = mid_channels  
-        #   conv3输出 = out_channels (与残差绑定，不可变)
-        #
-        # 为避免复杂的级联同步问题，我们采用以下策略：
-        # - conv1/conv3：只做普通连接剪枝，不触发被动死亡
-        # - conv2：使用 Filter 感知剪枝，触发被动死亡
-        # - 被动死亡后统一级联同步 conv1→bn1→conv2→bn2→conv3
-        # ============================================================
-        
-        # 1. conv1: 普通连接剪枝（不触发被动死亡）
-        pruned_conn1 = self.conv1.prune_connections(optimizer, connection_prune_ratio)
-        stats['conv1_stats'] = {
-            'total_pruned': pruned_conn1 if isinstance(pruned_conn1, int) else 0,
-            'passive_deaths': 0
-        }
-        
-        # 2. conv2: Filter感知连接剪枝（核心！）
-        # 注意：设置 trigger_passive_death=False，在块级别统一处理被动死亡
-        if hasattr(self.conv2, 'filter_aware_connection_pruning'):
-            stats['conv2_stats'] = self.conv2.filter_aware_connection_pruning(
-                optimizer,
-                base_prune_ratio=connection_prune_ratio,
-                filter_importance_weight=filter_importance_weight,
-                trigger_passive_death=False  # 块级别统一处理
-            )
-        else:
-            self.conv2.prune_connections(optimizer, connection_prune_ratio)
-            stats['conv2_stats'] = {'total_pruned': 0, 'passive_deaths': 0}
-        
-        # 3. conv3: 普通连接剪枝（不触发被动死亡，与残差绑定）
-        pruned_conn3 = self.conv3.prune_connections(optimizer, connection_prune_ratio)
-        stats['conv3_stats'] = {
-            'total_pruned': pruned_conn3 if isinstance(pruned_conn3, int) else 0,
-            'passive_deaths': 0
-        }
-        
-        # downsample层
-        if self.downsample is not None:
-            stats['downsample_stats'] = self.downsample.evolve_connections(
-                optimizer,
-                prune_ratio=connection_prune_ratio,
-                grow_ratio=connection_grow_ratio
-            )
-        
-        # 4. 处理 conv2 的被动死亡（块级别统一执行）
-        # check_dead_filters 只返回潜在死亡数量，实际执行需要调用 prune_dead_filters
-        potential_deaths = stats['conv2_stats'].get('passive_deaths', 0)
-        actual_deaths = 0
-        
-        if potential_deaths > 0:
-            # 在块级别执行被动死亡，然后立即级联同步
-            dead_count, alive_filters = self.conv2.prune_dead_filters(
-                optimizer,
-                death_threshold=0.0,
-                max_deaths=max(1, int(self.conv2.out_channels * 0.05))
-            )
-            actual_deaths = dead_count
-            
-            if dead_count > 0 and alive_filters is not None:
-                # 级联同步：conv1输出 → bn1 → conv2输入 → bn2 → conv3输入
-                self.conv1._prune_filters_by_indices(optimizer, alive_filters)
-                self.bn1.sync_prune(optimizer, alive_filters)
-                
-                self.conv2.prune_in_channels(optimizer, alive_filters)
-                self.bn2.sync_prune(optimizer, alive_filters)
-                
-                self.conv3.prune_in_channels(optimizer, alive_filters)
-        
-        stats['passive_deaths'] = actual_deaths
-        
-        # 4. 连接生长
-        if connection_grow_ratio > 0:
-            self.conv1.grow_connections(optimizer, connection_grow_ratio)
-            self.conv2.grow_connections(optimizer, connection_grow_ratio)
-            self.conv3.grow_connections(optimizer, connection_grow_ratio)
-        
-        # 5. Filter生长（恢复因被动死亡损失的容量）
-        if filter_grow_ratio > 0 and stats['passive_deaths'] > 0:
-            grow_stats = self._grow_mid_filters(optimizer, filter_grow_ratio)
-            stats['mid_channel_grown'] = grow_stats.get('grown', 0)
-        
-        # 更新统计
-        stats['after_mid_channels'] = self.conv1.out_channels
-        stats['after_connections'] = self.total_connections
-        stats['connection_sparsity'] = self.connection_sparsity
-        stats['filter_sparsity'] = self.filter_sparsity
-        
-        self.mid_channels = self.conv1.out_channels
-        self._width = self.mid_channels
-        self._evolution_count += 1
-        
-        return stats
-    
     def _get_alive_filter_indices(self, conv_layer) -> Optional[torch.Tensor]:
         """获取存活的Filter索引"""
         if not hasattr(conv_layer, 'connection_indices'):
@@ -302,26 +164,45 @@ class UnifiedLifeBottleneck(nn.Module):
     
     @torch.no_grad()
     def evolve(self, optimizer: Optimizer,
-               filter_prune_ratio: float = 0.1,  # 保留参数但不用于主动剪枝
                connection_prune_ratio: float = 0.1,
                filter_grow_ratio: float = 0.05,
                connection_grow_ratio: float = 0.05,
-               enable_passive_death: bool = True) -> Dict:
+               enable_passive_death: bool = True,
+               target_filter_ratio: float = 0.05,
+               target_prune_intensity: float = 0.9,
+               max_deaths: int = -1) -> Dict:
         """
         统一进化接口 (符合LNN协同进化原则)
         
-        LNN核心原则：
-        - 神经元级进化与连接级进化是互补的，不是互斥的
-        - 不能因为神经元重要性低就直接删除神经元
-        - 只有当神经元的所有连接都死亡时，才能删除该神经元（被动死亡）
-        - 神经元级进化负责：生长新Filter + 被动死亡检测
-        - 连接级进化负责：连接剪枝 + 连接生长
+        连接剪枝策略由 target_filter_ratio 控制：
+        - target_filter_ratio > 0：对 conv2 使用预算化定向灭活，conv1/conv3 常规剪枝
+        - target_filter_ratio = 0：所有层使用纯连接重要性剪枝
+        
+        Bottleneck 通道链：
+          conv1(in→mid) → conv2(mid→mid) → conv3(mid→out)
+        只有 conv2 的 out_channels（= mid_channels）可以通过被动死亡缩小。
         
         进化顺序：
-        1. 各层连接级进化（剪枝+生长）
-        2. 检查被动Filter死亡并级联同步
-        3. Filter生长（恢复网络容量）
+        1. 各层连接剪枝（conv2 根据 target_filter_ratio 选择策略）
+        2. 块级被动死亡检测 + 级联同步
+        3. 连接生长
+        4. Filter生长（恢复因被动死亡损失的容量）
+        
+        Args:
+            optimizer: 优化器
+            connection_prune_ratio: 连接剪枝比例
+            filter_grow_ratio: Filter 生长比例
+            connection_grow_ratio: 连接生长比例
+            enable_passive_death: 是否启用被动死亡检测
+            target_filter_ratio: 定向灭活目标Filter比例（0=禁用，>0=启用）
+            target_prune_intensity: 目标Filter连接的剪枝强度
+            max_deaths: 每步最大Filter死亡数（-1=默认5%）
+        
+        Returns:
+            进化统计信息
         """
+        use_targeted = target_filter_ratio > 0
+        
         stats = {
             'before_mid_channels': self.conv1.out_channels,
             'before_connections': self.total_connections,
@@ -329,81 +210,79 @@ class UnifiedLifeBottleneck(nn.Module):
             'conv2_stats': {},
             'conv3_stats': {},
             'downsample_stats': {},
-            'passive_filter_deaths': 0,
+            'passive_deaths': 0,
             'mid_channel_grown': 0,
+            'target_filter_ratio': target_filter_ratio,
+            'target_prune_intensity': target_prune_intensity if use_targeted else None,
         }
         
-        # 1. 各层连接级进化（只做连接剪枝/生长，不做Filter剪枝）
-        stats['conv1_stats'] = self.conv1.evolve(
-            optimizer,
-            filter_prune_ratio=0,  # 不主动剪枝Filter
-            connection_prune_ratio=connection_prune_ratio,
-            filter_grow_ratio=0,
-            connection_grow_ratio=connection_grow_ratio,
-            enable_passive_death=False  # 被动死亡统一在Block级处理
-        )
+        # 1. conv1: 常规连接剪枝
+        pruned_conn1 = self.conv1.prune_connections(optimizer, connection_prune_ratio)
+        stats['conv1_stats'] = {
+            'total_pruned': pruned_conn1 if isinstance(pruned_conn1, int) else 0,
+            'passive_deaths': 0,
+        }
         
-        stats['conv2_stats'] = self.conv2.evolve(
-            optimizer,
-            filter_prune_ratio=0,
-            connection_prune_ratio=connection_prune_ratio,
-            filter_grow_ratio=0,
-            connection_grow_ratio=connection_grow_ratio,
-            enable_passive_death=False
-        )
+        # 2. conv2: 根据 target_filter_ratio 选择剪枝策略
+        if use_targeted:
+            # 预算化定向灭活：对弱Filter施加硬配额
+            # trigger_passive_death=False → 被动死亡在块级统一处理
+            stats['conv2_stats'] = self.conv2.budget_targeted_connection_pruning(
+                optimizer,
+                base_prune_ratio=connection_prune_ratio,
+                target_filter_ratio=target_filter_ratio,
+                target_prune_intensity=target_prune_intensity,
+                trigger_passive_death=False,
+                max_deaths=max_deaths,
+            )
+        else:
+            # 纯连接重要性剪枝（target_filter_ratio=0 的退化行为）
+            pruned_conn2 = self.conv2.prune_connections(optimizer, connection_prune_ratio)
+            stats['conv2_stats'] = {
+                'total_pruned': pruned_conn2 if isinstance(pruned_conn2, int) else 0,
+                'passive_deaths': 0,
+            }
         
-        stats['conv3_stats'] = self.conv3.evolve(
-            optimizer,
-            filter_prune_ratio=0,
-            connection_prune_ratio=connection_prune_ratio,
-            filter_grow_ratio=0,
-            connection_grow_ratio=connection_grow_ratio,
-            enable_passive_death=False
-        )
+        # 3. conv3: 常规连接剪枝
+        pruned_conn3 = self.conv3.prune_connections(optimizer, connection_prune_ratio)
+        stats['conv3_stats'] = {
+            'total_pruned': pruned_conn3 if isinstance(pruned_conn3, int) else 0,
+            'passive_deaths': 0,
+        }
         
+        # downsample 层
         if self.downsample is not None:
             stats['downsample_stats'] = self.downsample.evolve_connections(
                 optimizer,
                 prune_ratio=connection_prune_ratio,
-                grow_ratio=connection_grow_ratio
+                grow_ratio=connection_grow_ratio,
             )
         
-        # 2. 主动Filter剪枝（保守模式）+ 被动死亡检测
-        # 
-        # 重新设计的LNN协同原则：
-        # - 连接剪枝：完全基于连接重要性（已在上面完成）
-        # - Filter剪枝：主动基于Filter重要性，但使用极保守的剪枝率（1%）
-        # - 被动死亡：只删除真正0连接的Filter（作为补充）
-        #
-        # 这样两者可以真正协同工作：
-        # - 连接剪枝提供细粒度压缩
-        # - Filter剪枝提供粗粒度压缩（但很温和，不会破坏模型）
-        
-        filter_pruned = 0
-        if filter_prune_ratio > 0:
-            # 使用极保守的剪枝率：原始的1/10
-            conservative_prune_ratio = filter_prune_ratio * 0.1  # 0.1 * 0.1 = 0.01 (1%)
-            prune_stats = self._prune_mid_filters_conservative(optimizer, conservative_prune_ratio)
-            filter_pruned = prune_stats.get('pruned', 0)
-            stats['filter_pruned_active'] = filter_pruned
-        
-        # 被动死亡检测：只删除真正0连接的Filter（作为补充）
+        # 4. 块级被动死亡检测 + 级联同步
         if enable_passive_death:
+            effective_max = max_deaths if max_deaths > 0 else max(1, int(self.conv2.out_channels * 0.05))
             death_stats = self._sync_passive_filter_death(
-                optimizer, 
-                death_threshold=0.0,  # 严格模式
-                max_deaths=max(1, int(self.conv2.out_channels * 0.02))  # 最多2%
+                optimizer,
+                death_threshold=0.0,
+                max_deaths=effective_max,
             )
-            stats['passive_filter_deaths'] = death_stats.get('total_deaths', 0)
+            stats['passive_deaths'] = death_stats.get('total_deaths', 0)
         
-        # 3. Filter生长（恢复因剪枝损失的网络容量）
-        # 修复：不仅基于被动死亡，也基于主动剪枝数量
-        total_filter_pruned = filter_pruned + stats.get('passive_filter_deaths', 0)
-        stats['mid_channel_grown'] = 0
-        if filter_grow_ratio > 0 and total_filter_pruned > 0:
+        # 5. 连接生长
+        if connection_grow_ratio > 0:
+            n_grow_1 = max(1, int(self.conv1.num_connections * connection_grow_ratio))
+            n_grow_2 = max(1, int(self.conv2.num_connections * connection_grow_ratio))
+            n_grow_3 = max(1, int(self.conv3.num_connections * connection_grow_ratio))
+            self.conv1.grow_connections(optimizer, n_grow_1)
+            self.conv2.grow_connections(optimizer, n_grow_2)
+            self.conv3.grow_connections(optimizer, n_grow_3)
+        
+        # 6. Filter 生长（恢复因被动死亡损失的容量）
+        if filter_grow_ratio > 0 and stats['passive_deaths'] > 0:
             grow_stats = self._grow_mid_filters(optimizer, filter_grow_ratio)
             stats['mid_channel_grown'] = grow_stats.get('grown', 0)
         
+        # 更新统计
         stats['after_mid_channels'] = self.conv1.out_channels
         stats['after_connections'] = self.total_connections
         stats['connection_sparsity'] = self.connection_sparsity

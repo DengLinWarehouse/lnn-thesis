@@ -19,7 +19,4 @@ evolution:
     
   passive_death:
     enabled: false              # 禁用被动死亡
-    
-  filter_aware:
-    enabled: false
 

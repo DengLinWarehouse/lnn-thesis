@@ -21,9 +21,9 @@ evolution:
     enabled: true
     threshold: 0.0
     
-  filter_aware:
-    enabled: true
-    importance_weight: 0.4      # 稍低的Filter权重，更保守
+  budget_targeted:
+    target_filter_ratio: 0.02   # 保守：每步约2%的Filter被靶向
+    target_prune_intensity: 0.8 # 温和剪枝强度
     
   protection:
     acc_drop_threshold: 0.05    # 更严格的保护阈值

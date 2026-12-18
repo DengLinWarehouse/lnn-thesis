@@ -1,7 +1,8 @@
 # ============================================================
-# 实验配置：统一进化基线（不使用Filter感知）
+# 实验配置：统一进化基线（消融对照组）
 # ============================================================
-# 对照组：用于与方案A对比
+# 对照组：纯连接重要性剪枝，不使用定向灭活
+# 通过 target_filter_ratio=0 禁用定向灭活
 # 
 # 创建日期: 2026-01-27
 
@@ -12,11 +13,16 @@ _base_:
 
 experiment:
   name: unified_baseline
-  description: "统一进化基线（无Filter感知）"
+  description: "统一进化基线（纯连接剪枝，无定向灭活）"
   tags:
     - unified
     - baseline
 
+# 禁用定向灭活（消融对照组）
+evolution:
+  budget_targeted:
+    target_filter_ratio: 0      # 0=纯连接重要性剪枝
+
 training:
-  epochs: 100
+  epochs: 10
 

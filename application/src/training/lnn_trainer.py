@@ -21,18 +21,11 @@ from typing import Dict, Optional, List, Tuple
 from tqdm import tqdm
 
 from models.lnn import EvolutionaryOptimizerWrapper, AdaptiveEvolutionScheduler
-from models.lnn.layers import LifeConv2d, LifeLinear
+from models.lnn.core import LifeConv2d, LifeLinear, SparseLifeConv2d, SparseLifeLinear
 from utils.experiment_logger import ExperimentLogger
 from utils.early_stopping import EarlyStopping
 
-# 可选导入稀疏层（仅用于类型检查和日志）
-try:
-    from models.lnn.sparse_layers import SparseLifeConv2d, SparseLifeLinear
-    SPARSE_AVAILABLE = True
-except ImportError:
-    SPARSE_AVAILABLE = False
-    SparseLifeConv2d = None
-    SparseLifeLinear = None
+SPARSE_AVAILABLE = True
 
 
 class LNNTrainer:

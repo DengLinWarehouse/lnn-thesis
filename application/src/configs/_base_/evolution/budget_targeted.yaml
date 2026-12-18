@@ -1,0 +1,40 @@
+# ============================================================
+# 预算化定向灭活配置（推荐值）
+# ============================================================
+# 说明：把 Filter 被动死亡从"概率事件"变为"可控事件"
+# 原理：每次进化选出最弱的 r% Filter 作为目标集合，
+#       对其施加高剪枝预算（接近清零连接），使严格被动死亡
+#       （0 连接才死亡）可稳定触发。非目标 Filter 保持常规剪枝率。
+#
+# target_filter_ratio=0 退化为纯连接重要性剪枝（消融对照组）
+#
+# 创建日期: 2026-02-11
+
+evolution:
+  enabled: true
+
+  pruning:
+    connection_ratio: 0.1       # 非目标 Filter 的常规连接剪枝率
+    filter_ratio: 0.0           # 依赖被动死亡，不主动剪枝 Filter
+
+  growth:
+    connection_ratio: 0.05
+    filter_ratio: 0.05
+
+  passive_death:
+    enabled: true               # 启用被动死亡
+    threshold: 0.0              # 严格模式：0 连接才死亡
+
+  budget_targeted:
+    target_filter_ratio: 0.05   # 定向灭活目标 Filter 比例
+                                # 0    = 禁用（退化为纯连接剪枝）
+                                # 0.02 = 保守（每步约 1-2 个 Filter 被靶向）
+                                # 0.05 = 推荐（每步约 3-5 个 Filter 被靶向）
+                                # 0.10 = 激进
+    target_prune_intensity: 0.9 # 目标 Filter 连接的剪枝强度
+                                # 0.8 = 温和（目标 Filter 保留 20% 连接）
+                                # 0.9 = 推荐（保留 10%，大概率下次死亡）
+                                # 1.0 = 极端（直接清零，当步即死）
+    max_deaths: -1              # 每步最大 Filter 死亡数
+                                # -1 = 默认上限（out_channels 的 5%）
+                                # 正整数 = 绝对上限

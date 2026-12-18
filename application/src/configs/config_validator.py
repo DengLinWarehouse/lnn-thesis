@@ -62,8 +62,8 @@ class ConfigValidator:
         'data.batch_size': int,
         'data.num_classes': int,
         'evolution.enabled': bool,
-        'evolution.filter_aware.enabled': bool,
-        'evolution.filter_aware.importance_weight': (int, float),
+        'evolution.budget_targeted.target_filter_ratio': (int, float),
+        'evolution.budget_targeted.target_prune_intensity': (int, float),
         'evolution.pruning.connection_ratio': (int, float),
         'evolution.pruning.filter_ratio': (int, float),
     }
@@ -74,7 +74,8 @@ class ConfigValidator:
         'training.optimizer.lr': (0, 10),
         'data.batch_size': (1, 1024),
         'data.num_classes': (2, 1000),
-        'evolution.filter_aware.importance_weight': (0, 1),
+        'evolution.budget_targeted.target_filter_ratio': (0, 1),
+        'evolution.budget_targeted.target_prune_intensity': (0, 1),
         'evolution.pruning.connection_ratio': (0, 1),
         'evolution.pruning.filter_ratio': (0, 1),
         'evolution.growth.connection_ratio': (0, 1),
@@ -183,27 +184,27 @@ class ConfigValidator:
         """检查依赖关系"""
         results = []
         
-        # 方案A依赖检查
-        filter_aware_enabled = self._get_nested(config, 'evolution.filter_aware.enabled')
-        if filter_aware_enabled:
-            # 方案A需要启用进化
+        # 定向灭活依赖检查（target_filter_ratio > 0 时自动启用）
+        target_ratio = self._get_nested(config, 'evolution.budget_targeted.target_filter_ratio')
+        if target_ratio and target_ratio > 0:
+            # 需要启用进化
             evolution_enabled = self._get_nested(config, 'evolution.enabled')
             if evolution_enabled is False:
                 results.append(ValidationResult(
                     level=ValidationLevel.ERROR,
-                    path='evolution.filter_aware.enabled',
-                    message="Filter感知剪枝需要启用进化 (evolution.enabled=true)",
-                    suggestion="设置 evolution.enabled=true 或禁用 filter_aware"
+                    path='evolution.budget_targeted.target_filter_ratio',
+                    message="定向灭活需要启用进化 (evolution.enabled=true)",
+                    suggestion="设置 evolution.enabled=true 或将 target_filter_ratio 设为 0"
                 ))
             
-            # 方案A需要启用被动死亡
+            # 需要启用被动死亡
             passive_death = self._get_nested(config, 'evolution.passive_death.enabled')
             if passive_death is False:
                 results.append(ValidationResult(
                     level=ValidationLevel.WARNING,
                     path='evolution.passive_death.enabled',
-                    message="Filter感知剪枝建议启用被动死亡机制",
-                    suggestion="设置 evolution.passive_death.enabled=true 以获得最佳效果"
+                    message="定向灭活需要启用被动死亡机制",
+                    suggestion="设置 evolution.passive_death.enabled=true"
                 ))
         
         return results
@@ -323,9 +324,9 @@ if __name__ == '__main__':
         },
         'evolution': {
             'enabled': True,
-            'filter_aware': {
-                'enabled': True,
-                'importance_weight': 0.5,
+            'budget_targeted': {
+                'target_filter_ratio': 0.05,
+                'target_prune_intensity': 0.9,
             },
             'pruning': {
                 'connection_ratio': 0.1,

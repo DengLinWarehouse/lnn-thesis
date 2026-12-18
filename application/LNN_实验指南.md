@@ -10,9 +10,11 @@
 
 与传统的mask-based pruning不同，LNN采用**物理剪枝**：
 
-- **物理删除神经元**：真实减少Tensor维度，降低内存占用
+- **物理删除神经元/Filter（结构化）**：当删除导致层的通道维度发生变化时，可真实减少参数量，并在导出为更小的稠密模型后带来推理端的算力/显存收益
 - **物理生长神经元**：通过有丝分裂(Mitosis)增加网络容量
 - **优化器状态迁移**：保持Adam/SGD动量连续性
+
+> 重要澄清：连接级（Sparse/Unified）在本工程当前实现中通常仍会在 `forward()` 时重建稠密权重并调用稠密算子，因此训练阶段不必然带来显存/速度下降；其价值主要体现在“可追踪的稀疏结构演化 + 最终可压缩/可导出的模型结构”。
 
 ### 2. Fisher-guided Mitosis
 
@@ -42,12 +44,25 @@ W_parent' = W_parent - ε × N_ortho
 ```
 基于ResNet的肺炎CT影像识别/
 ├── src/
-│   ├── main.py                    # ★ 统一入口
+│   ├── train.py                   # ★ 统一训练入口（YAML配置）
+│   ├── main.py                    # CLI入口（train/predict/compare/visualize）
 │   │
-│   ├── configs/                   # 配置模块
+│   ├── configs/                   # ★ YAML配置系统
 │   │   ├── __init__.py
-│   │   ├── base_config.py         # 基础ResNet配置
-│   │   └── lnn_config.py          # LNN配置
+│   │   ├── config_loader.py       # 配置加载器（支持继承）
+│   │   ├── config_validator.py    # 配置验证器
+│   │   ├── config_utils.py        # 配置工具函数
+│   │   ├── _base_/                # 基础配置（可继承）
+│   │   │   ├── default.yaml       # 全局默认配置
+│   │   │   ├── model/             # 模型配置
+│   │   │   └── evolution/         # 进化策略配置
+│   │   ├── hpo/                   # AutoHPO 搜索空间配置
+│   │   │   ├── unified_search_space.yaml
+│   │   │   ├── connection_search_space.yaml
+│   │   │   └── neuron_search_space.yaml
+│   │   └── experiments/           # 实验配置
+│   │       ├── unified_baseline.yaml
+│   │       └── unified_budget_targeted.yaml
 │   │
 │   ├── data/                      # 数据处理模块
 │   │   ├── __init__.py
@@ -56,67 +71,59 @@ W_parent' = W_parent - ε × N_ortho
 │   ├── models/                    # 模型定义模块
 │   │   ├── __init__.py
 │   │   ├── resnet.py              # 基础ResNet
-│   │   └── lnn/                   # LNN子模块 (模块化架构)
+│   │   └── lnn/                   # LNN子模块（模块化架构）
 │   │       ├── __init__.py        # 统一导出接口
 │   │       │
 │   │       ├── core/              # ★ 核心原子层
 │   │       │   ├── life_conv.py           # LifeConv2d (神经元级)
 │   │       │   ├── life_linear.py         # LifeLinear (神经元级)
-│   │       │   ├── life_bn.py             # LifeBatchNorm2d
 │   │       │   ├── sparse_life_conv.py    # SparseLifeConv2d (连接级)
-│   │       │   ├── sparse_life_linear.py  # SparseLifeLinear (连接级)
 │   │       │   ├── unified_life_conv.py   # UnifiedLifeConv2d (统一)
-│   │       │   ├── unified_life_linear.py # UnifiedLifeLinear (统一)
-│   │       │   └── fisher_importance.py   # Fisher重要性评估器
+│   │       │   └── ...
 │   │       │
 │   │       ├── blocks/            # ★ 残差块
-│   │       │   ├── life_bottleneck.py          # 神经元级Bottleneck
-│   │       │   ├── sparse_life_bottleneck.py   # 连接级Bottleneck
-│   │       │   └── unified_life_bottleneck.py  # 统一Bottleneck
+│   │       │   ├── life_bottleneck.py
+│   │       │   ├── sparse_life_bottleneck.py
+│   │       │   └── unified_life_bottleneck.py
 │   │       │
 │   │       ├── networks/          # ★ 完整网络
-│   │       │   ├── life_resnet.py          # LifeResNet50 (神经元级)
-│   │       │   ├── sparse_life_resnet.py   # SparseLifeResNet50 (连接级)
-│   │       │   └── unified_life_resnet.py  # UnifiedLifeResNet50 (统一)
+│   │       │   ├── life_resnet.py          # LifeResNet50
+│   │       │   ├── sparse_life_resnet.py   # SparseLifeResNet50
+│   │       │   └── unified_life_resnet.py  # UnifiedLifeResNet50
 │   │       │
 │   │       ├── training/          # 训练工具
-│   │       │   └── data_collector.py       # 进化数据收集器
-│   │       │
 │   │       ├── visualization/     # 可视化工具
-│   │       │   └── visualizer.py           # LNN可视化分析器
-│   │       │
 │   │       └── evolution.py       # 进化优化器+调度器
 │   │
 │   ├── training/                  # 训练模块
-│   │   ├── __init__.py
 │   │   ├── base_trainer.py        # 基础训练器
 │   │   └── lnn_trainer.py         # LNN训练器
 │   │
-│   ├── inference/                 # 推理模块
-│   │   ├── __init__.py
-│   │   └── predictor.py           # 统一预测器
+│   ├── tools/                     # ★ 分析工具
+│   │   ├── analyze_experiments.py # 实验对比分析
+│   │   └── auto_hpo.py           # ★ 自动超参数优化
 │   │
 │   └── utils/                     # 工具模块
-│       ├── __init__.py
 │       ├── visualization.py       # 可视化工具
-│       └── metrics.py             # 评估指标
+│       ├── metrics.py             # 评估指标
+│       ├── experiment_logger.py   # 实验日志
+│       └── early_stopping.py      # 早停机制
+│
+├── scripts/                       # 脚本目录
+│   ├── train_lnn.py               # CLI训练脚本
+│   └── test_lnn.py                # 模块测试脚本
 │
 ├── data/
-│   └── input_data/                # 肺炎CT数据集
-│       ├── NORMAL/                # 正常肺部
-│       ├── Viral_Pneumonia/       # 病毒性肺炎
-│       └── COVID/                 # COVID-19
+│   └── input_data/                # 肺炎影像数据集
 │
-├── checkpoints/                   # 模型保存目录
-│   ├── life_resnet_best.pth
-│   ├── evolution_log.csv
-│   └── training_curves.png
+├── experiments/                   # 实验结果目录
 │
 ├── docs/                          # 文档目录
-│   └── 问题记录与解决方案.md       # 开发问题记录
 │
+├── requirements.txt               # Python依赖清单
 ├── LNN_实验指南.md                 # 本文档
-└── LNN_调优手册.md                 # 详细调优指南
+├── LNN_调优手册.md                 # 详细调优指南
+└── LNN_命令运行手册.md             # 命令参考
 ```
 
 ## 快速开始
@@ -131,14 +138,18 @@ numpy
 matplotlib
 tqdm
 Pillow
+PyYAML
+optuna          # AutoHPO 自动超参数优化
 ```
 
 ### 1. 准备数据
 
 确保数据已解压到 `data/input_data/` 目录，包含三个子文件夹：
-- `NORMAL/` - 正常肺部X光图像
-- `Viral_Pneumonia/` - 病毒性肺炎图像
-- `COVID/` - COVID-19肺炎图像
+- `NORMAL/` - 正常肺部影像（PNG/JPG 等）
+- `Viral_Pneumonia/` - 病毒性肺炎影像
+- `COVID/` - COVID-19 肺炎影像
+
+> 注：本工程按 `torchvision.datasets.ImageFolder` 读取数据，实际影像模态（CT 切片 / X-ray 等）以你放入 `data/input_data/` 的数据集为准；论文中必须记录 `class_to_idx` 以保证可复现解释。
 
 ### 2. 训练模型
 
@@ -407,6 +418,43 @@ plt.tight_layout()
 plt.savefig('comparison_figure.png', dpi=300)
 ```
 
+## 自动超参数优化 (AutoHPO)
+
+项目内置了基于 Optuna 贝叶斯优化的自动超参数搜索工具。只需定义搜索空间和实验次数，系统自动运行多次训练、分析结果、推荐最优参数。
+
+### 快速使用
+
+```bash
+# 安装依赖
+pip install optuna
+
+# 快速测试（3 次 trial，每次 5 epoch）
+python -m tools.auto_hpo \
+    --search-space configs/hpo/unified_search_space.yaml \
+    --n-trials 3 --epochs-per-trial 5
+
+# 正式运行统一进化 HPO（30 次 trial）
+python -m tools.auto_hpo \
+    --search-space configs/hpo/unified_search_space.yaml \
+    --n-trials 30
+
+# 三种策略串行排队（单卡无人值守）
+python -m tools.auto_hpo --search-space configs/hpo/neuron_search_space.yaml --n-trials 20 && \
+python -m tools.auto_hpo --search-space configs/hpo/connection_search_space.yaml --n-trials 20 && \
+python -m tools.auto_hpo --search-space configs/hpo/unified_search_space.yaml --n-trials 30
+```
+
+### 输出文件
+
+运行完成后在 `experiments/hpo_*/` 目录下自动生成：
+- `hpo_report.md` — 全部 trial 排名报告
+- `best_params.yaml` — 最优参数配置
+- `study.db` — Optuna 数据库（支持断点续跑）
+
+### 详细文档
+
+完整方案设计见 `docs/AutoHPO_自动超参数优化方案.md`。
+
 ## 进阶实验
 
 ### 消融实验
@@ -467,9 +515,6 @@ plt.savefig('lnn_analysis.png', dpi=300)
 除了命令行入口，也可以在代码中直接导入使用：
 
 ```python
-# 导入配置
-from configs import lnn_config
-
 # 导入三种进化策略的模型
 from models.lnn import (
     # 神经元级进化 (Filter级物理删除/生长)
@@ -480,9 +525,6 @@ from models.lnn import (
     
     # 统一融合进化 (同时支持神经元级+连接级)
     UnifiedLifeResNet50,
-    
-    # 医学影像专用别名
-    LifeResNetMedical,
 )
 
 # 导入数据
@@ -511,10 +553,19 @@ stats = model.evolve(optimizer, prune_ratio=0.1, grow_ratio=0.05)
 model = UnifiedLifeResNet50(num_classes=3)
 stats = model.evolve(
     optimizer,
-    filter_prune_ratio=0.1,        # 神经元级剪枝
-    connection_prune_ratio=0.05,   # 连接级剪枝
-    filter_grow_ratio=0.05,        # 神经元级生长
-    connection_grow_ratio=0.02     # 连接级生长
+    connection_prune_ratio=0.1,    # 连接剪枝率
+    filter_grow_ratio=0.05,        # Filter生长率
+    connection_grow_ratio=0.05,    # 连接生长率
+    target_filter_ratio=0.05,      # >0启用定向灭活，=0纯连接剪枝
+    target_prune_intensity=0.9,    # 目标Filter连接剪枝强度
+)
+
+# 方式4: 预算化定向灭活（target_filter_ratio > 0 即启用）
+stats = model.evolve(
+    optimizer,
+    target_filter_ratio=0.05,      # >0启用定向灭活，=0禁用
+    target_prune_intensity=0.9,    # 目标剪枝强度
+    max_deaths=3                   # 每层最大死亡数
 )
 ```
 

@@ -441,11 +441,10 @@ class EvolutionManager:
         elif self.model_type == 'unified':
             stats = self.model.evolve(
                 self.optimizer,
-                filter_prune_ratio=rates.filter_prune_ratio,
                 connection_prune_ratio=rates.connection_prune_ratio,
                 filter_grow_ratio=rates.filter_grow_ratio,
                 connection_grow_ratio=rates.connection_grow_ratio,
-                enable_passive_death=True
+                enable_passive_death=True,
             )
         else:
             raise ValueError(f"Unknown model type: {self.model_type}")

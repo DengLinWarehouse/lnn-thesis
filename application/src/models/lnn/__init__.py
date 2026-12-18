@@ -115,11 +115,15 @@ from .training.trainer import create_trainer
 from .visualization import LNNVisualizer
 
 # ============================================================
-# 兼容性导入 - 保持向后兼容
+# 监控模块（从原型项目迁移）
 # ============================================================
 
-from .resnet import LifeResNetMedical, create_life_resnet
-
+from .monitoring import (
+    TopologyMetricsCalculator,
+    GradientFlowMonitor,
+    MitosisTracker,
+    LayerCouplingAnalyzer,
+)
 
 __version__ = '2.0.0'
 
@@ -198,12 +202,14 @@ __all__ = [
     # 可视化
     # ============================================================
     'LNNVisualizer',
-    
+
     # ============================================================
-    # 兼容性别名
+    # 监控模块
     # ============================================================
-    'LifeResNetMedical',
-    'create_life_resnet',
+    'TopologyMetricsCalculator',
+    'GradientFlowMonitor',
+    'MitosisTracker',
+    'LayerCouplingAnalyzer',
 ]
 
 

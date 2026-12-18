@@ -182,100 +182,84 @@ class UnifiedLifeResNet(nn.Module):
     
     @torch.no_grad()
     def evolve(self, optimizer: Optimizer,
-               filter_prune_ratio: float = 0.0,  # 默认不主动剪枝Filter（遵循LNN原则）
                connection_prune_ratio: float = 0.1,
                filter_grow_ratio: float = 0.05,
                connection_grow_ratio: float = 0.05,
                enable_passive_death: bool = True,
                evolve_stem: bool = False,
                evolve_fc: bool = False,
-               use_filter_aware_pruning: bool = False,
-               filter_importance_weight: float = 0.5) -> Dict:
+               target_filter_ratio: float = 0.05,
+               target_prune_intensity: float = 0.9,
+               max_deaths: int = -1) -> Dict:
         """
         执行一次完整的网络进化 (符合LNN协同进化原则)
         
         LNN核心原则：
-        - 神经元级进化与连接级进化是互补的，不是互斥的
-        - 不能因为神经元重要性低就直接删除神经元
+        - 神经元级进化与连接级进化是互补的
         - 只有当神经元的所有连接都死亡时，才能删除该神经元（被动死亡）
+        
+        连接剪枝策略由 target_filter_ratio 控制：
+        - target_filter_ratio > 0：预算化定向灭活（对弱Filter施加硬配额）
+        - target_filter_ratio = 0：纯连接重要性剪枝（全局均匀）
         
         Args:
             optimizer: 优化器
-            filter_prune_ratio: Filter剪枝比例（默认0，不主动剪枝）
             connection_prune_ratio: 连接剪枝比例
-            filter_grow_ratio: Filter生长比例（用于恢复被动死亡损失的容量）
+            filter_grow_ratio: Filter生长比例
             connection_grow_ratio: 连接生长比例
             enable_passive_death: 是否启用被动死亡检测
             evolve_stem: 是否进化stem层
             evolve_fc: 是否进化FC层
-            use_filter_aware_pruning: 【方案A】是否启用Filter感知连接剪枝
-            filter_importance_weight: Filter重要性权重 α∈[0,1]，越大越倾向剪枝弱Filter的连接
+            target_filter_ratio: 定向灭活目标Filter比例（0=禁用，>0=启用）
+            target_prune_intensity: 目标Filter连接的剪枝强度
+            max_deaths: 每步最大Filter死亡数（-1=默认5%）
         """
+        use_targeted = target_filter_ratio > 0
+
         stats = {
             'before_connections': self.total_connections,
             'before_connection_sparsity': self.connection_sparsity,
             'before_filter_sparsity': self.filter_sparsity,
-            'use_filter_aware_pruning': use_filter_aware_pruning,
-            'filter_importance_weight': filter_importance_weight if use_filter_aware_pruning else None,
+            'target_filter_ratio': target_filter_ratio,
+            'target_prune_intensity': target_prune_intensity if use_targeted else None,
             'stem': {},
             'layer1': [],
             'layer2': [],
             'layer3': [],
             'layer4': [],
             'fc': {},
-            'total_passive_deaths': 0,  # 统计总被动死亡数
+            'total_passive_deaths': 0,
         }
         
         # stem进化
         if evolve_stem:
-            if use_filter_aware_pruning and hasattr(self.conv1, 'filter_aware_connection_pruning'):
-                # 使用方案A：Filter感知连接剪枝
-                stem_stats = self.conv1.evolve_with_filter_aware_pruning(
-                    optimizer,
-                    connection_prune_ratio=connection_prune_ratio,
-                    filter_importance_weight=filter_importance_weight,
-                    filter_grow_ratio=filter_grow_ratio,
-                    connection_grow_ratio=connection_grow_ratio
-                )
-            else:
-                stem_stats = self.conv1.evolve(
-                    optimizer,
-                    filter_prune_ratio=filter_prune_ratio,
-                    connection_prune_ratio=connection_prune_ratio,
-                    filter_grow_ratio=filter_grow_ratio,
-                    connection_grow_ratio=connection_grow_ratio,
-                    enable_passive_death=enable_passive_death
-                )
+            stem_stats = self.conv1.evolve(
+                optimizer,
+                connection_prune_ratio=connection_prune_ratio,
+                filter_grow_ratio=filter_grow_ratio,
+                connection_grow_ratio=connection_grow_ratio,
+                enable_passive_death=enable_passive_death,
+                target_filter_ratio=target_filter_ratio,
+                target_prune_intensity=target_prune_intensity,
+                max_deaths=max_deaths,
+            )
             stats['stem'] = stem_stats
-            stats['total_passive_deaths'] += stem_stats.get('passive_deaths', 0)
-            
-            # 级联到layer1
-            if stem_stats.get('pruned_filters_active', 0) > 0 or stem_stats.get('pruned_filters_passive', 0) > 0:
-                # 需要获取新的stem输出通道并同步
-                pass  # 在实际应用中需要更复杂的级联逻辑
+            stats['total_passive_deaths'] += stem_stats.get('passive_deaths', 0) + stem_stats.get('pruned_filters_passive', 0)
         
         # 各stage进化
         for layer_name in ['layer1', 'layer2', 'layer3', 'layer4']:
             layer = getattr(self, layer_name)
             for i, block in enumerate(layer):
-                if use_filter_aware_pruning:
-                    # 使用方案A：Filter感知连接剪枝
-                    block_stats = block.evolve_with_filter_aware_pruning(
-                        optimizer,
-                        connection_prune_ratio=connection_prune_ratio,
-                        filter_importance_weight=filter_importance_weight,
-                        filter_grow_ratio=filter_grow_ratio,
-                        connection_grow_ratio=connection_grow_ratio
-                    )
-                else:
-                    block_stats = block.evolve(
-                        optimizer,
-                        filter_prune_ratio=filter_prune_ratio,
-                        connection_prune_ratio=connection_prune_ratio,
-                        filter_grow_ratio=filter_grow_ratio,
-                        connection_grow_ratio=connection_grow_ratio,
-                        enable_passive_death=enable_passive_death
-                    )
+                block_stats = block.evolve(
+                    optimizer,
+                    connection_prune_ratio=connection_prune_ratio,
+                    filter_grow_ratio=filter_grow_ratio,
+                    connection_grow_ratio=connection_grow_ratio,
+                    enable_passive_death=enable_passive_death,
+                    target_filter_ratio=target_filter_ratio,
+                    target_prune_intensity=target_prune_intensity,
+                    max_deaths=max_deaths,
+                )
                 stats[layer_name].append(block_stats)
                 stats['total_passive_deaths'] += block_stats.get('passive_deaths', 0)
         
@@ -283,11 +267,11 @@ class UnifiedLifeResNet(nn.Module):
         if evolve_fc:
             fc_stats = self.fc.evolve(
                 optimizer,
-                neuron_prune_ratio=0,  # 不剪枝FC输出
+                neuron_prune_ratio=0,
                 connection_prune_ratio=connection_prune_ratio,
                 neuron_grow_ratio=0,
                 connection_grow_ratio=connection_grow_ratio,
-                enable_passive_death=False
+                enable_passive_death=False,
             )
             stats['fc'] = fc_stats
         

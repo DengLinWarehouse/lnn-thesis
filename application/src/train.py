@@ -7,12 +7,12 @@
 
 使用方式:
     # 使用配置文件
-    python train.py --config configs/experiments/unified_filter_aware.yaml
+    python train.py --config configs/experiments/unified_budget_targeted.yaml
     
     # 配置文件 + 命令行覆盖
-    python train.py --config configs/experiments/unified_filter_aware.yaml \
+    python train.py --config configs/experiments/unified_budget_targeted.yaml \
         training.epochs=50 \
-        evolution.filter_aware.importance_weight=0.7
+        evolution.budget_targeted.target_filter_ratio=0.05
     
     # 不使用配置文件，使用默认配置 + 命令行参数
     python train.py --epochs 50 --lr 0.001
@@ -22,6 +22,8 @@
 
 import os
 import sys
+import json
+import time
 import argparse
 from pathlib import Path
 from datetime import datetime
@@ -55,13 +57,13 @@ def parse_args():
         epilog="""
 示例:
   # 使用配置文件
-  python train.py --config configs/experiments/unified_filter_aware.yaml
+  python train.py --config configs/experiments/unified_budget_targeted.yaml
   
   # 配置文件 + 覆盖参数
-  python train.py --config configs/experiments/unified_filter_aware.yaml training.epochs=50
+  python train.py --config configs/experiments/unified_budget_targeted.yaml training.epochs=50
   
   # 仅使用默认配置 + 命令行参数
-  python train.py --epochs 50 --lr 0.001 --use-filter-aware
+  python train.py --epochs 50 --lr 0.001 --target-filter-ratio 0.05
         """
     )
     
@@ -89,12 +91,12 @@ def parse_args():
                         help='GPU编号')
     
     # 进化配置
-    parser.add_argument('--use-filter-aware', action='store_true',
-                        help='启用Filter感知剪枝（方案A）')
     parser.add_argument('--no-evolution', action='store_true',
                         help='禁用进化')
-    parser.add_argument('--alpha', type=float, default=None,
-                        help='Filter重要性权重α')
+    parser.add_argument('--target-filter-ratio', type=float, default=None,
+                        help='定向灭活目标Filter比例（0=禁用，0.05=5%%）')
+    parser.add_argument('--target-prune-intensity', type=float, default=None,
+                        help='目标Filter连接剪枝强度（如0.9=90%%）')
     
     # 输出配置
     parser.add_argument('--output-dir', type=str, default=None,
@@ -154,12 +156,12 @@ def build_config(args) -> dict:
         cli_overrides['device.type'] = args.device
     if args.gpu_id is not None:
         cli_overrides['device.gpu_id'] = args.gpu_id
-    if args.use_filter_aware:
-        cli_overrides['evolution.filter_aware.enabled'] = True
     if args.no_evolution:
         cli_overrides['evolution.enabled'] = False
-    if args.alpha is not None:
-        cli_overrides['evolution.filter_aware.importance_weight'] = args.alpha
+    if args.target_filter_ratio is not None:
+        cli_overrides['evolution.budget_targeted.target_filter_ratio'] = args.target_filter_ratio
+    if args.target_prune_intensity is not None:
+        cli_overrides['evolution.budget_targeted.target_prune_intensity'] = args.target_prune_intensity
     if args.output_dir is not None:
         cli_overrides['output.save_dir'] = args.output_dir
     if args.no_record:
@@ -227,30 +229,36 @@ def build_model(config: dict, device):
     
     print(f"正在构建模型: {model_type}")
     
+    def _parse_depth(type_name: str) -> int:
+        if '101' in type_name:
+            return 101
+        if '50' in type_name:
+            return 50
+        # CT 项目当前默认对齐 ResNet-50/101
+        return 50
+
+    depth = _parse_depth(model_type)
+
     # 根据模型类型导入和构建
     if 'Unified' in model_type:
-        from models.lnn.networks.unified_life_resnet import UnifiedLifeResNet
-        model = UnifiedLifeResNet(
-            num_classes=num_classes,
-            in_channels=in_channels,
-            depth=50 if '50' in model_type else 34
-        )
+        from models.lnn.networks import UnifiedLifeResNet50, UnifiedLifeResNet101
+        ModelClass = UnifiedLifeResNet101 if depth == 101 else UnifiedLifeResNet50
+        model = ModelClass(num_classes=num_classes, in_channels=in_channels)
     elif 'Connection' in model_type:
-        from models.lnn.networks.connection_life_resnet import ConnectionLifeResNet
-        model = ConnectionLifeResNet(
-            num_classes=num_classes,
-            in_channels=in_channels,
-            depth=50 if '50' in model_type else 34
-        )
+        # 配置系统中的 “ConnectionLifeResNetXX” 对齐到 SparseLifeResNetXX（连接级进化）
+        from models.lnn.networks import SparseLifeResNet50, SparseLifeResNet101
+        ModelClass = SparseLifeResNet101 if depth == 101 else SparseLifeResNet50
+        model = ModelClass(num_classes=num_classes, in_channels=in_channels)
     elif 'Filter' in model_type:
-        from models.lnn.networks.filter_life_resnet import FilterLifeResNet
-        model = FilterLifeResNet(
-            num_classes=num_classes,
-            in_channels=in_channels,
-            depth=50 if '50' in model_type else 34
-        )
+        # 配置系统中的 “FilterLifeResNetXX” 对齐到 LifeResNetXX（Filter/神经元级进化）
+        from models.lnn.networks import LifeResNet50, LifeResNet101
+        ModelClass = LifeResNet101 if depth == 101 else LifeResNet50
+        model = ModelClass(num_classes=num_classes, in_channels=in_channels)
     else:
-        raise ValueError(f"未知的模型类型: {model_type}")
+        raise ValueError(
+            f"未知的模型类型: {model_type}. "
+            f"请使用 UnifiedLifeResNet50/101、ConnectionLifeResNet50/101、FilterLifeResNet50/101 等配置名。"
+        )
     
     model = model.to(device)
     print(f"[OK] Model loaded to {device}")
@@ -432,7 +440,12 @@ def validate(model, val_loader, criterion, device):
 
 
 def evolve_model(model, optimizer, config, epoch):
-    """执行模型进化"""
+    """执行模型进化
+    
+    连接剪枝策略由 target_filter_ratio 控制：
+    - target_filter_ratio > 0：预算化定向灭活（对弱Filter施加硬配额）
+    - target_filter_ratio = 0：纯连接重要性剪枝
+    """
     evo_config = config.get('evolution', {})
     
     if not evo_config.get('enabled', True):
@@ -453,34 +466,216 @@ def evolve_model(model, optimizer, config, epoch):
     # 获取进化参数
     prune_config = evo_config.get('pruning', {})
     grow_config = evo_config.get('growth', {})
-    filter_aware_config = evo_config.get('filter_aware', {})
+    budget_targeted_config = evo_config.get('budget_targeted', {})
     
     conn_prune = prune_config.get('connection_ratio', 0.1)
-    filter_prune = prune_config.get('filter_ratio', 0.0)
     conn_grow = grow_config.get('connection_ratio', 0.05)
     filter_grow = grow_config.get('filter_ratio', 0.05)
-    use_filter_aware = filter_aware_config.get('enabled', False)
-    alpha = filter_aware_config.get('importance_weight', 0.5)
     
+    # 定向灭活参数（target_filter_ratio=0 表示禁用）
+    target_filter_ratio = budget_targeted_config.get('target_filter_ratio', 0.05)
+    target_prune_intensity = budget_targeted_config.get('target_prune_intensity', 0.9)
+    max_deaths = budget_targeted_config.get('max_deaths', -1)
+    
+    # 日志打印
     print(f"  [进化] 连接剪枝率={conn_prune}, 连接生长率={conn_grow}")
     print(f"         Filter生长率={filter_grow}")
-    if use_filter_aware:
-        print(f"         Filter感知剪枝: α={alpha}")
+    if target_filter_ratio > 0:
+        print(f"         定向灭活: target_ratio={target_filter_ratio}, "
+              f"intensity={target_prune_intensity}")
+    else:
+        print(f"         纯连接重要性剪枝（定向灭活已禁用）")
     
     # 调用模型的进化方法
     if hasattr(model, 'evolve'):
         stats = model.evolve(
             optimizer=optimizer,
             connection_prune_ratio=conn_prune,
-            filter_prune_ratio=filter_prune,
             connection_grow_ratio=conn_grow,
             filter_grow_ratio=filter_grow,
-            use_filter_aware_pruning=use_filter_aware,
-            filter_importance_weight=alpha
+            target_filter_ratio=target_filter_ratio,
+            target_prune_intensity=target_prune_intensity,
+            max_deaths=max_deaths,
         )
+        
+        # 打印被动死亡统计（A' 的核心观测指标）
+        passive_deaths = stats.get('total_passive_deaths', 0)
+        if passive_deaths > 0:
+            print(f"         被动死亡 Filter 数: {passive_deaths}")
+        
         return stats
     
     return {}
+
+
+def run_training(config: dict) -> dict:
+    """
+    执行一次完整训练，返回结果摘要。
+    
+    可被 main() 调用，也可被 auto_hpo.py 等外部工具调用。
+    
+    Args:
+        config: 完整的实验配置字典
+    
+    Returns:
+        结果摘要字典，包含：
+        - best_val_acc: 最佳验证准确率
+        - final_val_acc: 最终验证准确率
+        - best_val_loss: 最佳验证损失
+        - best_epoch: 最佳 epoch 编号
+        - final_connection_sparsity: 最终连接稀疏度
+        - final_filter_sparsity: 最终 Filter 稀疏度
+        - total_passive_deaths: 总被动死亡 Filter 数
+        - total_epochs: 实际训练轮数
+        - training_time_seconds: 训练耗时（秒）
+        - save_dir: 实验保存目录
+    """
+    start_time = time.time()
+    
+    # 1. 设置
+    setup_seed(config)
+    device = setup_device(config)
+    
+    # 2. 构建组件
+    print("\n构建组件:")
+    model = build_model(config, device)
+    
+    # 挂载重要性评估梯度钩子（必须在训练开始前调用）
+    # 钩子在反向传播时更新 connection_importance（Taylor一阶）和 fisher_accumulator（Filter级Fisher信息）
+    # 不挂载则所有重要性评估失效，剪枝决策退化为基于初始|w|的静态排序
+    if hasattr(model, 'attach_importance_hooks'):
+        model.attach_importance_hooks()
+        print("[OK] Importance hooks attached")
+    
+    optimizer = build_optimizer(model, config)
+    scheduler = build_scheduler(optimizer, config)
+    train_loader, val_loader = build_dataloader(config)
+    
+    if train_loader is None:
+        raise RuntimeError("Data loading failed, check data path")
+    
+    criterion = nn.CrossEntropyLoss()
+    
+    # 3. 保存配置快照
+    exp_name = config.get('experiment', {}).get('name')
+    save_dir = Path(config.get('output', {}).get('save_dir', './experiments')) / exp_name
+    save_dir.mkdir(parents=True, exist_ok=True)
+    save_config_snapshot(config, save_dir)
+    print(f"\n[OK] Experiment dir: {save_dir}")
+    
+    # 4. 训练循环
+    epochs = config.get('training', {}).get('epochs', 100)
+    best_acc = 0.0
+    best_loss = float('inf')
+    best_epoch = 0
+    total_passive_deaths = 0
+    final_val_acc = 0.0
+    final_val_loss = 0.0
+    
+    print("\n" + "=" * 60)
+    print("  开始训练")
+    print("=" * 60)
+    
+    for epoch in range(epochs):
+        print(f"\n{'='*20} Epoch {epoch + 1}/{epochs} {'='*20}")
+        
+        # 训练
+        train_loss, train_acc = train_epoch(
+            model, train_loader, criterion, optimizer, device, config
+        )
+        
+        # 验证
+        val_loss, val_acc = validate(model, val_loader, criterion, device)
+        final_val_acc = val_acc
+        final_val_loss = val_loss
+        
+        # 学习率调度
+        if scheduler:
+            if isinstance(scheduler, optim.lr_scheduler.ReduceLROnPlateau):
+                scheduler.step(val_acc)
+            else:
+                scheduler.step()
+        
+        current_lr = optimizer.param_groups[0]['lr']
+        
+        print(f"  训练 - Loss: {train_loss:.4f}, Acc: {train_acc:.2f}%")
+        print(f"  验证 - Loss: {val_loss:.4f}, Acc: {val_acc:.2f}%")
+        print(f"  学习率: {current_lr:.6f}")
+        
+        # 进化
+        evo_stats = evolve_model(model, optimizer, config, epoch)
+        if evo_stats:
+            passive_deaths = evo_stats.get('total_passive_deaths', 0)
+            total_passive_deaths += passive_deaths
+            print(f"  进化统计: {evo_stats}")
+        
+        # 保存最佳模型
+        if val_acc > best_acc:
+            best_acc = val_acc
+            best_loss = val_loss
+            best_epoch = epoch
+            if config.get('output', {}).get('save_best', True):
+                torch.save({
+                    'epoch': epoch,
+                    'model_state_dict': model.state_dict(),
+                    'optimizer_state_dict': optimizer.state_dict(),
+                    'val_acc': val_acc,
+                    'config': config,
+                }, save_dir / 'best_model.pth')
+                print(f"  [SAVED] Best model (Acc: {val_acc:.2f}%)")
+    
+    # 5. 保存最终模型
+    if config.get('output', {}).get('save_last', True):
+        torch.save({
+            'epoch': epochs,
+            'model_state_dict': model.state_dict(),
+            'optimizer_state_dict': optimizer.state_dict(),
+            'val_acc': final_val_acc,
+            'config': config,
+        }, save_dir / 'last_model.pth')
+    
+    training_time = time.time() - start_time
+    
+    # 6. 获取最终稀疏度
+    final_conn_sparsity = 0.0
+    final_filter_sparsity = 0.0
+    if hasattr(model, 'connection_sparsity'):
+        final_conn_sparsity = model.connection_sparsity
+    if hasattr(model, 'filter_sparsity'):
+        final_filter_sparsity = model.filter_sparsity
+    
+    # 7. 构建结果摘要
+    summary = {
+        'experiment_name': exp_name,
+        'best_val_acc': best_acc,
+        'best_val_loss': best_loss,
+        'best_epoch': best_epoch,
+        'final_val_acc': final_val_acc,
+        'final_val_loss': final_val_loss,
+        'final_connection_sparsity': final_conn_sparsity,
+        'final_filter_sparsity': final_filter_sparsity,
+        'total_passive_deaths': total_passive_deaths,
+        'total_epochs': epochs,
+        'training_time_seconds': round(training_time, 1),
+        'save_dir': str(save_dir),
+        'target_filter_ratio': config.get('evolution', {}).get('budget_targeted', {}).get('target_filter_ratio', 0),
+        'target_prune_intensity': config.get('evolution', {}).get('budget_targeted', {}).get('target_prune_intensity', 0),
+        'connection_prune_ratio': config.get('evolution', {}).get('pruning', {}).get('connection_ratio', 0),
+        'learning_rate': config.get('training', {}).get('optimizer', {}).get('lr', 0),
+    }
+    
+    # 8. 写入 summary.json
+    summary_path = save_dir / 'summary.json'
+    with open(summary_path, 'w', encoding='utf-8') as f:
+        json.dump(summary, f, ensure_ascii=False, indent=2)
+    print(f"  [SAVED] Summary: {summary_path}")
+    
+    print("\n" + "=" * 60)
+    print(f"  训练完成！最佳验证准确率: {best_acc:.2f}%")
+    print(f"  实验保存在: {save_dir}")
+    print("=" * 60)
+    
+    return summary
 
 
 def main():
@@ -513,94 +708,10 @@ def main():
         print("\n[OK] Dry run completed (no actual training)")
         return
     
-    # 4. 设置
-    setup_seed(config)
-    device = setup_device(config)
+    # 4. 执行训练
+    result = run_training(config)
     
-    # 5. 构建组件
-    print("\n构建组件:")
-    model = build_model(config, device)
-    optimizer = build_optimizer(model, config)
-    scheduler = build_scheduler(optimizer, config)
-    train_loader, val_loader = build_dataloader(config)
-    
-    if train_loader is None:
-        print("[ERROR] Data loading failed, check data path")
-        return
-    
-    criterion = nn.CrossEntropyLoss()
-    
-    # 6. 保存配置快照
-    exp_name = config.get('experiment', {}).get('name')
-    save_dir = Path(config.get('output', {}).get('save_dir', './experiments')) / exp_name
-    save_dir.mkdir(parents=True, exist_ok=True)
-    save_config_snapshot(config, save_dir)
-    print(f"\n[OK] Experiment dir: {save_dir}")
-    
-    # 7. 训练循环
-    epochs = config.get('training', {}).get('epochs', 100)
-    best_acc = 0.0
-    
-    print("\n" + "=" * 60)
-    print("  开始训练")
-    print("=" * 60)
-    
-    for epoch in range(epochs):
-        print(f"\n{'='*20} Epoch {epoch + 1}/{epochs} {'='*20}")
-        
-        # 训练
-        train_loss, train_acc = train_epoch(
-            model, train_loader, criterion, optimizer, device, config
-        )
-        
-        # 验证
-        val_loss, val_acc = validate(model, val_loader, criterion, device)
-        
-        # 学习率调度
-        if scheduler:
-            if isinstance(scheduler, optim.lr_scheduler.ReduceLROnPlateau):
-                scheduler.step(val_acc)
-            else:
-                scheduler.step()
-        
-        current_lr = optimizer.param_groups[0]['lr']
-        
-        print(f"  训练 - Loss: {train_loss:.4f}, Acc: {train_acc:.2f}%")
-        print(f"  验证 - Loss: {val_loss:.4f}, Acc: {val_acc:.2f}%")
-        print(f"  学习率: {current_lr:.6f}")
-        
-        # 进化
-        evo_stats = evolve_model(model, optimizer, config, epoch)
-        if evo_stats:
-            print(f"  进化统计: {evo_stats}")
-        
-        # 保存最佳模型
-        if val_acc > best_acc:
-            best_acc = val_acc
-            if config.get('output', {}).get('save_best', True):
-                torch.save({
-                    'epoch': epoch,
-                    'model_state_dict': model.state_dict(),
-                    'optimizer_state_dict': optimizer.state_dict(),
-                    'val_acc': val_acc,
-                    'config': config,
-                }, save_dir / 'best_model.pth')
-                print(f"  [SAVED] Best model (Acc: {val_acc:.2f}%)")
-    
-    # 8. 保存最终模型
-    if config.get('output', {}).get('save_last', True):
-        torch.save({
-            'epoch': epochs,
-            'model_state_dict': model.state_dict(),
-            'optimizer_state_dict': optimizer.state_dict(),
-            'val_acc': val_acc,
-            'config': config,
-        }, save_dir / 'last_model.pth')
-    
-    print("\n" + "=" * 60)
-    print(f"  训练完成！最佳验证准确率: {best_acc:.2f}%")
-    print(f"  实验保存在: {save_dir}")
-    print("=" * 60)
+    return result
 
 
 if __name__ == '__main__':
