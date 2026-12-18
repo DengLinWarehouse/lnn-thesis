@@ -1,0 +1,13 @@
+Life Neural Network — LNN Thesis
+Copyright 2025–2026 DengLinWarehouse
+
+The integrated project includes components developed in the LNN and
+DynamicPhysicalSparsity projects. Their MIT notices are reproduced in
+LICENSES/LNN.txt and LICENSES/DynamicPhysicalSparsity.txt.
+Copyright (c) 2024-2025 LNN Authors
+
+The application and the later pruning core reuse monitoring components
+from DynamicPhysicalSparsity, including gradient flow, mitosis tracking,
+RCC analysis and topology metrics. The original notices remain applicable.
+Third-party packages are governed by their respective licenses.
+See LICENSES/README.md for scope and historical license information.
