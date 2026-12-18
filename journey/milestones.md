@@ -17,3 +17,4 @@
 | 2026-02-28 | app | [长训练崩溃、保护措施与调参边界](https://github.com/DengLinWarehouse/lnn-thesis/commit/71129ab55379edef5a0860bf5025e3693cdafb70) |
 | 2026-03-21 | app | [从服务器排错到识别演示系统](https://github.com/DengLinWarehouse/lnn-thesis/commit/205997439f524c70820c7ad87eb905e1d1dd0586) |
 | 2026-04-19 | app | [统一基线与消融对照，固定应用交付候选](https://github.com/DengLinWarehouse/lnn-thesis/commit/8b2e96f6d7cdd3cb77c909f4994a13e76640210d) |
+| 2026-06-17 | core | [抽出通用剪枝核心，记录仍未完成的验证](https://github.com/DengLinWarehouse/lnn-thesis/commit/e8b64618bb9fa5d9c3b0185b1bd28d3bc9dcdab9) |

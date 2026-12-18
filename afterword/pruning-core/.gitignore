@@ -1,0 +1,46 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Build artifacts
+build/
+dist/
+
+# Experiment artifacts
+/experiments/
+/outputs/
+/checkpoints/
+/analysis_output/
+/analysis_cache/
+
+# Agent runtime state
+.agent-state/
+*.pth
+*.pt
+*.ckpt
+*.onnx
+
+# Data
+/data/
+/datasets/
+/input_data/
+*.zip
+*.tar
+*.tar.gz
+
+# System / editor
+.DS_Store
+.idea/
+.vscode/
+*.swp
+*.tmp
+*.log

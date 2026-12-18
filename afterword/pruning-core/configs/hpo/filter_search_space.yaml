@@ -1,0 +1,25 @@
+study:
+  name: filter_dynamic_physical_pruning
+  direction: maximize
+  metric: best_val_acc
+  storage: sqlite:///experiments/hpo_filter/study.db
+
+base_config: ../experiments/filter_evolution.yaml
+output_dir: experiments/hpo_filter
+
+trial:
+  epochs_per_trial: 30
+
+parameters:
+  evolution.pruning.filter_ratio:
+    type: float
+    low: 0.03
+    high: 0.15
+  evolution.growth.filter_ratio:
+    type: float
+    low: 0.01
+    high: 0.08
+  training.optimizer.lr:
+    type: log_float
+    low: 0.0001
+    high: 0.01
