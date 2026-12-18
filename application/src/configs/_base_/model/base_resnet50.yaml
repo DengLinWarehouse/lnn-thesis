@@ -1,0 +1,16 @@
+# ============================================================
+# 标准 ResNet50 基线模型配置
+# ============================================================
+# 说明：用于论文基线对照组，不启用任何动态进化
+
+model:
+  type: BaseResNet50
+  in_channels: 3
+  pretrained: false
+
+  init:
+    weight_init: kaiming_normal
+    bias_init: zeros
+
+  structure:
+    initial_sparsity: 0.0

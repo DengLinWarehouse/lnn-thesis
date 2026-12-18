@@ -1,0 +1,20 @@
+# ============================================================
+# 实验配置：无状态迁移（表5-12 对照组）
+# ============================================================
+# 目的：保持 Unified 主实验的结构进化策略不变，只在每次进化后重置优化器状态，
+# 作为“无状态迁移”消融。
+
+_base_:
+  - ./unified_budget_targeted.yaml
+
+experiment:
+  name: no_state_migration
+  description: "无状态迁移消融（每次进化后重置优化器状态）"
+  tags:
+    - unified
+    - no_state_migration
+    - ablation
+
+evolution:
+  optimizer:
+    reset_on_evolve: true

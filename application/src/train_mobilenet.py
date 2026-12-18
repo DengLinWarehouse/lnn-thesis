@@ -22,15 +22,17 @@ import sys
 import argparse
 import time
 import json
+import random
 from datetime import datetime
 from pathlib import Path
 
 import torch
 import torch.nn as nn
 from torch.optim import Adam, SGD
-from torch.optim.lr_scheduler import CosineAnnealingLR, StepLR
+from torch.optim.lr_scheduler import CosineAnnealingLR
 from torchvision import models
 from tqdm import tqdm
+import numpy as np
 
 # 添加路径
 SRC_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -38,6 +40,21 @@ if SRC_DIR not in sys.path:
     sys.path.insert(0, SRC_DIR)
 
 from data import get_loaders
+
+
+DEFAULT_CLASS_NAMES = ['COVID', 'Normal', 'Viral_Pneumonia']
+
+
+def setup_seed(seed):
+    """设置随机种子，保证多次重复实验可追踪。"""
+    torch.manual_seed(seed)
+    if torch.cuda.is_available():
+        torch.cuda.manual_seed_all(seed)
+    np.random.seed(seed)
+    random.seed(seed)
+    if hasattr(torch.backends, 'cudnn'):
+        torch.backends.cudnn.deterministic = True
+        torch.backends.cudnn.benchmark = False
 
 
 def count_parameters(model):
@@ -116,12 +133,15 @@ def train_epoch(model, loader, criterion, optimizer, device):
 
 
 @torch.no_grad()
-def validate(model, loader, criterion, device):
-    """验证"""
+def validate(model, loader, criterion, device, num_classes=3):
+    """验证并返回逐类统计信息。"""
     model.eval()
     total_loss = 0.0
     correct = 0
     total = 0
+    confusion = [[0] * num_classes for _ in range(num_classes)]
+    class_total = [0] * num_classes
+    class_correct = [0] * num_classes
     
     for images, labels in loader:
         images, labels = images.to(device), labels.to(device)
@@ -132,8 +152,48 @@ def validate(model, loader, criterion, device):
         _, predicted = outputs.max(1)
         total += labels.size(0)
         correct += predicted.eq(labels).sum().item()
-    
-    return total_loss / len(loader), correct / total
+
+        preds = predicted.cpu().tolist()
+        targets = labels.cpu().tolist()
+        for target, pred in zip(targets, preds):
+            if 0 <= target < num_classes and 0 <= pred < num_classes:
+                confusion[target][pred] += 1
+                class_total[target] += 1
+                if target == pred:
+                    class_correct[target] += 1
+
+    per_class_acc = [
+        (100.0 * class_correct[i] / class_total[i]) if class_total[i] > 0 else 0.0
+        for i in range(num_classes)
+    ]
+
+    return total_loss / len(loader), correct / total, per_class_acc, confusion
+
+
+def compute_class_metrics(confusion, class_names):
+    """根据混淆矩阵计算逐类 precision/recall/F1。"""
+    metrics = []
+    for idx, row in enumerate(confusion):
+        tp = row[idx]
+        fp = sum(confusion[r][idx] for r in range(len(confusion))) - tp
+        fn = sum(row) - tp
+        support = sum(row)
+        precision = tp / (tp + fp) if (tp + fp) > 0 else 0.0
+        recall = tp / (tp + fn) if (tp + fn) > 0 else 0.0
+        denom = precision + recall
+        f1 = (2.0 * precision * recall / denom) if denom > 0 else 0.0
+        metrics.append({
+            'class': class_names[idx] if idx < len(class_names) else f'class_{idx}',
+            'index': idx,
+            'precision': precision,
+            'recall': recall,
+            'f1': f1,
+            'support': support,
+            'tp': tp,
+            'fp': fp,
+            'fn': fn,
+        })
+    return metrics
 
 
 @torch.no_grad()
@@ -151,7 +211,12 @@ def measure_inference_time(model, device, input_size=(1, 3, 224, 224), num_runs=
         dict: 包含平均推理时间、FPS等
     """
     model.eval()
-    dummy_input = torch.randn(*input_size).to(device)
+    dummy_input = torch.randn(*input_size, device=device)
+
+    inference_peak_memory_mb = None
+    if device.type == 'cuda':
+        torch.cuda.empty_cache()
+        torch.cuda.reset_peak_memory_stats(device)
     
     # 预热
     for _ in range(10):
@@ -172,10 +237,14 @@ def measure_inference_time(model, device, input_size=(1, 3, 224, 224), num_runs=
     avg_time = (end_time - start_time) / num_runs * 1000  # ms
     fps = 1000 / avg_time
     
+    if device.type == 'cuda':
+        inference_peak_memory_mb = torch.cuda.max_memory_allocated(device) / (1024 ** 2)
+
     return {
         'avg_inference_time_ms': avg_time,
         'fps': fps,
-        'num_runs': num_runs
+        'num_runs': num_runs,
+        'inference_gpu_memory_mb': inference_peak_memory_mb,
     }
 
 
@@ -189,10 +258,18 @@ def main():
     parser.add_argument('--optimizer', type=str, default='adam', choices=['adam', 'sgd'], help='优化器')
     parser.add_argument('--name', type=str, default=None, help='实验名称')
     parser.add_argument('--save-dir', type=str, default='experiments/mobilenet', help='保存目录')
+    parser.add_argument('--seed', type=int, default=42, help='随机种子')
+    parser.add_argument('--gpu-id', type=int, default=0, help='GPU编号')
+    parser.add_argument('--profile-runs', type=int, default=100, help='推理测速迭代次数')
     args = parser.parse_args()
-    
+
+    setup_seed(args.seed)
+
     # 设备
-    device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
+    if torch.cuda.is_available():
+        device = torch.device(f'cuda:{args.gpu_id}')
+    else:
+        device = torch.device('cpu')
     print(f"使用设备: {device}")
     
     # 实验目录
@@ -201,10 +278,19 @@ def main():
     save_dir = project_root / args.save_dir / exp_name
     save_dir.mkdir(parents=True, exist_ok=True)
     print(f"实验目录: {save_dir}")
+    start_time = time.time()
+    if device.type == 'cuda':
+        try:
+            torch.cuda.reset_peak_memory_stats(device)
+        except RuntimeError:
+            pass
     
     # 数据加载
     print("\n加载数据...")
-    train_loader, test_loader = get_loaders(mode='lnn', batch_size=args.batch_size)
+    train_loader, test_loader = get_loaders(
+        mode='lnn',
+        batch_size=args.batch_size,
+    )
     if train_loader is None:
         print("数据加载失败！")
         return
@@ -247,6 +333,10 @@ def main():
     
     best_acc = 0.0
     best_epoch = 0
+    best_confusion = None
+    best_per_class_acc = None
+    best_class_metrics = None
+    class_names = DEFAULT_CLASS_NAMES[:args.num_classes]
     
     # 保存配置
     config = {
@@ -257,6 +347,8 @@ def main():
         'batch_size': args.batch_size,
         'lr': args.lr,
         'optimizer': args.optimizer,
+        'seed': args.seed,
+        'gpu_id': args.gpu_id if device.type == 'cuda' else None,
         'initial_params': params['total'],
         'model_size_mb': model_size
     }
@@ -273,7 +365,10 @@ def main():
         train_loss, train_acc = train_epoch(model, train_loader, criterion, optimizer, device)
         
         # 验证
-        val_loss, val_acc = validate(model, test_loader, criterion, device)
+        val_loss, val_acc, per_class_acc, confusion = validate(
+            model, test_loader, criterion, device, num_classes=args.num_classes
+        )
+        class_metrics = compute_class_metrics(confusion, class_names)
         
         # 更新学习率
         scheduler.step()
@@ -295,13 +390,16 @@ def main():
         if val_acc > best_acc:
             best_acc = val_acc
             best_epoch = epoch + 1
+            best_confusion = [row[:] for row in confusion]
+            best_per_class_acc = list(per_class_acc)
+            best_class_metrics = [dict(item) for item in class_metrics]
             torch.save({
                 'epoch': epoch,
                 'model_state_dict': model.state_dict(),
                 'optimizer_state_dict': optimizer.state_dict(),
                 'val_acc': val_acc,
                 'val_loss': val_loss,
-            }, save_dir / 'best.pth')
+            }, save_dir / 'best_model.pth')
             print(f"  ★ 新最佳模型已保存 (Acc: {val_acc:.4f})")
     
     print("=" * 70)
@@ -313,28 +411,88 @@ def main():
         'optimizer_state_dict': optimizer.state_dict(),
         'val_acc': val_acc,
         'val_loss': val_loss,
-    }, save_dir / 'final.pth')
+    }, save_dir / 'last_model.pth')
     
     # 测量推理时间
     print("\n测量推理性能...")
-    inference_stats = measure_inference_time(model, device)
+    inference_stats = measure_inference_time(
+        model,
+        device,
+        input_size=(1, 3, 224, 224),
+        num_runs=args.profile_runs,
+    )
     print(f"  平均推理时间: {inference_stats['avg_inference_time_ms']:.2f} ms")
     print(f"  FPS: {inference_stats['fps']:.1f}")
+    training_time_seconds = round(time.time() - start_time, 1)
+    peak_gpu_memory_mb = None
+    if device.type == 'cuda':
+        try:
+            peak_gpu_memory_mb = round(torch.cuda.max_memory_allocated(device) / (1024 ** 2), 2)
+        except RuntimeError:
+            peak_gpu_memory_mb = None
+
+    final_class_metrics = compute_class_metrics(confusion, class_names)
+    if not best_class_metrics:
+        best_confusion = [row[:] for row in confusion]
+        best_per_class_acc = list(per_class_acc)
+        best_class_metrics = [dict(item) for item in final_class_metrics]
+
+    def _macro(metric_key):
+        values = [float(item.get(metric_key, 0.0)) for item in best_class_metrics]
+        return sum(values) / len(values) if values else 0.0
+
+    best_macro_precision = _macro('precision')
+    best_macro_recall = _macro('recall')
+    best_macro_f1 = _macro('f1')
     
     # 保存训练历史和最终结果
     summary = {
+        'experiment_name': exp_name,
         'best_val_acc': best_acc,
         'best_epoch': best_epoch,
         'final_val_acc': val_acc,
         'final_val_loss': val_loss,
         'total_params': params['total'],
         'model_size_mb': model_size,
+        'training_time_seconds': training_time_seconds,
+        'peak_gpu_memory_mb': peak_gpu_memory_mb,
+        'inference_gpu_memory_mb': inference_stats['inference_gpu_memory_mb'],
+        'best_macro_precision': best_macro_precision * 100.0,
+        'best_macro_recall': best_macro_recall * 100.0,
+        'best_macro_f1': best_macro_f1 * 100.0,
+        'best_per_class_acc': {
+            class_names[i] if i < len(class_names) else f'class_{i}': round(best_per_class_acc[i], 4)
+            for i in range(args.num_classes)
+        },
+        'final_per_class_acc': {
+            class_names[i] if i < len(class_names) else f'class_{i}': round(per_class_acc[i], 4)
+            for i in range(args.num_classes)
+        },
         'inference_time_ms': inference_stats['avg_inference_time_ms'],
         'fps': inference_stats['fps'],
+        'profile_runs': args.profile_runs,
         'history': history
     }
-    with open(save_dir / 'summary.json', 'w') as f:
+    with open(save_dir / 'summary.json', 'w', encoding='utf-8') as f:
         json.dump(summary, f, indent=2)
+
+    with open(save_dir / 'training_history.json', 'w', encoding='utf-8') as f:
+        json.dump({
+            'experiment_name': exp_name,
+            'total_epochs': args.epochs,
+            'actual_epochs': args.epochs,
+            'history': history,
+        }, f, indent=2)
+
+    final_detail = {
+        'class_names': class_names,
+        'best_confusion_matrix': best_confusion,
+        'final_confusion_matrix': confusion,
+        'best_class_metrics': best_class_metrics,
+        'final_class_metrics': final_class_metrics,
+    }
+    with open(save_dir / 'final_detail.json', 'w', encoding='utf-8') as f:
+        json.dump(final_detail, f, indent=2)
     
     print("\n" + "=" * 70)
     print("训练完成！")

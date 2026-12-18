@@ -16,3 +16,4 @@
 | 2026-02-13 | app | [纠正概率口径，弃用方案 A，选择定向灭活](https://github.com/DengLinWarehouse/lnn-thesis/commit/5a5831275a0b83b27afcd96d1660f4f0eb2e5d59) |
 | 2026-02-28 | app | [长训练崩溃、保护措施与调参边界](https://github.com/DengLinWarehouse/lnn-thesis/commit/71129ab55379edef5a0860bf5025e3693cdafb70) |
 | 2026-03-21 | app | [从服务器排错到识别演示系统](https://github.com/DengLinWarehouse/lnn-thesis/commit/205997439f524c70820c7ad87eb905e1d1dd0586) |
+| 2026-04-19 | app | [统一基线与消融对照，固定应用交付候选](https://github.com/DengLinWarehouse/lnn-thesis/commit/8b2e96f6d7cdd3cb77c909f4994a13e76640210d) |

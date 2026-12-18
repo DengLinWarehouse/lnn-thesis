@@ -1,0 +1,53 @@
+# ============================================================
+# 实验配置：标准 ResNet-50 基线
+# ============================================================
+# 说明：统一训练入口下的论文基线对照组配置
+
+_base_:
+  - ../_base_/default.yaml
+  - ../_base_/model/base_resnet50.yaml
+
+experiment:
+  name: base_resnet50
+  description: "标准ResNet-50基线（无进化）"
+  tags:
+    - base
+    - baseline
+    - thesis
+
+training:
+  epochs: 30
+  optimizer:
+    type: Adam
+    lr: 0.001
+    weight_decay: 0.0001
+  scheduler:
+    type: cosine
+    T_max: 30
+    eta_min: 0.00001
+  warmup:
+    enabled: false
+    epochs: 0
+  cooldown:
+    enabled: false
+    epochs: 0
+
+evolution:
+  enabled: false
+  scheduler:
+    type: none
+  pruning:
+    connection_ratio: 0.0
+    filter_ratio: 0.0
+  growth:
+    connection_ratio: 0.0
+    filter_ratio: 0.0
+  passive_death:
+    enabled: false
+  budget_targeted:
+    target_filter_ratio: 0.0
+    target_prune_intensity: 0.0
+    max_deaths: 0
+
+output:
+  save_dir: ../experiments/真实实验_202604

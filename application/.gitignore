@@ -198,4 +198,4 @@ frontend/out/
 !**/*.md
 !**/README.md
 
-docs/temp.txt
+temp/
