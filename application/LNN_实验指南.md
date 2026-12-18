@@ -100,7 +100,7 @@ W_parent' = W_parent - ε × N_ortho
 │   │   └── lnn_trainer.py         # LNN训练器
 │   │
 │   ├── tools/                     # ★ 分析工具
-│   │   ├── analyze_experiments.py # 实验对比分析
+│   │   ├── analyze_experiments.py # 实验分析 v3.0（7 种分析命令）
 │   │   └── auto_hpo.py           # ★ 自动超参数优化
 │   │
 │   └── utils/                     # 工具模块
@@ -387,32 +387,48 @@ python main.py visualize \
 
 ### 数据分析示例
 
+**推荐方式：使用内置分析工具（v3.0）**
+
+```bash
+# 全量分析（一键生成所有图表和 JSON）
+python src/tools/analyze_experiments.py full -o ./analysis_output
+
+# 单独对比
+python src/tools/analyze_experiments.py compare LNN_xxx Base_xxx -o ./analysis_output
+
+# 单实验训练曲线（6 子图）
+python src/tools/analyze_experiments.py curves LNN_xxx -o ./analysis_output
+
+# 混淆矩阵
+python src/tools/analyze_experiments.py confusion LNN_xxx -o ./analysis_output
+```
+
+**手动代码方式（使用 training_history.json）**：
+
 ```python
-import pandas as pd
+import json
 import matplotlib.pyplot as plt
 
-# 读取训练日志
-lnn_log = pd.read_csv('experiments/LNN_xxx/training_log.csv')
-base_log = pd.read_csv('experiments/Base_xxx/training_log.csv')
+with open('experiments/LNN_xxx/training_history.json') as f:
+    lnn = json.load(f)['history']
+with open('experiments/Base_xxx/training_history.json') as f:
+    base = json.load(f)['history']
 
-# 对比准确率曲线
 plt.figure(figsize=(12, 5))
 plt.subplot(1, 2, 1)
-plt.plot(lnn_log['Epoch'], lnn_log['TestAcc'], label='LNN', color='blue')
-plt.plot(base_log['Epoch'], base_log['TestAcc'], label='Base', color='red')
+plt.plot([r['epoch'] for r in lnn], [r['val_acc'] for r in lnn], label='LNN')
+plt.plot([r['epoch'] for r in base], [r['val_acc'] for r in base], label='Base')
 plt.xlabel('Epoch')
-plt.ylabel('Test Accuracy (%)')
+plt.ylabel('Validation Accuracy (%)')
 plt.legend()
 plt.title('Accuracy Comparison')
 
-# 参数量演化
 plt.subplot(1, 2, 2)
-plt.plot(lnn_log['Epoch'], lnn_log['Params']/1e6, label='LNN')
-plt.axhline(base_log['Params'].iloc[0]/1e6, color='red', linestyle='--', label='Base')
+plt.plot([r['epoch'] for r in lnn], [r['connection_sparsity'] for r in lnn], label='LNN Sparsity')
 plt.xlabel('Epoch')
-plt.ylabel('Parameters (M)')
+plt.ylabel('Connection Sparsity')
 plt.legend()
-plt.title('Parameter Evolution')
+plt.title('Sparsity Evolution')
 
 plt.tight_layout()
 plt.savefig('comparison_figure.png', dpi=300)

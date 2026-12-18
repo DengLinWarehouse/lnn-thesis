@@ -2,11 +2,22 @@
 # AutoHPO 搜索空间：神经元级进化策略
 # ============================================================
 # 说明：探索 Filter 级的剪枝/生长率和定向灭活参数
-# 连接剪枝率固定为默认值，专注搜索 Filter 级参数
+#
+# v2 (2026-02-25): 根据 6 次神经元级进化实验数据调整
+#   - 所有 100 epoch 的 trial 均崩溃（val_acc 退化至 34.19%）
+#   - 根因：连接剪枝率固定0.1过高 + filter进化过于激进
+#   - 修复：降低连接剪枝率(固定0.05), 收窄定向灭活强度
+#   - 配合 train.py 新增的保护机制（稀疏度上限、NaN早停等）
 #
 # 创建日期: 2026-02-13
+# 更新日期: 2026-02-25
 
 base_config: configs/experiments/unified_budget_targeted.yaml
+
+# 固定覆盖：降低连接剪枝率以防止崩溃
+# 旧版默认0.1导致所有神经元级trial崩溃
+fixed_overrides:
+  evolution.pruning.connection_ratio: 0.05
 
 objective:
   metric: best_val_acc
@@ -16,29 +27,29 @@ search_space:
   # === 定向灭活（控制 Filter 死亡行为） ===
   evolution.budget_targeted.target_filter_ratio:
     type: float
-    low: 0.01
-    high: 0.15
-    description: "定向灭活目标Filter比例"
+    low: 0.02
+    high: 0.12                    # 降低上限：过高导致过度死亡
+    description: "定向灭活目标Filter比例（保守区间）"
 
   evolution.budget_targeted.target_prune_intensity:
     type: float
-    low: 0.7
-    high: 1.0
-    description: "目标Filter连接剪枝强度"
+    low: 0.65                     # 降低下限：允许更温和的剪枝
+    high: 0.85                    # 降低上限：0.88+加速崩溃
+    description: "目标Filter连接剪枝强度（温和区间）"
 
   # === Filter 生长 ===
   evolution.growth.filter_ratio:
     type: float
-    low: 0.01
-    high: 0.15
+    low: 0.02
+    high: 0.10                    # 降低上限：过大生长率引发正反馈陷阱
     description: "Filter生长率"
 
   # === 学习率 ===
   training.optimizer.lr:
     type: log_float
-    low: 0.0001
-    high: 0.01
-    description: "学习率"
+    low: 0.0005                   # 提高下限
+    high: 0.005                   # 降低上限：过高学习率不稳定
+    description: "学习率（收窄至稳定区间）"
 
 pruner:
   type: MedianPruner

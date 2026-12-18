@@ -315,7 +315,7 @@ def get_default_config() -> Dict[str, Any]:
             'type': 'auto',
             'gpu_id': 0,
             'amp': False,
-            'num_workers': 0,
+            'num_workers': -1,  # -1 = 自动推断
         },
         'data': {
             'dataset': 'covid_ct',

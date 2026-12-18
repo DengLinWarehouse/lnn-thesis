@@ -23,6 +23,7 @@
 import os
 import sys
 import json
+import math
 import time
 import argparse
 from pathlib import Path
@@ -329,12 +330,23 @@ def build_scheduler(optimizer, config: dict):
 
 def build_dataloader(config: dict):
     """构建数据加载器"""
+    import platform
+    
     data_config = config.get('data', {})
     batch_size = data_config.get('batch_size', 32)
     data_root = data_config.get('data_root', './data/input_data')
     train_ratio = data_config.get('train_ratio', 0.9)
     input_size = data_config.get('input_size', 224)
-    num_workers = config.get('device', {}).get('num_workers', 0)
+    num_workers = config.get('device', {}).get('num_workers', -1)
+    
+    # num_workers 自动推断：-1 表示自动
+    if num_workers < 0:
+        if platform.system() == 'Windows':
+            num_workers = 0   # Windows 多进程数据加载兼容性差
+        else:
+            # Linux/Mac：使用 CPU 核心数的一半（至少 2，最多 8）
+            cpu_count = os.cpu_count() or 4
+            num_workers = min(max(cpu_count // 2, 2), 8)
     
     # 数据增强
     train_transform = transforms.Compose([
@@ -372,13 +384,22 @@ def build_dataloader(config: dict):
     # 验证集使用不同的transform
     val_dataset.dataset = ImageFolder(data_root, transform=val_transform)
     
+    # DataLoader 参数：num_workers > 0 时启用 persistent_workers 和 prefetch
+    loader_kwargs = {
+        'pin_memory': True,
+        'num_workers': num_workers,
+    }
+    if num_workers > 0:
+        loader_kwargs['persistent_workers'] = True   # 避免每个 epoch 重建 worker
+        loader_kwargs['prefetch_factor'] = 2          # 每个 worker 预取 2 个批次
+    
     train_loader = DataLoader(
         train_dataset, batch_size=batch_size, shuffle=True,
-        num_workers=num_workers, pin_memory=True
+        **loader_kwargs
     )
     val_loader = DataLoader(
         val_dataset, batch_size=batch_size, shuffle=False,
-        num_workers=num_workers, pin_memory=True
+        **loader_kwargs
     )
     
     print(f"[OK] Dataset: {len(train_dataset)} train / {len(val_dataset)} val")
@@ -418,12 +439,16 @@ def train_epoch(model, train_loader, criterion, optimizer, device, config):
     return running_loss / len(train_loader), 100. * correct / total
 
 
-def validate(model, val_loader, criterion, device):
-    """验证"""
+def validate(model, val_loader, criterion, device, num_classes=3):
+    """验证，返回 (loss, acc, per_class_acc, confusion_matrix)"""
     model.eval()
     running_loss = 0.0
     correct = 0
     total = 0
+    
+    class_correct = [0] * num_classes
+    class_total = [0] * num_classes
+    confusion = [[0] * num_classes for _ in range(num_classes)]
     
     with torch.no_grad():
         for inputs, targets in val_loader:
@@ -435,21 +460,71 @@ def validate(model, val_loader, criterion, device):
             _, predicted = outputs.max(1)
             total += targets.size(0)
             correct += predicted.eq(targets).sum().item()
+            
+            for t, p in zip(targets, predicted):
+                t_idx, p_idx = t.item(), p.item()
+                if t_idx < num_classes and p_idx < num_classes:
+                    confusion[t_idx][p_idx] += 1
+                    class_total[t_idx] += 1
+                    if t_idx == p_idx:
+                        class_correct[t_idx] += 1
     
-    return running_loss / len(val_loader), 100. * correct / total
+    per_class_acc = [
+        100.0 * class_correct[i] / class_total[i] if class_total[i] > 0 else 0.0
+        for i in range(num_classes)
+    ]
+    
+    return running_loss / len(val_loader), 100. * correct / total, per_class_acc, confusion
 
 
-def evolve_model(model, optimizer, config, epoch):
-    """执行模型进化
+def get_architecture_snapshot(model):
+    """获取模型架构快照：每层的 filter 数、连接数、稀疏度"""
+    snapshot = []
+    for name, module in model.named_modules():
+        if hasattr(module, 'out_channels') and hasattr(module, 'weight'):
+            info = {
+                'name': name,
+                'type': module.__class__.__name__,
+                'in_channels': getattr(module, 'in_channels', 0),
+                'out_channels': getattr(module, 'out_channels', 0),
+            }
+            if hasattr(module, 'get_mask'):
+                try:
+                    mask = module.get_mask()
+                    total = mask.numel()
+                    active = mask.sum().item()
+                    info['total_connections'] = total
+                    info['active_connections'] = int(active)
+                    info['sparsity'] = round(1.0 - active / total, 4) if total > 0 else 0.0
+                except Exception:
+                    pass
+            snapshot.append(info)
+    return snapshot
+
+
+def evolve_model(model, optimizer, config, epoch, val_acc=None, best_acc=None,
+                 evolution_paused_until=-1, evolution_stopped=False,
+                 epochs_since_best=0):
+    """执行模型进化（含安全保护机制）
     
-    连接剪枝策略由 target_filter_ratio 控制：
-    - target_filter_ratio > 0：预算化定向灭活（对弱Filter施加硬配额）
-    - target_filter_ratio = 0：纯连接重要性剪枝
+    安全保护：
+    1. 稀疏度上限：connection_sparsity > max 时自动停止剪枝
+    2. 准确率骤降保护：val_acc 相比 best_acc 下降超阈值时暂停进化
+    3. 稀疏度感知力度衰减：接近上限时自动降低进化力度
+    4. 进化停滞检测：val_acc 长期不提升时永久停止进化，防止后期退化
+    
+    Returns:
+        (stats, new_evolution_paused_until, new_evolution_stopped)
     """
     evo_config = config.get('evolution', {})
     
     if not evo_config.get('enabled', True):
-        return {}
+        return {}, evolution_paused_until, evolution_stopped
+    
+    # 保护4: 进化停滞检测——永久停止
+    if evolution_stopped:
+        print(f"  [进化] 进化已永久停止（停滞检测触发）")
+        return {}, evolution_paused_until, True
     
     # 检查warmup/cooldown期
     epochs = config.get('training', {}).get('epochs', 100)
@@ -458,10 +533,51 @@ def evolve_model(model, optimizer, config, epoch):
     
     if epoch < warmup_epochs:
         print(f"  [进化] Warmup期 ({epoch + 1}/{warmup_epochs})，跳过进化")
-        return {}
+        return {}, evolution_paused_until, evolution_stopped
     if epoch >= epochs - cooldown_epochs:
         print(f"  [进化] Cooldown期，跳过进化")
-        return {}
+        return {}, evolution_paused_until, evolution_stopped
+    
+    # === 保护机制 ===
+    protection = evo_config.get('protection', {})
+    max_conn_sparsity = protection.get('max_connection_sparsity', 0.80)
+    max_filter_sparsity = protection.get('max_filter_sparsity', 0.50)
+    acc_drop_threshold = protection.get('acc_drop_threshold', 0.10)
+    acc_drop_pause_epochs = protection.get('acc_drop_pause_epochs', 5)
+    use_sparsity_cooldown = protection.get('sparsity_cooldown_factor', True)
+    evolution_patience = protection.get('evolution_patience', 0)
+    
+    # 保护4: 进化停滞检测
+    if evolution_patience > 0 and epochs_since_best >= evolution_patience:
+        print(f"  [进化] ⛔ 最佳 val_acc 已 {epochs_since_best} 轮未提升 "
+              f"(patience={evolution_patience})，永久停止进化")
+        return {}, evolution_paused_until, True
+    
+    # 获取当前稀疏度
+    current_conn_sparsity = getattr(model, 'connection_sparsity', 0.0)
+    current_filter_sparsity = getattr(model, 'filter_sparsity', 0.0)
+    
+    # 保护1: 稀疏度上限硬停
+    if current_conn_sparsity >= max_conn_sparsity:
+        print(f"  [进化] ⛔ 连接稀疏度已达上限 ({current_conn_sparsity:.1%} >= {max_conn_sparsity:.0%})，停止进化")
+        return {}, evolution_paused_until, evolution_stopped
+    
+    if current_filter_sparsity >= max_filter_sparsity:
+        print(f"  [进化] ⛔ Filter稀疏度已达上限 ({current_filter_sparsity:.1%} >= {max_filter_sparsity:.0%})，停止进化")
+        return {}, evolution_paused_until, evolution_stopped
+    
+    # 保护2: 准确率骤降暂停
+    if val_acc is not None and best_acc is not None and best_acc > 0:
+        acc_drop = (best_acc - val_acc) / best_acc
+        if acc_drop > acc_drop_threshold:
+            new_pause_until = epoch + acc_drop_pause_epochs
+            print(f"  [进化] ⚠️ 准确率骤降 ({val_acc:.2f}% vs best {best_acc:.2f}%, "
+                  f"降幅{acc_drop:.1%})，暂停进化至 epoch {new_pause_until}")
+            return {}, new_pause_until, evolution_stopped
+    
+    if epoch < evolution_paused_until:
+        print(f"  [进化] ⏸️ 进化暂停中 (恢复于 epoch {evolution_paused_until})")
+        return {}, evolution_paused_until, evolution_stopped
     
     # 获取进化参数
     prune_config = evo_config.get('pruning', {})
@@ -472,17 +588,30 @@ def evolve_model(model, optimizer, config, epoch):
     conn_grow = grow_config.get('connection_ratio', 0.05)
     filter_grow = grow_config.get('filter_ratio', 0.05)
     
-    # 定向灭活参数（target_filter_ratio=0 表示禁用）
     target_filter_ratio = budget_targeted_config.get('target_filter_ratio', 0.05)
     target_prune_intensity = budget_targeted_config.get('target_prune_intensity', 0.9)
     max_deaths = budget_targeted_config.get('max_deaths', -1)
     
+    # 保护3: 稀疏度感知力度衰减
+    sparsity_scale = 1.0
+    if use_sparsity_cooldown and max_conn_sparsity > 0:
+        remaining_budget = max(0.0, 1.0 - current_conn_sparsity / max_conn_sparsity)
+        sparsity_scale = max(0.1, remaining_budget)
+        if sparsity_scale < 1.0:
+            conn_prune *= sparsity_scale
+            target_filter_ratio *= sparsity_scale
+            target_prune_intensity = 1.0 - (1.0 - target_prune_intensity) / sparsity_scale
+            target_prune_intensity = min(target_prune_intensity, 0.95)
+    
     # 日志打印
-    print(f"  [进化] 连接剪枝率={conn_prune}, 连接生长率={conn_grow}")
-    print(f"         Filter生长率={filter_grow}")
+    print(f"  [进化] 连接稀疏度={current_conn_sparsity:.1%}, Filter稀疏度={current_filter_sparsity:.1%}")
+    if sparsity_scale < 1.0:
+        print(f"         力度衰减系数={sparsity_scale:.2f}")
+    print(f"         连接剪枝率={conn_prune:.4f}, 连接生长率={conn_grow:.4f}")
+    print(f"         Filter生长率={filter_grow:.4f}")
     if target_filter_ratio > 0:
-        print(f"         定向灭活: target_ratio={target_filter_ratio}, "
-              f"intensity={target_prune_intensity}")
+        print(f"         定向灭活: target_ratio={target_filter_ratio:.4f}, "
+              f"intensity={target_prune_intensity:.4f}")
     else:
         print(f"         纯连接重要性剪枝（定向灭活已禁用）")
     
@@ -498,14 +627,13 @@ def evolve_model(model, optimizer, config, epoch):
             max_deaths=max_deaths,
         )
         
-        # 打印被动死亡统计（A' 的核心观测指标）
         passive_deaths = stats.get('total_passive_deaths', 0)
         if passive_deaths > 0:
             print(f"         被动死亡 Filter 数: {passive_deaths}")
         
-        return stats
+        return stats, evolution_paused_until, evolution_stopped
     
-    return {}
+    return {}, evolution_paused_until, evolution_stopped
 
 
 def run_training(config: dict) -> dict:
@@ -571,6 +699,18 @@ def run_training(config: dict) -> dict:
     total_passive_deaths = 0
     final_val_acc = 0.0
     final_val_loss = 0.0
+    nan_terminated = False
+    evolution_paused_until = -1
+    evolution_stopped = False
+    epochs_since_best = 0
+    training_history = []
+    num_classes = config.get('data', {}).get('num_classes', 3)
+    class_names = config.get('data', {}).get('class_names', ['COVID', 'Normal', 'Viral_Pneumonia'])
+    per_class_acc = [0.0] * num_classes
+    confusion = [[0] * num_classes for _ in range(num_classes)]
+    
+    # 保护机制配置
+    nan_early_stop = config.get('evolution', {}).get('protection', {}).get('nan_early_stop', True)
     
     print("\n" + "=" * 60)
     print("  开始训练")
@@ -584,10 +724,27 @@ def run_training(config: dict) -> dict:
             model, train_loader, criterion, optimizer, device, config
         )
         
+        # NaN 检测（训练阶段）
+        if math.isnan(train_loss) or math.isinf(train_loss):
+            print(f"  [FATAL] ⛔ 训练 loss 出现 NaN/Inf！")
+            if nan_early_stop:
+                print(f"  [STOP] 检测到数值爆炸，提前终止训练。最佳模型保存在 epoch {best_epoch}")
+                nan_terminated = True
+                break
+        
         # 验证
-        val_loss, val_acc = validate(model, val_loader, criterion, device)
+        val_loss, val_acc, per_class_acc, confusion = validate(
+            model, val_loader, criterion, device, num_classes)
         final_val_acc = val_acc
         final_val_loss = val_loss
+        
+        # NaN 检测（验证阶段）
+        if math.isnan(val_loss) or math.isinf(val_loss):
+            print(f"  [FATAL] ⛔ 验证 loss 出现 NaN/Inf！")
+            if nan_early_stop:
+                print(f"  [STOP] 检测到数值爆炸，提前终止训练。最佳模型保存在 epoch {best_epoch}")
+                nan_terminated = True
+                break
         
         # 学习率调度
         if scheduler:
@@ -602,18 +759,47 @@ def run_training(config: dict) -> dict:
         print(f"  验证 - Loss: {val_loss:.4f}, Acc: {val_acc:.2f}%")
         print(f"  学习率: {current_lr:.6f}")
         
-        # 进化
-        evo_stats = evolve_model(model, optimizer, config, epoch)
+        # 进化（含安全保护）
+        evo_stats, evolution_paused_until, evolution_stopped = evolve_model(
+            model, optimizer, config, epoch,
+            val_acc=val_acc, best_acc=best_acc,
+            evolution_paused_until=evolution_paused_until,
+            evolution_stopped=evolution_stopped,
+            epochs_since_best=epochs_since_best,
+        )
+        epoch_passive_deaths = 0
         if evo_stats:
-            passive_deaths = evo_stats.get('total_passive_deaths', 0)
-            total_passive_deaths += passive_deaths
-            print(f"  进化统计: {evo_stats}")
+            epoch_passive_deaths = evo_stats.get('total_passive_deaths', 0)
+            total_passive_deaths += epoch_passive_deaths
         
-        # 保存最佳模型
+        # 记录 epoch 级训练历史
+        conn_sp = getattr(model, 'connection_sparsity', 0.0)
+        filt_sp = getattr(model, 'filter_sparsity', 0.0)
+        epoch_record = {
+            'epoch': epoch,
+            'train_loss': round(train_loss, 6),
+            'train_acc': round(train_acc, 4),
+            'val_loss': round(val_loss, 6),
+            'val_acc': round(val_acc, 4),
+            'lr': current_lr,
+            'connection_sparsity': round(conn_sp, 6),
+            'filter_sparsity': round(filt_sp, 6),
+            'passive_deaths': epoch_passive_deaths,
+            'evolution_stopped': evolution_stopped,
+            'per_class_acc': {
+                class_names[i] if i < len(class_names) else f'class_{i}':
+                round(per_class_acc[i], 4)
+                for i in range(num_classes)
+            },
+        }
+        training_history.append(epoch_record)
+        
+        # 保存最佳模型 + 跟踪停滞计数
         if val_acc > best_acc:
             best_acc = val_acc
             best_loss = val_loss
             best_epoch = epoch
+            epochs_since_best = 0
             if config.get('output', {}).get('save_best', True):
                 torch.save({
                     'epoch': epoch,
@@ -623,6 +809,8 @@ def run_training(config: dict) -> dict:
                     'config': config,
                 }, save_dir / 'best_model.pth')
                 print(f"  [SAVED] Best model (Acc: {val_acc:.2f}%)")
+        else:
+            epochs_since_best += 1
     
     # 5. 保存最终模型
     if config.get('output', {}).get('save_last', True):
@@ -645,29 +833,62 @@ def run_training(config: dict) -> dict:
         final_filter_sparsity = model.filter_sparsity
     
     # 7. 构建结果摘要
+    actual_epochs = epoch + 1 if not nan_terminated else epoch
     summary = {
         'experiment_name': exp_name,
         'best_val_acc': best_acc,
         'best_val_loss': best_loss,
         'best_epoch': best_epoch,
         'final_val_acc': final_val_acc,
-        'final_val_loss': final_val_loss,
+        'final_val_loss': final_val_loss if not (math.isnan(final_val_loss) or math.isinf(final_val_loss)) else None,
         'final_connection_sparsity': final_conn_sparsity,
         'final_filter_sparsity': final_filter_sparsity,
         'total_passive_deaths': total_passive_deaths,
         'total_epochs': epochs,
+        'actual_epochs': actual_epochs,
+        'nan_terminated': nan_terminated,
         'training_time_seconds': round(training_time, 1),
         'save_dir': str(save_dir),
         'target_filter_ratio': config.get('evolution', {}).get('budget_targeted', {}).get('target_filter_ratio', 0),
         'target_prune_intensity': config.get('evolution', {}).get('budget_targeted', {}).get('target_prune_intensity', 0),
         'connection_prune_ratio': config.get('evolution', {}).get('pruning', {}).get('connection_ratio', 0),
         'learning_rate': config.get('training', {}).get('optimizer', {}).get('lr', 0),
+        'final_per_class_acc': {
+            class_names[i] if i < len(class_names) else f'class_{i}':
+            round(per_class_acc[i], 4)
+            for i in range(num_classes)
+        },
+        'evolution_stopped_early': evolution_stopped,
     }
     
     # 8. 写入 summary.json
     summary_path = save_dir / 'summary.json'
     with open(summary_path, 'w', encoding='utf-8') as f:
         json.dump(summary, f, ensure_ascii=False, indent=2)
+    
+    # 9. 写入 training_history.json（epoch 级训练记录）
+    history_path = save_dir / 'training_history.json'
+    with open(history_path, 'w', encoding='utf-8') as f:
+        json.dump({
+            'experiment_name': exp_name,
+            'class_names': class_names[:num_classes],
+            'total_epochs': epochs,
+            'actual_epochs': actual_epochs,
+            'history': training_history,
+        }, f, ensure_ascii=False, indent=2)
+    
+    # 10. 写入最终混淆矩阵和架构快照
+    try:
+        final_detail = {
+            'confusion_matrix': confusion,
+            'class_names': class_names[:num_classes],
+            'architecture_snapshot': get_architecture_snapshot(model),
+        }
+        detail_path = save_dir / 'final_detail.json'
+        with open(detail_path, 'w', encoding='utf-8') as f:
+            json.dump(final_detail, f, ensure_ascii=False, indent=2)
+    except Exception as e:
+        print(f"  [WARN] 保存 final_detail.json 失败: {e}")
     print(f"  [SAVED] Summary: {summary_path}")
     
     print("\n" + "=" * 60)

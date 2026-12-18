@@ -4,69 +4,70 @@
 # 说明：统一进化 = 连接级 + 神经元级（被动死亡 + 定向灭活）
 # 这是 LNN 的核心策略，搜索空间最大
 #
-# target_filter_ratio=0 退化为纯连接剪枝（消融对照组）
+# v2 (2026-02-25): 根据 15 次统一进化实验数据收窄搜索范围
+#   - target_filter_ratio: 高值(0.12-0.15)一致优于低值(0.009), 相关性+0.96
+#   - target_prune_intensity: 低值(0.70-0.77)一致优于高值(0.96+), 相关性-0.97
+#   - connection_prune_ratio: 低值(0.05-0.08)一致优于高值(0.14+), 相关性-0.93
+#   - connection_growth_ratio: 低值(0.02-0.04)一致最优, 相关性-1.00
+#   - learning_rate: 中等值(0.001)最优, 极端值(0.0002, 0.009)均差
+#
 # 创建日期: 2026-02-13
+# 更新日期: 2026-02-25
 
-# 基础配置（所有 trial 共享的固定配置）
 base_config: configs/experiments/unified_budget_targeted.yaml
 
-# 优化目标
 objective:
-  metric: best_val_acc          # 从 summary.json 读取的字段名
-  direction: maximize           # maximize | minimize
+  metric: best_val_acc
+  direction: maximize
 
-# 搜索空间定义
 search_space:
   # === 定向灭活核心参数 ===
   evolution.budget_targeted.target_filter_ratio:
     type: float
-    low: 0.0                    # 0 = 消融对照组
-    high: 0.15
-    description: "定向灭活目标Filter比例（0=禁用）"
+    low: 0.05                     # 提高下限：低值(<0.01)表现差(91%), 不再浪费试验次数
+    high: 0.18                    # 提高上限：最佳值0.147接近旧上限, 适度扩大探索
+    description: "定向灭活目标Filter比例（0.05-0.18）"
 
   evolution.budget_targeted.target_prune_intensity:
     type: float
-    low: 0.7
-    high: 1.0
-    description: "目标Filter连接剪枝强度"
+    low: 0.65                     # 降低下限：数据显示更低的强度效果更好
+    high: 0.85                    # 降低上限：0.96+过于激进, 加速模型崩溃
+    description: "目标Filter连接剪枝强度（温和区间）"
 
   # === 连接级进化参数 ===
   evolution.pruning.connection_ratio:
     type: float
-    low: 0.05
-    high: 0.20
-    description: "连接剪枝率"
+    low: 0.03                     # 降低下限：允许更温和的剪枝
+    high: 0.10                    # 大幅降低上限：0.14+导致准确率骤降
+    description: "连接剪枝率（收窄至低值区）"
 
   evolution.growth.connection_ratio:
     type: float
     low: 0.02
-    high: 0.10
-    description: "连接生长率"
+    high: 0.05                    # 大幅降低上限：数据显示低值一致最优
+    description: "连接生长率（收窄至低值区）"
 
   # === Filter 生长参数 ===
   evolution.growth.filter_ratio:
     type: float
-    low: 0.02
+    low: 0.03                     # 提高下限：低值表现差
     high: 0.10
     description: "Filter生长率"
 
   # === 学习率 ===
   training.optimizer.lr:
-    type: log_float             # 对数均匀采样
-    low: 0.0001
-    high: 0.01
-    description: "学习率"
+    type: log_float
+    low: 0.0005                   # 提高下限：0.0002过低
+    high: 0.005                   # 降低上限：0.009过高
+    description: "学习率（收窄至有效区间）"
 
-# 条件搜索空间
-# 当 target_filter_ratio=0 时不需要搜索 intensity
 conditions:
   evolution.budget_targeted.target_prune_intensity:
     depends_on: evolution.budget_targeted.target_filter_ratio
     condition: "> 0"
 
-# 提前终止（可选）
 pruner:
   type: MedianPruner
-  n_startup_trials: 3           # 前 3 次不剪枝（收集基线）
-  n_warmup_steps: 20            # 前 20 epoch 不剪枝（等 warmup 结束）
-  interval_steps: 5             # 每 5 个 epoch 检查一次
+  n_startup_trials: 3
+  n_warmup_steps: 20
+  interval_steps: 5
