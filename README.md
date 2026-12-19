@@ -10,6 +10,8 @@
 
 **[读我的初衷](journey/00-motivation.md) · [浏览 91 个历史提交](journey/history.md) · [查看代码入口](GETTING_STARTED.md) · [一起讨论](DISCUSSION.md)**
 
+**5 分钟毕业设计手记**　[B 站看完整版](https://www.bilibili.com/video/BV11ZULzbEvr) · [YouTube 英文字幕版](https://www.youtube.com/watch?v=_fkFsVhLXrc) · [从开题到答辩](journey/04-evidence.md)
+
 > **English** · Can a network grow when a task demands more capacity, then shrink as it specializes? This undergraduate project explores dynamic channel and connection pruning in PyTorch. [Start in English](README.en.md) or [share a counterexample](https://github.com/DengLinWarehouse/lnn-thesis/discussions).
 
 ## 一个让我改了方案的反例

@@ -2,6 +2,8 @@
 
 **Can a network keep learning after training? Can it grow when it needs capacity and shrink as it specializes?**
 
+[Watch the five-minute story with English subtitles](https://www.youtube.com/watch?v=_fkFsVhLXrc) · [Watch on Bilibili](https://www.bilibili.com/video/BV11ZULzbEvr) · [Join the discussion](https://github.com/DengLinWarehouse/lnn-thesis/discussions/1)
+
 This is my undergraduate research journey from a classroom question about small numbers to experiments with structural pruning in PyTorch. I started by removing neurons, then explored connections, synchronization across layers, and optimizer state migration. I applied those ideas to a three-class pneumonia image classification task using ResNet-50.
 
 One experiment changed the design. Pruning connections across a whole layer left nearly every filter with a few surviving weights. Relaxing the deletion threshold caused a cascade. I then tried allocating more of the pruning budget to a small set of less important filters. The [diagnosis](application/docs/LNN_统一进化问题诊断与解决方案_v2.md) documents the failed alternatives. Reducing the number of active weights alone does not establish a speedup.
